@@ -131,6 +131,21 @@
   table.breakdown th{color:var(--sub); font-size:11.5px; font-weight:700}
   table.breakdown tr.best td{font-weight:800; color:var(--ok)}
   table.breakdown tr.picked td{background:var(--accent-bg)}
+  /* ドラフト解説の展開式詳細内訳：候補行タップで敵別・味方別の分解を開閉する */
+  table.breakdown tr.bd-row{cursor:pointer}
+  table.breakdown tr.bd-row .bd-toggle{color:var(--accent); font-weight:800; margin-right:4px}
+  table.breakdown tr.bd-detail-row td{white-space:normal; text-align:left; background:var(--chip);
+    border-radius:0 0 10px 10px; padding:10px 12px}
+  .bd-sec{margin-bottom:8px}
+  .bd-sec h4{margin:0 0 4px; font-size:12px; font-weight:800; color:var(--sub)}
+  .bd-sec ul{list-style:none; margin:0; padding:0}
+  .bd-sec li{display:flex; justify-content:space-between; gap:10px; padding:2px 0; font-size:13px}
+  .bd-sec li .bd-name{overflow-wrap:anywhere}
+  .bd-sec li .bd-val{flex:none; font-weight:700; text-align:right}
+  .bd-sub{display:flex; justify-content:space-between; gap:10px; font-size:13px; font-weight:800;
+    border-top:1px dashed var(--line); padding-top:4px; margin-top:2px}
+  .bd-note{font-size:12px; color:var(--sub); margin:0 0 4px}
+  .bd-total{font-size:13.5px; font-weight:800; border-top:1px solid var(--line); padding-top:6px; overflow-wrap:anywhere}
   .next-btn{display:block; width:100%; min-height:52px; margin-top:16px; border:0; border-radius:14px;
     background:var(--accent); color:#fff; font:inherit; font-size:16.5px; font-weight:800; cursor:pointer}
   @media (prefers-color-scheme: dark){ .next-btn{color:#231a02} }
@@ -332,12 +347,21 @@ var QuizCore = (function () {
       var v = Math.max((synMap[a] && synMap[a][b]) || 0, (synMap[b] && synMap[b][a]) || 0);
       return v > EXTREME ? 0 : v;
     }
+    // synergyRaw は解説の詳細内訳用。synergy と同じ「両方向の大きい方」の生値を返すが、
+    // ペアデータ自体が無い組は null（スコア0の組と区別する）。EXTREME 超も生値のまま返し、
+    // 寄与0扱いは表示側で明示する
+    function synergyRaw(a, b) {
+      var ab = synMap[a] && (b in synMap[a]) ? synMap[a][b] : null;
+      var ba = synMap[b] && (a in synMap[b]) ? synMap[b][a] : null;
+      if (ab == null && ba == null) return null;
+      return Math.max(ab || 0, ba || 0);
+    }
 
     // eligible が実際に出題へ使えるヒーロー一覧。excluded は除外された名前（確認・デバッグ用）
     var eligible = order.filter(function (n) { return !excluded[n]; });
     return {
       heroes: heroes, eligible: eligible, excluded: Object.keys(excluded),
-      threat: threat, synergy: synergy, createdAt: createdAt
+      threat: threat, synergy: synergy, synergyRaw: synergyRaw, createdAt: createdAt
     };
   }
 
@@ -469,14 +493,26 @@ var QuizCore = (function () {
   //   勝率補正  = (勝率 - 50) × 0.2（栄光帯・過去7日。勝率 null なら補正0）
   //   合計 total = vs + syn + meta。最大の候補が正解
   function draftScore(D, cand, enemies, allies) {
+    // vsDetail / synDetail は解説の詳細内訳用に、採点に使った値そのものを敵別・味方別に保持する。
+    // vsDetail の合計は vs、synDetail の寄与（生値×0.6）合計は syn と一致する
     var vs = 0;
-    enemies.forEach(function (e) { vs += D.threat(cand, e) - D.threat(e, cand); });
+    var vsDetail = enemies.map(function (e) {
+      var v = D.threat(cand, e) - D.threat(e, cand);
+      vs += v;
+      return { name: e, value: v };
+    });
     var syn = 0;
-    allies.forEach(function (a) { syn += D.synergy(cand, a); });
-    syn *= 0.6;
+    var synDetail = allies.map(function (a) {
+      var raw = D.synergyRaw(cand, a);
+      // ペアデータなし（raw=null）と極端値（EXTREME 超）は寄与0。synergy() の採点と同じ扱い
+      var contrib = (raw == null || raw > EXTREME) ? 0 : raw * 0.6;
+      syn += contrib;
+      return { name: a, raw: raw, contrib: contrib };
+    });
     var win = D.heroes[cand].win;
     var meta = win == null ? 0 : (win - 50) * 0.2;
-    return { name: cand, vs: vs, syn: syn, meta: meta, total: vs + syn + meta, win: win };
+    return { name: cand, vs: vs, syn: syn, meta: meta, total: vs + syn + meta, win: win,
+      vsDetail: vsDetail, synDetail: synDetail };
   }
 
   // ドラフトのレーン枠。盤面生成・候補プールの絞り込みは QuizCore 側のロジックであり、
@@ -772,6 +808,35 @@ var QuizCore = (function () {
     return html + '</ol>';
   }
 
+  // ドラフト候補1体の詳細内訳：敵3体ごとの対敵、味方2体ごとのシナジー生値と×0.6寄与、
+  // 勝率補正の式、合計。値は draftScore が採点に使った分解そのもの
+  function draftDetailHtml(s) {
+    var html = '<div class="bd-sec"><h4>対敵（敵ごと）</h4>' +
+      '<p class="bd-note">プラスはその敵に有利、マイナスは不利（刺さる分−刺される分）</p><ul>';
+    s.vsDetail.forEach(function (d) {
+      html += '<li><span class="bd-name">' + nameHtml(d.name) + '</span>' +
+        '<span class="bd-val num">' + signed(d.value) + '</span></li>';
+    });
+    html += '</ul><div class="bd-sub"><span>対敵小計</span><span class="num">' + signed(s.vs) + '</span></div></div>';
+    html += '<div class="bd-sec"><h4>シナジー（味方ごと、生値×0.6）</h4><ul>';
+    s.synDetail.forEach(function (d) {
+      var val = d.raw == null ? '—（データなし）／寄与 0'
+        : d.raw > 20 ? '生値 ' + fmt(d.raw) + '（極端値のため寄与 0）'
+        : '生値 ' + fmt(d.raw) + ' ／ 寄与 ' + signed(d.contrib);
+      html += '<li><span class="bd-name">' + nameHtml(d.name) + '</span>' +
+        '<span class="bd-val num">' + val + '</span></li>';
+    });
+    html += '</ul><div class="bd-sub"><span>シナジー項</span><span class="num">' + signed(s.syn) + '</span></div></div>';
+    html += '<div class="bd-sec"><h4>勝率補正（栄光帯・過去7日）</h4>' +
+      (s.win == null
+        ? '<p class="bd-note">勝率 —（ピック率0／データなし）のため補正 0</p>'
+        : '<p class="bd-note">勝率 ' + fmt(s.win) + '% → (' + fmt(s.win) + ' − 50) × 0.2 = ' + signed(s.meta) + '</p>') +
+      '</div>';
+    html += '<div class="bd-total">合計 ' + fmt(s.total) + '（対敵 ' + signed(s.vs) +
+      ' ＋ シナジー ' + signed(s.syn) + ' ＋ 勝率補正 ' + (s.win == null ? '0' : signed(s.meta)) + '）</div>';
+    return html;
+  }
+
   // 種別別の解説本文。有利・不利は両方向の脅威スコアと差、ドラフトは選択肢4体の内訳表
   // （対敵／シナジー×0.6／勝率補正／合計。正解行と自分の誤答行を色分けし、勝率 null は「—」）
   function explainHtml(q, picked) {
@@ -784,14 +849,20 @@ var QuizCore = (function () {
     }
     var rows = q.choices.map(function (n) { return q.breakdown[n]; })
       .sort(function (x, y) { return y.total - x.total; });
-    var html = '<p>候補スコアの内訳（対敵＋シナジー×0.6＋勝率補正）</p>' +
+    var html = '<p>候補スコアの内訳（対敵＋シナジー×0.6＋勝率補正）。行をタップすると詳細内訳が開きます。</p>' +
       '<table class="breakdown"><thead><tr><th>ヒーロー</th><th>対敵</th><th>シナジー</th><th>勝率補正</th><th>合計</th></tr></thead><tbody>';
     rows.forEach(function (s) {
-      var cls = (s.name === q.answer ? 'best' : '') + (s.name === picked && s.name !== q.answer ? ' picked' : '');
-      html += '<tr class="' + cls + '"><td>' + nameHtml(s.name) + (s.name === q.answer ? '（正解）' : '') + '</td>' +
+      var open = s.name === q.answer || s.name === picked;
+      var cls = 'bd-row' + (s.name === q.answer ? ' best' : '') +
+        (s.name === picked && s.name !== q.answer ? ' picked' : '');
+      html += '<tr class="' + cls + '" data-bd="' + esc(s.name) + '" aria-expanded="' + String(open) + '">' +
+        '<td><span class="bd-toggle">' + (open ? '▾' : '▸') + '</span>' + nameHtml(s.name) +
+        (s.name === q.answer ? '（正解）' : '') + (s.name === picked && s.name !== q.answer ? '（あなたの回答）' : '') + '</td>' +
         '<td class="num">' + signed(s.vs) + '</td><td class="num">' + signed(s.syn) + '</td>' +
         '<td class="num">' + (s.win == null ? '—' : signed(s.meta)) + '</td>' +
-        '<td class="num">' + fmt(s.total) + '</td></tr>';
+        '<td class="num">' + fmt(s.total) + '</td></tr>' +
+        '<tr class="bd-detail-row" data-bd-detail="' + esc(s.name) + '"' + (open ? '' : ' hidden') +
+        '><td colspan="5">' + draftDetailHtml(s) + '</td></tr>';
     });
     html += '</tbody></table><p style="color:var(--sub);font-size:12.5px">勝率補正は栄光帯・過去7日の勝率から（勝率−50）×0.2。データなしは「—」で補正0です。</p>';
     return html;
@@ -823,6 +894,17 @@ var QuizCore = (function () {
       '<p class="verdict ' + (ok ? 'ok' : 'ng') + '">' + (ok ? '正解！' : '残念…正解は ' + nameHtml(q.answer)) + '</p>' +
       explainHtml(q, picked) +
       '<button type="button" class="next-btn" id="nextBtn">' + (idx === 9 ? '結果を見る' : '次の問題') + '</button></div>';
+    // ドラフト解説の候補行タップで、直下の詳細内訳行を開閉する
+    Array.prototype.forEach.call(document.querySelectorAll('tr.bd-row'), function (row) {
+      row.addEventListener('click', function () {
+        var detail = document.querySelector(
+          'tr.bd-detail-row[data-bd-detail="' + row.getAttribute('data-bd').replace(/"/g, '\\"') + '"]');
+        if (!detail) return;
+        detail.hidden = !detail.hidden;
+        row.setAttribute('aria-expanded', String(!detail.hidden));
+        row.querySelector('.bd-toggle').textContent = detail.hidden ? '▸' : '▾';
+      });
+    });
     $('nextBtn').addEventListener('click', function () {
       idx++;
       if (idx >= 10) renderResult(); else renderQuestion();
