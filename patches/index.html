@@ -629,9 +629,9 @@
          （DATA_URL）。開いた直後は内蔵スナップショット FALLBACK_DATA で
          描画し、ライブ取得に成功したら差し替える。取得に失敗した場合は
          内蔵データのまま表示する（loadRemote 参照）。
-         内蔵方式なのは、公開リンク（共有ページ）では外部データ取得が
-         遮断され、ライブ取得が常に失敗するため。そのため週次更新では
-         FALLBACK_DATA の中身だけを最新 patches.json に差し替える。
+         GitHub Pages版では外部取得が効くため、通常はライブ取得データで表示される。
+         FALLBACK_DATA は取得失敗時のフォールバックで、週次更新では
+         その中身だけを最新 patches.json に差し替える。
          差し替え範囲外として保持するもの: HERO_NAME_JA / HERO_JA /
          SEARCH_ALIASES とこのファイルのロジック全部。
          search_text はデータ側に持たせず、ページ側で生成する
@@ -28906,7 +28906,7 @@
 
       /* ライブ取得: patches.json を取りに行き、成功したら DATA を
          差し替えて再描画する。8秒で打ち切り、失敗・タイムアウト時は
-         内蔵データのまま（公開リンクでは取得が遮断されるため常にこちら）。 */
+         内蔵データのまま表示する。 */
       (function loadRemote() {
         var done = false;
         var ctrl = ("AbortController" in window) ? new AbortController() : null;
