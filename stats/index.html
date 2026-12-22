@@ -94,7 +94,7 @@
   .av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
   /* ranking table */
   .table{border:1px solid var(--line);background:var(--panel);border-radius:16px;overflow:hidden}
-  .thead,.trow{display:grid;grid-template-columns:44px minmax(0,1fr) 92px 92px 92px 118px;align-items:center;gap:10px;padding:0 16px}
+  .thead,.trow{display:grid;grid-template-columns:44px minmax(0,1fr) 84px 84px 84px 110px 84px;align-items:center;gap:10px;padding:0 16px}
   .thead{padding-top:12px;padding-bottom:12px;background:var(--panel2);color:var(--muted);font-size:12px;font-weight:900;letter-spacing:.08em;border-bottom:1px solid var(--line)}
   .thead .r,.trow .r{text-align:right}
   .thead button{all:unset;cursor:pointer;font:inherit;color:inherit;display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0 4px}
@@ -128,12 +128,12 @@
     .rank{grid-area:rank}
     .hero-cell{grid-area:hero}
     .stat.win{grid-area:win;font-size:19px}
-    .stat.pick,.stat.ban{display:none}
+    .stat.pick,.stat.ban,.dlt.grad{display:none}
     .dlt{grid-area:delta;text-align:right;font-size:13.5px}
     .hero-cell .sub{white-space:normal;overflow:visible}
     .hero-cell .sub .submeta{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .hero-cell .sub .mstats{display:block;margin-top:1px;color:var(--muted);white-space:nowrap}
-    .table[data-sort^="pick"] .mstats .pickv,.table[data-sort^="ban"] .mstats .banv{color:var(--gold)}
+    .table[data-sort^="pick"] .mstats .pickv,.table[data-sort^="ban"] .mstats .banv,.table[data-sort^="grad"] .mstats .gradv{color:var(--gold)}
     .sortwrap{margin-left:auto}
   }
   @media(min-width:681px){ .hero-cell .sub .mstats{display:none} }
@@ -186,7 +186,7 @@
 
   <div class="sec"><h2>ランキング</h2><span class="count" id="rankCount"></span><span class="sp"></span>
     <div class="sortwrap"><label for="sortSel2">並び替え</label><select id="sortSel2" aria-label="並び替え">
-      <option value="pick">出現率が高い順</option><option value="pickAsc">出現率が低い順</option><option value="win">勝率が高い順</option><option value="winAsc">勝率が低い順</option><option value="ban">BAN率が高い順</option><option value="banAsc">BAN率が低い順</option><option value="delta">勝率が上がった順</option><option value="deltaAsc">勝率が下がった順</option>
+      <option value="pick">出現率が高い順</option><option value="pickAsc">出現率が低い順</option><option value="win">勝率が高い順</option><option value="winAsc">勝率が低い順</option><option value="ban">BAN率が高い順</option><option value="banAsc">BAN率が低い順</option><option value="delta">勝率が上がった順</option><option value="deltaAsc">勝率が下がった順</option><option value="grad">勾配が大きい順</option><option value="gradAsc">勾配が小さい順</option>
     </select></div>
   </div>
   <p class="tnote" id="tableNote"></p>
@@ -200,6 +200,7 @@
       <span class="r"><button data-sort="pick" type="button" title="クリックで高い順／低い順を切替">出現率<span class="arr" aria-hidden="true">↕</span></button></span>
       <span class="r"><button data-sort="ban" type="button" title="クリックで高い順／低い順を切替">BAN率<span class="arr" aria-hidden="true">↕</span></button></span>
       <span class="r"><button data-sort="delta" type="button" class="delta-h" title="クリックで上がった順／下がった順を切替">勝率の変動<span class="arr" aria-hidden="true">↕</span></button><span class="dates" id="deltaDates"></span></span>
+      <span class="r"><button data-sort="grad" type="button" class="delta-h" title="勾配＝名誉帯−エピック帯の勝率差（過去3日）。クリックで大きい順／小さい順を切替">勾配<span class="arr" aria-hidden="true">↕</span></button><span class="dates">名誉−エピック（過去3日）</span></span>
     </div>
     <div id="rows"></div>
     <div class="empty" id="empty" hidden>条件に合うヒーローがいません。検索や絞り込みを変えてみてください。</div>
@@ -330,6 +331,16 @@ function shiftOf(h){
   if (!a || !b || !(a[4]>0) || !(b[4]>0)) return null;
   return { delta:a[3]-b[3], from:b[3], to:a[3] };
 }
+/* ランク勾配: 名誉帯勝率 − エピック帯勝率（pt、過去3日固定）。
+   選択中のランク帯・集計期間には連動しない。栄光帯は母数が小さいため終点に使わない。
+   どちらかの帯でデータなし／出現率0なら null（「—」・並び替えでは末尾）。 */
+function gradientOf(h){
+  var tf = tfIdx(DATA.timeframes,3);
+  var a = DATA.statIdx[h.id+"|"+DATA.ranks.indexOf(RANK_EN.honor)+"|"+tf];
+  var b = DATA.statIdx[h.id+"|"+DATA.ranks.indexOf(RANK_EN.epic)+"|"+tf];
+  if (!a || !b || !(a[4]>0) || !(b[4]>0)) return null;
+  return a[3]-b[3];
+}
 function shortDate(d){ /* 2026-12-19 -> 12/19 */
   if (!d) return "";
   var p = d.split("-");
@@ -355,6 +366,7 @@ function renderNotes(){
   document.getElementById("tableNote").innerHTML =
     "勝率・出現率・BAN率は、選んだランク帯・集計期間（"+DATA.date+" 時点）の値です。" +
     (DATA.histDate ? "<b>勝率の変動だけは "+DATA.date+" − "+DATA.histDate+" の過去7日勝率の差</b>で、集計期間を変えても変わりません。" : "") +
+    "<b>勾配は名誉帯−エピック帯の勝率差（過去3日）</b>で、プラスほど上位帯で勝てるヒーローです。ランク帯・集計期間を変えても変わりません。" +
     "出現率0の行は勝率を「—」と表示します。並び替えは高い順・低い順の両方が選べ、列見出しの再クリックでも切り替わります。";
   document.getElementById("legend").innerHTML = DATA.histDate
     ? '<span><span class="pos">+0.3pt</span> … '+DATA.date+' の過去7日勝率が '+DATA.histDate+' より高い</span>' +
@@ -399,7 +411,7 @@ function render(){
     if (state.role && rolesOf(h).indexOf(state.role)===-1) return;
     if (state.lane && h.lanes.indexOf(state.lane)===-1) return;
     var st = statOf(h), sh = shiftOf(h);
-    list.push({h:h, win:st.win, pick:st.pick, ban:st.ban, delta:sh?sh.delta:null});
+    list.push({h:h, win:st.win, pick:st.pick, ban:st.ban, delta:sh?sh.delta:null, grad:gradientOf(h)});
   });
   var key = state.sort;
   var asc = /Asc$/.test(key);
@@ -418,7 +430,7 @@ function render(){
   document.getElementById("table").setAttribute("data-sort", key);
   document.getElementById("rankCount").textContent = list.length + "体";
   document.getElementById("empty").hidden = list.length>0;
-  var SORT_JP = {win:"勝率", pick:"出現率", ban:"BAN率", delta:"勝率の変動"};
+  var SORT_JP = {win:"勝率", pick:"出現率", ban:"BAN率", delta:"勝率の変動", grad:"勾配"};
   document.querySelectorAll(".thead button").forEach(function(b){
     var bk = b.getAttribute("data-sort");
     var on = bk===base;
@@ -435,11 +447,12 @@ function render(){
     return '<div class="trow'+(i<3?" top3":"")+'">'+
       '<span class="rank num'+(i<3?" g":"")+'">'+(i+1)+'</span>'+
       '<span class="hero-cell">'+ avatar(h) +'<span style="min-width:0;overflow:hidden"><span class="nm">'+nameHtml(h)+'</span><br /><span class="sub"><span class="submeta">'+esc(roles)+' / '+esc(lanes)+'</span>'+
-        '<span class="mstats"><span class="pickv">出現 '+fmt(x.pick)+'</span> ・ <span class="banv">BAN '+fmt(x.ban)+'</span></span></span></span></span>'+
+        '<span class="mstats"><span class="pickv">出現 '+fmt(x.pick)+'</span> ・ <span class="banv">BAN '+fmt(x.ban)+'</span> ・ <span class="gradv">勾配 '+fmtDelta(x.grad)+'</span></span></span></span></span>'+
       '<span class="stat win num'+winCls+'">'+(x.win===null?"—":fmt(x.win))+'</span>'+
       '<span class="stat pick num">'+fmt(x.pick)+'</span>'+
       '<span class="stat ban num'+banCls+'">'+fmt(x.ban)+'</span>'+
       '<span class="dlt num '+deltaClass(x.delta)+'">'+fmtDelta(x.delta)+'</span>'+
+      '<span class="dlt grad num '+deltaClass(x.grad)+'">'+fmtDelta(x.grad)+'</span>'+
     '</div>';
   }).join("");
 }
