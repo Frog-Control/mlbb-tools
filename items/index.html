@@ -1,0 +1,769 @@
+<!doctype html>
+<!--
+  モバレ 装備統計ランキング
+
+  何のツールか:
+    Mobile Legends の装備ごとに、栄光帯（Mythical Glory）の上位コア構成へ
+    どれくらい含まれ、勝率がどうだったかを集計したランキング。
+    あわせて、ステータスを金額換算した「金銭効率」（換算額 ÷ 価格）も併記する。
+    検索（和名・英名）と並べ替え（出現スコア／重み付け勝率／構成数／金銭効率／価格）ができる。
+
+  データ源:
+    MLBBDex（mlbbdex.com）の公開API。単体アイテムの勝率ではなく、
+    コア3〜4アイテム構成に含まれる場合の集計である点に注意。
+    ビルド勝率は高く出やすい（コア完成バイアス）ため、絶対値ではなく
+    装備どうしの相対比較として読むのが安全、という注記は画面内にもある（保持対象）。
+
+  なぜデータを内蔵するか:
+    公開リンク（共有ページ）では外部データの取得が遮断されるため、
+    実行時に外部APIやGitHubから読みに行かず、集計済みデータをこのファイルに埋め込む。
+
+  週次更新で差し替える範囲:
+    - script 内の DATA（集計スナップショット1行）と EFF（価格・ステータス1行）。
+    - 画面冒頭と注記にある件数・取得日（DATA の中身と合わせて更新する）。
+    内蔵データ本体（巨大JSON）の中にはコメントを入れない。境界のコメントだけが目印。
+
+  週次更新でも保持するもの（消さない・上書きしない）:
+    - EFF 自体を落とさないこと（週次更新で再生成して差し替えるが、金銭効率表示の元データ）。
+      UNITS（ステータス単価とその根拠）もあわせて保持する。
+    - Glowing Wand（ヒートロッド）の価格 2,050G。ゲーム内画面と照合した修正値なので、
+      MLBBDex を再取得した値で上書きしないこと。
+    - ITEM_JA の和名対応表。item-names-ja.json 由来（ゲーム内スクリーンショットと
+      MOBAログで確認した和名）。新規装備が増えたら、ここへ和名を追加する。
+    - 「相対比較のみ安全」という読み方の注記。
+    - 装備アイコン assets/item-icons.js（英名→base64 webp の対応表）。
+      週次更新では消さない。新規装備が増えたら和名と一緒にアイコンも追加する
+      （無い装備は順位サークル表示にフォールバックするだけで壊れはしない）。
+
+  ファイル構成:
+    CSS（ライト／ダーク両対応、スマホではカード型・広い画面では表型）→
+    HTML骨格（冒頭説明・検索と並べ替え・ランキングの器・注記）→
+    script（DATA → EFF → UNITS → ITEM_JA → 検索・並べ替え・描画）。
+    装備アイコンだけは assets/item-icons.js を先に読み込む（window.MLBB_ITEM_ICONS）。
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>モバレ 装備統計ランキング</title>
+<style>
+  /* 色とテーマ。ライトが基本で、ダークは下のメディアクエリで上書きする */
+  :root{
+    --bg:#eceef2; --surface:#ffffff; --surface2:#f4f6f9; --ink:#171b24; --muted:#5c6575;
+    --line:#d9dee7; --accent:#9a7208; --accent-soft:#f6ecd2; --chip:#eef1f6;
+    --wr-hi:#0e7c5b; --wr-good:#2e8b57; --wr-mid:#5c6575; --wr-low:#b96a00; --wr-vlow:#c23b3b;
+    --bar:#c8a13a; --bar-bg:#e3e7ee; --warn:#b96a00; --warn-bg:#fdf3e3;
+    --shadow:0 1px 3px rgba(20,26,40,.08);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0c0f16; --surface:#151a25; --surface2:#1a2130; --ink:#e9ecf3; --muted:#99a3b6;
+      --line:#263046; --accent:#e6bc4e; --accent-soft:#2c2612; --chip:#1e2637;
+      --wr-hi:#3fd6a4; --wr-good:#5cc98a; --wr-mid:#99a3b6; --wr-low:#e8a33d; --wr-vlow:#f0716b;
+      --bar:#d9ab3c; --bar-bg:#263046; --warn:#e8a33d; --warn-bg:#2b2110;
+      --shadow:none;
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP","Yu Gothic UI","Yu Gothic",Meiryo,system-ui,sans-serif;
+    font-size:15px; line-height:1.55;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  .wrap{max-width:980px;margin:0 auto;padding:0 12px 40px}
+  button,select,input{font:inherit;color:inherit}
+  button{cursor:pointer}
+  .num{font-variant-numeric:tabular-nums}
+
+  /* ---- intro ---- */
+  .intro{padding:16px 2px 10px}
+  .intro p{margin:0;font-size:13.5px;color:var(--muted)}
+  .intro p b{color:var(--ink)}
+  .meta-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .meta-chips span{
+    background:var(--surface);border:1px solid var(--line);border-radius:999px;
+    padding:3px 11px;font-size:12.5px;color:var(--muted);box-shadow:var(--shadow);
+  }
+  .meta-chips b{color:var(--ink);font-variant-numeric:tabular-nums}
+  details.reading{margin-top:10px;font-size:13px;color:var(--muted)}
+  details.reading summary{min-height:32px;display:flex;align-items:center;cursor:pointer;color:var(--accent);font-weight:600}
+  details.reading ul{margin:2px 0 4px;padding-left:1.25em}
+  details.reading li{margin:3px 0}
+
+  /* ---- compact sticky controls ---- */
+  /* 検索と並べ替えのバー。スクロールしても上に張り付き、結果エリアを圧迫しない高さに抑える */
+  .controls{
+    position:sticky;top:0;z-index:20;
+    display:flex;gap:8px;align-items:center;
+    padding:8px 0;
+    background:color-mix(in srgb,var(--bg) 88%,transparent);
+    -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  }
+  .search{flex:1 1 auto;min-width:0;position:relative}
+  .search input{
+    width:100%;min-height:42px;padding:9px 34px 9px 12px;
+    border:1px solid var(--line);border-radius:10px;background:var(--surface);
+    font-size:15px;outline:none;
+  }
+  .search input:focus{border-color:var(--accent)}
+  .search .clear{
+    position:absolute;right:2px;top:50%;transform:translateY(-50%);
+    width:36px;height:36px;border:0;background:none;color:var(--muted);font-size:17px;display:none;
+  }
+  .search.has-q .clear{display:block}
+  .sortsel{
+    flex:0 0 auto;min-height:42px;padding:8px 6px;border:1px solid var(--line);
+    border-radius:10px;background:var(--surface);font-size:13.5px;max-width:132px;
+  }
+  .dirbtn{
+    flex:0 0 auto;min-width:44px;min-height:42px;padding:8px 8px;
+    border:1px solid var(--line);border-radius:10px;background:var(--surface);
+    font-size:13px;color:var(--muted);white-space:nowrap;
+  }
+  .dirbtn b{color:var(--accent);font-size:15px}
+
+  .countline{font-size:12.5px;color:var(--muted);padding:2px 2px 8px}
+
+  /* ---- list ---- */
+  .colhead{
+    display:grid;grid-template-columns:46px minmax(0,1fr) auto 22px;gap:10px;
+    padding:0 12px 6px;font-size:11.5px;color:var(--muted);letter-spacing:.02em;
+  }
+  .colhead .r{text-align:right}
+  .colhead .c-builds,.colhead .c-heroes,.colhead .c-score{display:none}
+  ol.ranking{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+  li.item{
+    background:var(--surface);border:1px solid var(--line);border-radius:14px;
+    box-shadow:var(--shadow);overflow:hidden;
+  }
+  li.item.flash{outline:2px solid var(--accent);outline-offset:1px}
+  .row{
+    width:100%;display:grid;grid-template-columns:46px minmax(0,1fr) auto 22px;gap:10px;
+    align-items:center;padding:11px 12px;background:none;border:0;text-align:left;min-height:58px;
+  }
+  /* 行頭は装備アイコン＋右下の順位バッジ。アイコンが無い装備だけ従来の順位サークル（.rank）になる */
+  .rankcell{position:relative;width:42px;height:42px;justify-self:center}
+  .rankcell img.item-icon{
+    width:42px;height:42px;border-radius:50%;display:block;object-fit:cover;background:var(--chip);
+  }
+  .rank-badge{
+    position:absolute;right:-5px;bottom:-5px;min-width:20px;height:20px;padding:0 5px;
+    border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--muted);
+    font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center;
+    font-variant-numeric:tabular-nums;line-height:1;
+  }
+  .rank{
+    width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    justify-self:center;
+    font-weight:700;font-size:15px;background:var(--chip);color:var(--muted);
+    font-variant-numeric:tabular-nums;
+  }
+  .rank.r1,.rank-badge.r1{background:#e9c766;color:#4a3803;border-color:transparent}
+  .rank.r2,.rank-badge.r2{background:#cfd6df;color:#39424f;border-color:transparent}
+  .rank.r3,.rank-badge.r3{background:#dfa06b;color:#4d2c0c;border-color:transparent}
+  @media (prefers-color-scheme: dark){
+    .rank.r2,.rank-badge.r2{background:#5a6577;color:#eef1f6}
+  }
+  /* 詳細内の小さいアイコン（相方装備26px・構成例チップ20px） */
+  img.mini-icon{width:26px;height:26px;border-radius:50%;display:block;object-fit:cover;background:var(--chip)}
+  span.mini-icon.no-icon{width:26px;height:26px;border-radius:50%;display:block;background:var(--chip)}
+  img.chip-icon{width:20px;height:20px;border-radius:50%;display:block;object-fit:cover;background:var(--chip)}
+  .main{min-width:0}
+  .name{font-weight:700;font-size:15.5px;overflow-wrap:anywhere;display:flex;align-items:baseline;gap:2px 7px;flex-wrap:wrap}
+  .name .en{font-size:12px;font-weight:400;color:var(--muted)}
+  .sub{font-size:12px;color:var(--muted);margin-top:1px;font-variant-numeric:tabular-nums}
+  .badge-few{
+    font-size:10.5px;font-weight:600;color:var(--warn);background:var(--warn-bg);
+    border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);
+    border-radius:999px;padding:0 7px;line-height:1.7;white-space:nowrap;
+  }
+  .stats{display:flex;flex-direction:column;align-items:flex-end;text-align:right;min-width:96px}
+  .score-wrap{display:block}
+  .wr{font-size:18px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
+  .wr.hi{color:var(--wr-hi)} .wr.good{color:var(--wr-good)} .wr.mid{color:var(--wr-mid)}
+  .wr.low{color:var(--wr-low)} .wr.vlow{color:var(--wr-vlow)}
+  .score{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:2px}
+  .score b{color:var(--ink);font-size:13px}
+  .scorebar{display:block;width:96px;height:4px;border-radius:2px;background:var(--bar-bg);margin-top:4px;overflow:hidden}
+  .scorebar i{display:block;height:100%;background:var(--bar);border-radius:2px}
+  .c-builds,.c-heroes,.c-price,.c-eff{display:none}
+  .effline{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:3px}
+  .effline b{font-size:13px}
+  .eff.hi{color:var(--wr-hi)} .eff.good{color:var(--wr-good)} .eff.mid{color:var(--wr-mid)}
+  .eff.low{color:var(--wr-low)} .eff.vlow{color:var(--wr-vlow)}
+  .chev{color:var(--muted);font-size:15px;text-align:center;transition:transform .18s}
+  li.open .chev{transform:rotate(180deg)}
+  @media (prefers-reduced-motion: reduce){.chev{transition:none}}
+
+  /* ---- detail ---- */
+  .detail{border-top:1px solid var(--line);padding:14px 14px 16px;background:var(--surface2)}
+  .detail h3{margin:0 0 8px;font-size:13px;color:var(--accent);letter-spacing:.03em}
+  .detail .cols{display:grid;grid-template-columns:1fr;gap:18px}
+  .mini-list{list-style:none;margin:0;padding:0}
+  .mini-list li{
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:baseline;
+    padding:5px 0;border-bottom:1px dashed var(--line);
+  }
+  .mini-list li:last-child{border-bottom:0}
+  .mini-list .who{min-width:0;overflow-wrap:anywhere}
+  .mini-list .ja{font-weight:600}
+  .mini-list .en{color:var(--muted);font-size:12px;margin-left:6px}
+  .mini-list .val{font-variant-numeric:tabular-nums;font-weight:700;font-size:13.5px;white-space:nowrap}
+  .mini-list .val small{color:var(--muted);font-weight:400;font-size:11px}
+  .mini-bar{grid-column:1/-1;height:3px;background:var(--bar-bg);border-radius:2px;overflow:hidden}
+  .mini-bar i{display:block;height:100%;background:var(--bar)}
+  button.partner{
+    grid-column:1/-1;display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:4px 10px;align-items:center;
+    width:100%;background:none;border:0;padding:2px 0;text-align:left;min-height:36px;
+  }
+  button.partner .who{font-weight:600;overflow-wrap:anywhere}
+  button.partner:active .who{color:var(--accent)}
+  .examples{display:grid;grid-template-columns:1fr;gap:10px;margin-top:2px}
+  .ex-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:11px 12px}
+  .ex-head{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap}
+  .ex-head .ja{font-weight:700}
+  .ex-head .en{color:var(--muted);font-size:12px}
+  .lane{
+    margin-left:auto;font-size:11px;font-weight:700;letter-spacing:.05em;
+    background:var(--chip);border-radius:6px;padding:2px 8px;color:var(--muted);text-transform:uppercase;
+  }
+  .ex-items{display:flex;flex-wrap:wrap;gap:5px;margin:9px 0}
+  .ex-items span{
+    font-size:12px;background:var(--chip);border-radius:999px;padding:3px 10px;overflow-wrap:anywhere;
+    display:inline-flex;align-items:center;gap:6px;
+  }
+  .ex-items span:has(> img.chip-icon){padding-left:4px}
+  .ex-items .en{font-size:11px;color:var(--muted);margin-left:5px}
+  .ex-items span.self .en{color:inherit;opacity:.75}
+  .ex-items span.self{background:var(--accent-soft);color:var(--accent);font-weight:700;
+    border:1px solid color-mix(in srgb,var(--accent) 40%,transparent)}
+  .ex-nums{font-size:13px;font-variant-numeric:tabular-nums}
+  .ex-nums b{font-size:15px}
+  .ex-sub{font-size:12px;color:var(--muted);margin-top:3px}
+
+  .eff-sec{margin-bottom:18px}
+  .eff-summary{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted);
+    font-variant-numeric:tabular-nums;margin-bottom:8px}
+  .eff-summary b{color:var(--ink);font-size:14.5px}
+  .eff-summary .eff b{font-size:15px}
+  .eff-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr;gap:0 28px}
+  .eff-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;
+    padding:4px 0;border-bottom:1px dashed var(--line);font-size:13px}
+  .eff-list .calc{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .eff-list .gold{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .eff-list .excl{color:var(--muted)}
+  .eff-note{font-size:12px;color:var(--muted);margin-top:8px}
+  .unit-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+  .unit-chips span{background:var(--chip);border-radius:999px;padding:3px 11px;font-size:12px;color:var(--muted)}
+  .unit-chips b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .notes h2.sub2{margin-top:22px}
+  .empty{
+    text-align:center;color:var(--muted);padding:44px 16px;background:var(--surface);
+    border:1px dashed var(--line);border-radius:14px;font-size:14px;
+  }
+  .empty button{
+    margin-top:12px;min-height:40px;padding:8px 18px;border-radius:10px;
+    border:1px solid var(--line);background:var(--surface2);color:var(--accent);font-weight:600;
+  }
+
+  /* ---- notes ---- */
+  .notes{margin-top:28px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:var(--shadow)}
+  .notes h2{margin:0 0 10px;font-size:15px}
+  .notes ul{margin:0;padding-left:1.25em;font-size:13px;color:var(--muted)}
+  .notes li{margin:6px 0}
+  .notes b{color:var(--ink)}
+  .notes a{color:var(--accent)}
+
+  /* 広い画面では表形式（構成数・使用ヒーロー・価格・金銭効率の列を表示）。
+     スマホでは同じ情報を名前の下の小さい行と効率表示に畳んでいる */
+  @media (min-width:720px){
+    .wrap{padding:0 20px 48px}
+    .colhead{grid-template-columns:52px minmax(0,1fr) 104px 128px 60px 72px 72px 88px 24px;padding:0 16px 6px}
+    .colhead .c-builds,.colhead .c-heroes,.colhead .c-score,.colhead .c-price,.colhead .c-eff{display:block;text-align:right}
+    .scorebar{margin-left:auto;width:120px}
+    .row{grid-template-columns:52px minmax(0,1fr) 104px 128px 60px 72px 72px 88px 24px;padding:12px 16px}
+    .rankcell{width:46px;height:46px}
+    .rankcell img.item-icon{width:46px;height:46px}
+    .rank{width:46px;height:46px}
+    .sub{display:none}
+    .stats{display:contents}
+    .wr{text-align:right}
+    .score-wrap{text-align:right}
+    .score{margin-top:0}
+    .c-builds,.c-heroes,.c-price{display:block;text-align:right;font-variant-numeric:tabular-nums;font-size:14.5px}
+    .c-builds small,.c-heroes small,.c-price small{color:var(--muted);font-size:11.5px}
+    .c-eff{display:block;text-align:right;font-variant-numeric:tabular-nums;font-size:15.5px;font-weight:800}
+    .effline{display:none}
+    .eff-list{grid-template-columns:1fr 1fr}
+    .detail .cols{grid-template-columns:1fr 1fr}
+    .examples{grid-template-columns:repeat(3,1fr)}
+    .sortsel{max-width:none}
+  }
+  @media (max-width:719px){
+    .score-wrap{display:block}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- 冒頭説明。件数・取得日は DATA を差し替える週次更新で一緒に直す -->
+  <section class="intro">
+    <p><b>栄光帯（Mythical Glory）</b>の上位構成 <b class="num">492件</b>（134ヒーロー分）から、装備ごとに集計したランキング。ステータスの金銭効率（換算額÷価格）も併記。取得日 <b class="num">2026-12-21</b>。</p>
+    <div class="meta-chips">
+      <span>装備 <b>55</b>件</span>
+      <span>構成 <b>492</b>件</span>
+      <span>ヒーロー <b>134</b>体</span>
+      <span>ランク帯 <b>栄光</b></span>
+    </div>
+    <details class="reading">
+      <summary>数字の読み方</summary>
+      <ul>
+        <li><b>重み付け勝率</b>：その装備を含む各構成の勝率を、採用率で重み付けして平均したもの。単体アイテムの勝率ではありません。</li>
+        <li><b>出現スコア</b>：全ヒーロー分の採用率（%）の合計。%そのものではないので100を超えます。大きいほど多くの構成に採用されています。</li>
+        <li>ビルド勝率はヒーロー全体の勝率より高く出やすい（コア完成バイアス）ため、<b>装備どうしの相対比較</b>で読んでください。</li>
+        <li><b>金銭効率</b>：装備のステータスを素材装備の単価で金額換算し、価格で割ったもの。100%超ならステータス換算額が価格を上回っています。</li>
+        <li><b>パッシブ残価</b>：価格−ステータス換算額。大きいほどパッシブ／アクティブに価格が乗っている装備です。効率の低さは弱さではなく、パッシブ代の大きさを表します。</li>
+        <li>行をタップすると、金銭効率の内訳・よく使うヒーロー・一緒に使われる装備・代表的な構成例が開きます。</li>
+      </ul>
+    </details>
+  </section>
+
+  <!-- 検索（和名・英名どちらでも可）と並べ替え。実際の絞り込み・並べ替えは script 側 -->
+  <div class="controls" role="search">
+    <div class="search" id="searchBox">
+      <input id="q" type="search" placeholder="装備名で検索（例: ヒートロッド）" aria-label="装備名で検索" autocomplete="off" />
+      <button class="clear" id="clearQ" aria-label="検索をクリア">×</button>
+    </div>
+    <select class="sortsel" id="sortSel" aria-label="並べ替え">
+      <option value="pick" selected>出現スコア順</option>
+      <option value="wr">重み付け勝率順</option>
+      <option value="builds">構成数順</option>
+      <option value="eff">金銭効率順</option>
+      <option value="price">価格順</option>
+    </select>
+    <button class="dirbtn" id="dirBtn" aria-label="昇降を切り替え"><b id="dirArrow">↓</b> <span id="dirLabel">降順</span></button>
+  </div>
+
+  <div class="countline" id="countLine"></div>
+
+  <div class="colhead" aria-hidden="true">
+    <span>順位</span><span>装備</span>
+    <span class="r">重み付け勝率</span>
+    <span class="r c-score">出現スコア</span>
+    <span class="c-builds">構成数</span>
+    <span class="c-heroes">使用ヒーロー</span>
+    <span class="c-price">価格</span>
+    <span class="c-eff">金銭効率</span>
+    <span></span>
+  </div>
+
+  <!-- ランキング本体は script がここへ描画する。該当なしのときは下の空表示を出す -->
+  <ol class="ranking" id="list"></ol>
+  <div class="empty" id="empty" hidden>
+    該当する装備がありません。
+    <br /><button id="emptyClear">検索をクリア</button>
+  </div>
+
+  <!-- 注記・出典。「相対比較のみ安全」という読み方と、金銭効率の計算方法の説明は保持対象 -->
+  <section class="notes">
+    <h2>注記・出典</h2>
+    <ul>
+      <li>出典は <b>MLBBDex</b>（<a href="https://mlbbdex.com/" target="_blank" rel="noopener">mlbbdex.com</a>）の公開API。取得日は <b>2026-12-21</b>。装備アイコン画像も MLBBDex 経由（元はコミュニティwiki、権利は Moonton）。</li>
+      <li>栄光帯（Mythical Glory）の上位構成 <b>492件</b>（134ヒーロー分）からの集計です。</li>
+      <li>これは単体アイテムの勝率ではなく、<b>コア3〜4アイテム構成に含まれる場合</b>の集計です。重み付け勝率は、各構成の勝率を採用率で重み付けした平均です。</li>
+      <li>出現スコアは全ヒーロー分の採用率（%）の合計で、%そのものではありません（100を超えます）。</li>
+      <li>ビルド勝率はヒーロー全体の勝率より高く出やすく（コア完成バイアス）、絶対値ではなく<b>装備どうしの相対比較</b>として読むのが安全です。</li>
+      <li>試合数・集計期間・採用率の分母は出典側で非公開のため、ここでも表示していません。</li>
+      <li>「構成少」の装備は含まれる構成が4件以下で、勝率の振れが大きくなります。</li>
+    </ul>
+    <h2 class="sub2">金銭効率の計算方法</h2>
+    <div class="unit-chips" id="unitChips"></div>
+    <ul>
+      <li>単価は素材（下位）装備の価格から算出しています。複合素材は他のステータス分を差し引いて逆算し、CD短縮は Book of Sages / Hero's Ring / Iron Hunting Bow の3素材の平均です。</li>
+      <li>移動速度%は基礎移動速度260換算、魔法貫通（固定値）は物理貫通と、ハイブリッド吸収は物理吸収と同単価と仮定しています。</li>
+      <li><b>クリティカルダメージ%・%魔法貫通・回復効果%・クリティカルダメージ軽減%</b>は素材から単価を決められないため換算対象外で、パッシブ／アクティブと一緒にパッシブ残価側に含まれます。内訳では「換算対象外」と表示します。</li>
+      <li>※印はユニーク属性で、全額換算しています（同種のユニーク属性とは重複しません）。</li>
+      <li>HP回復・マナ回復は素材単価が高く、持つ装備の効率を押し上げやすい点に注意してください。</li>
+      <li>価格・ステータスは MLBBDex の公開APIから <b>2026-12-22</b> に取得し、同日にゲーム内の装備画面と全55件を照合済み（ヒートロッド（Glowing Wand）のみ価格が異なったため、ゲーム内の <b>2,050G</b> に修正）。希望のランタン（Lantern of Hope）は価格が公開されておらず、レベルで属性が伸びる特殊装備のため、効率は算出不可（—）としています。</li>
+    </ul>
+  </section>
+
+</div>
+
+<!-- 装備アイコン（英名→base64 webp）。読み込めなくても順位サークル表示に落として動く -->
+<script src="assets/item-icons.js"></script>
+<!-- ここから描画ロジック。データはすべて内蔵で、外部取得はしない -->
+<script>
+"use strict";
+/* ===== 内蔵データ（ここから）=====
+   DATA: MLBBDex 栄光帯コア構成の集計スナップショット。週次更新ではこの1行を差し替える。
+   中身は生成データなので手で編集しない。各装備行の主な項目:
+     item=英名 / builds=含まれる構成数 / hero_count=使用ヒーロー数
+     pick_sum=出現スコア（全ヒーロー分の採用率%の合計。100を超える）
+     wr=重み付け勝率（各構成の勝率を採用率で重み付けした平均。単体勝率ではない）
+     top_heroes / top_partners / examples=詳細を開いたときの内訳 */
+var DATA = {"meta":{"heroes":134,"heroes_with_builds":134,"total_builds":492,"items":55,"rank":"glory","fallback_all":[],"fetched":"2026-12-21"},"items":[{"item":"War Axe","builds":104,"pick_sum":696.68,"examples":[{"hero_en":"Lukas","hero_ja":"ルーカス","lane":"Jungle","items":["Hunter Strike","War Axe","Queen's Wings"],"winRate":60.5,"pickRate":42.7,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Thamuz","hero_ja":"デームス","lane":"Jungle","items":["Corrosion Scythe","War Axe","Oracle"],"winRate":57.95,"pickRate":25.5,"emblem":"Fighter","spell":"Retribution"},{"hero_en":"Leomord","hero_ja":"レオモルド","lane":"Jungle","items":["War Axe","Brute Force Breastplate","Endless Battle"],"winRate":56.6,"pickRate":24.26,"emblem":"Assassin","spell":"Retribution"}],"wr":56.03,"hero_count":30,"top_heroes":[{"en":"Lukas","ja":"ルーカス","pick":59.32},{"en":"Thamuz","ja":"デームス","pick":53.61},{"en":"Suyou","ja":"粛遊","pick":42.81},{"en":"Aulus","ja":"アウルス","pick":39.62},{"en":"Martis","ja":"マーティス","pick":37.32}],"top_partners":[{"item":"Hunter Strike","pick":329.05},{"item":"Queen's Wings","pick":252.44},{"item":"Endless Battle","pick":168.32},{"item":"Brute Force Breastplate","pick":154.39},{"item":"Sky Piercer","pick":113.54}]},{"item":"Hunter Strike","builds":66,"pick_sum":531.0,"examples":[{"hero_en":"Lukas","hero_ja":"ルーカス","lane":"Jungle","items":["Hunter Strike","War Axe","Queen's Wings"],"winRate":60.5,"pickRate":42.7,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Granger","hero_ja":"グレンジャー","lane":"Gold","items":["Hunter Strike","Sky Piercer","Malefic Roar"],"winRate":47.81,"pickRate":24.73,"emblem":"Assassin","spell":"Flicker"},{"hero_en":"Nolan","hero_ja":"ノーラン","lane":"Jungle","items":["Hunter Strike","Blade of the Heptaseas","Malefic Roar"],"winRate":53.01,"pickRate":21.05,"emblem":"Assassin","spell":"Retribution"}],"wr":54.04,"hero_count":24,"top_heroes":[{"en":"Lukas","ja":"ルーカス","pick":59.32},{"en":"Granger","ja":"グレンジャー","pick":46.63},{"en":"Suyou","ja":"粛遊","pick":42.81},{"en":"Yi Sun-shin","ja":"イスンシン","pick":39.7},{"en":"Paquito","ja":"パキート","pick":39.23}],"top_partners":[{"item":"War Axe","pick":329.05},{"item":"Malefic Roar","pick":154.75},{"item":"Sky Piercer","pick":153.52},{"item":"Queen's Wings","pick":122.27},{"item":"Endless Battle","pick":97.72}]},{"item":"Sky Piercer","builds":79,"pick_sum":476.96,"examples":[{"hero_en":"Granger","hero_ja":"グレンジャー","lane":"Gold","items":["Hunter Strike","Sky Piercer","Malefic Roar"],"winRate":47.81,"pickRate":24.73,"emblem":"Assassin","spell":"Flicker"},{"hero_en":"Yi Sun-shin","hero_ja":"イスンシン","lane":"Jungle","items":["Hunter Strike","Sky Piercer","Endless Battle"],"winRate":53.78,"pickRate":19.63,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Brody","hero_ja":"ブロディ","lane":"Gold","items":["Blade of the Heptaseas","Sky Piercer","Malefic Gun"],"winRate":55.66,"pickRate":19.14,"emblem":"Fighter","spell":"Flicker"}],"wr":54.02,"hero_count":37,"top_heroes":[{"en":"Granger","ja":"グレンジャー","pick":46.63},{"en":"Kimmy","ja":"ジミー","pick":42.32},{"en":"Martis","ja":"マーティス","pick":34.61},{"en":"Brody","ja":"ブロディ","pick":29.62},{"en":"Hirara","ja":"ヒララ","pick":27.25}],"top_partners":[{"item":"Hunter Strike","pick":153.52},{"item":"War Axe","pick":113.54},{"item":"Malefic Roar","pick":81.88},{"item":"Sea Halberd","pick":61.17},{"item":"Holy Crystal","pick":46.78}]},{"item":"Glowing Wand","builds":80,"pick_sum":416.64,"examples":[{"hero_en":"Gloo","hero_ja":"グルー","lane":"Roam","items":["Cursed Helmet","Glowing Wand","Oracle"],"winRate":56.4,"pickRate":19.22,"emblem":"All","spell":"Flameshot"},{"hero_en":"Valir","hero_ja":"ヴァリル","lane":"Mid","items":["Glowing Wand","Ice Queen Wand","Wishing Lantern"],"winRate":58.96,"pickRate":18.98,"emblem":"All","spell":"Flicker"},{"hero_en":"Nana","hero_ja":"ナナ","lane":"Mid","items":["Glowing Wand","Divine Glaive","Wishing Lantern"],"winRate":50.28,"pickRate":15.8,"emblem":"Mage","spell":"Flameshot"}],"wr":55.53,"hero_count":32,"top_heroes":[{"en":"Gloo","ja":"グルー","pick":55.2},{"en":"Angela","ja":"アンジェラ","pick":33.59},{"en":"Valir","ja":"ヴァリル","pick":29.34},{"en":"Zetian","ja":"則天","pick":24.02},{"en":"Nana","ja":"ナナ","pick":21.76}],"top_partners":[{"item":"Divine Glaive","pick":135.56},{"item":"Lightning Truncheon","pick":124.93},{"item":"Wishing Lantern","pick":75.02},{"item":"Enchanted Talisman","pick":67.03},{"item":"Ice Queen Wand","pick":61.82}]},{"item":"Dominance Ice","builds":82,"pick_sum":387.02,"examples":[{"hero_en":"Tigreal","hero_ja":"ティグラル","lane":"Roam","items":["Fleeting Time","Dominance Ice","Valkyrie's Shield"],"winRate":48.64,"pickRate":12.96,"emblem":"Tank","spell":"Flicker"},{"hero_en":"Kaja","hero_ja":"カチャ","lane":"Roam","items":["Thunder Belt","Fleeting Time","Dominance Ice"],"winRate":56.32,"pickRate":12.08,"emblem":"Support","spell":"Flicker"},{"hero_en":"Carmilla","hero_ja":"カーミラ","lane":"Roam","items":["Cursed Helmet","Dominance Ice","Antique Cuirass"],"winRate":56.34,"pickRate":12.06,"emblem":"Tank","spell":"Petrify"}],"wr":56.73,"hero_count":30,"top_heroes":[{"en":"Marcel","ja":"マルセル","pick":34.85},{"en":"Hilda","ja":"ヒルダ","pick":31.73},{"en":"Khaleed","ja":"カレード","pick":29.1},{"en":"Khufra","ja":"クッフラー","pick":22.37},{"en":"Badang","ja":"バターン","pick":22.32}],"top_partners":[{"item":"Thunder Belt","pick":196.36},{"item":"Oracle","pick":87.88},{"item":"Chastise Pauldron","pick":75.77},{"item":"Fleeting Time","pick":75.02},{"item":"Flask of the Oasis","pick":62.03}]},{"item":"Corrosion Scythe","builds":56,"pick_sum":343.8,"examples":[{"hero_en":"Thamuz","hero_ja":"デームス","lane":"Jungle","items":["Corrosion Scythe","War Axe","Oracle"],"winRate":57.95,"pickRate":25.5,"emblem":"Fighter","spell":"Retribution"},{"hero_en":"Hanabi","hero_ja":"ハナビ","lane":"Gold","items":["Corrosion Scythe","Demon Hunter Sword","Golden Staff"],"winRate":57.58,"pickRate":22.89,"emblem":"Marksman","spell":"Aegis"},{"hero_en":"Thamuz","hero_ja":"デームス","lane":"Exp","items":["Corrosion Scythe","War Axe","Oracle"],"winRate":55.45,"pickRate":15.5,"emblem":"Fighter","spell":"Vengeance"}],"wr":56.51,"hero_count":19,"top_heroes":[{"en":"Thamuz","ja":"デームス","pick":53.61},{"en":"Hanabi","ja":"ハナビ","pick":41.26},{"en":"Helcurt","ja":"ハカート","pick":27.55},{"en":"Karrie","ja":"キャリー","pick":26.24},{"en":"Ixia","ja":"イクシア","pick":25.47}],"top_partners":[{"item":"Demon Hunter Sword","pick":192.35},{"item":"Golden Staff","pick":170.37},{"item":"War Axe","pick":64.86},{"item":"Windtalker","pick":49.34},{"item":"Oracle","pick":47.48}]},{"item":"Queen's Wings","builds":51,"pick_sum":300.53,"examples":[{"hero_en":"Lukas","hero_ja":"ルーカス","lane":"Jungle","items":["Hunter Strike","War Axe","Queen's Wings"],"winRate":60.5,"pickRate":42.7,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Suyou","hero_ja":"粛遊","lane":"Jungle","items":["Hunter Strike","War Axe","Queen's Wings"],"winRate":52.86,"pickRate":20.93,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Alpha","hero_ja":"アルファ","lane":"Jungle","items":["War Axe","Sky Piercer","Queen's Wings"],"winRate":59.39,"pickRate":12.61,"emblem":"Fighter","spell":"Retribution"}],"wr":58.03,"hero_count":20,"top_heroes":[{"en":"Lukas","ja":"ルーカス","pick":55.04},{"en":"Suyou","ja":"粛遊","pick":30.11},{"en":"Alpha","ja":"アルファ","pick":21.34},{"en":"Terizla","ja":"ディスラー","pick":19.01},{"en":"Barats","ja":"バラッツ","pick":18.66}],"top_partners":[{"item":"War Axe","pick":252.44},{"item":"Hunter Strike","pick":122.27},{"item":"Oracle","pick":47.66},{"item":"Brute Force Breastplate","pick":41.11},{"item":"Sky Piercer","pick":34.32}]},{"item":"Oracle","builds":48,"pick_sum":290.01,"examples":[{"hero_en":"Thamuz","hero_ja":"デームス","lane":"Jungle","items":["Corrosion Scythe","War Axe","Oracle"],"winRate":57.95,"pickRate":25.5,"emblem":"Fighter","spell":"Retribution"},{"hero_en":"Alice","hero_ja":"アリス","lane":"Jungle","items":["Brute Force Breastplate","Oracle","Concentrated Energy"],"winRate":62.09,"pickRate":24.66,"emblem":"Tank","spell":"Retribution"},{"hero_en":"Gloo","hero_ja":"グルー","lane":"Roam","items":["Cursed Helmet","Glowing Wand","Oracle"],"winRate":56.4,"pickRate":19.22,"emblem":"All","spell":"Flameshot"}],"wr":57.64,"hero_count":20,"top_heroes":[{"en":"Gloo","ja":"グルー","pick":55.2},{"en":"Thamuz","ja":"デームス","pick":47.48},{"en":"Alice","ja":"アリス","pick":36.08},{"en":"Hilda","ja":"ヒルダ","pick":31.73},{"en":"Esmeralda","ja":"エスメラルダ","pick":18.52}],"top_partners":[{"item":"Dominance Ice","pick":87.88},{"item":"War Axe","pick":79.63},{"item":"Cursed Helmet","pick":65.91},{"item":"Glowing Wand","pick":55.2},{"item":"Thunder Belt","pick":48.51}]},{"item":"Windtalker","builds":38,"pick_sum":285.41,"examples":[{"hero_en":"Julian","hero_ja":"ジュリアン","lane":"Jungle","items":["Feather of Heaven","Concentrated Energy","Windtalker"],"winRate":55.24,"pickRate":41.97,"emblem":"Mage","spell":"Retribution"},{"hero_en":"Layla","hero_ja":"ライラ","lane":"Gold","items":["Windtalker","Berserker's Fury","Haas' Claws"],"winRate":53.27,"pickRate":25.43,"emblem":"Assassin","spell":"Flicker"},{"hero_en":"Irithel","hero_ja":"エレシル","lane":"Gold","items":["Windtalker","Haas' Claws","Berserker's Fury"],"winRate":58.47,"pickRate":24.58,"emblem":"Assassin","spell":"Sprint"}],"wr":55.43,"hero_count":14,"top_heroes":[{"en":"Julian","ja":"ジュリアン","pick":55.49},{"en":"Natan","ja":"ニュート","pick":38.34},{"en":"Irithel","ja":"エレシル","pick":36.97},{"en":"Layla","ja":"ライラ","pick":33.43},{"en":"Roger","ja":"ロジャー","pick":25.51}],"top_partners":[{"item":"Berserker's Fury","pick":142.08},{"item":"Haas' Claws","pick":135.69},{"item":"Feather of Heaven","pick":93.83},{"item":"Concentrated Energy","pick":93.83},{"item":"Corrosion Scythe","pick":49.34}]},{"item":"Endless Battle","builds":36,"pick_sum":285.01,"examples":[{"hero_en":"Ling","hero_ja":"リン","lane":"Jungle","items":["Berserker's Fury","Haas' Claws","Endless Battle"],"winRate":57.04,"pickRate":41.05,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Leomord","hero_ja":"レオモルド","lane":"Jungle","items":["War Axe","Brute Force Breastplate","Endless Battle"],"winRate":56.6,"pickRate":24.26,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Yi Sun-shin","hero_ja":"イスンシン","lane":"Jungle","items":["Hunter Strike","Sky Piercer","Endless Battle"],"winRate":53.78,"pickRate":19.63,"emblem":"Assassin","spell":"Retribution"}],"wr":56.05,"hero_count":15,"top_heroes":[{"en":"Ling","ja":"リン","pick":50.74},{"en":"Yi Sun-shin","ja":"イスンシン","pick":39.7},{"en":"Leomord","ja":"レオモルド","pick":30.92},{"en":"Lancelot","ja":"ランスロット","pick":28.01},{"en":"Saber","ja":"セイバー","pick":27.71}],"top_partners":[{"item":"War Axe","pick":168.32},{"item":"Hunter Strike","pick":97.72},{"item":"Brute Force Breastplate","pick":51.06},{"item":"Berserker's Fury","pick":50.74},{"item":"Haas' Claws","pick":50.74}]},{"item":"Berserker's Fury","builds":33,"pick_sum":276.92,"examples":[{"hero_en":"Ling","hero_ja":"リン","lane":"Jungle","items":["Berserker's Fury","Haas' Claws","Endless Battle"],"winRate":57.04,"pickRate":41.05,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Layla","hero_ja":"ライラ","lane":"Gold","items":["Windtalker","Berserker's Fury","Haas' Claws"],"winRate":53.27,"pickRate":25.43,"emblem":"Assassin","spell":"Flicker"},{"hero_en":"Irithel","hero_ja":"エレシル","lane":"Gold","items":["Windtalker","Haas' Claws","Berserker's Fury"],"winRate":58.47,"pickRate":24.58,"emblem":"Assassin","spell":"Sprint"}],"wr":56.68,"hero_count":14,"top_heroes":[{"en":"Ling","ja":"リン","pick":50.74},{"en":"Natalia","ja":"ナタリア","pick":48.18},{"en":"Irithel","ja":"エレシル","pick":36.97},{"en":"Layla","ja":"ライラ","pick":33.43},{"en":"Miya","ja":"マイヤ","pick":23.21}],"top_partners":[{"item":"Haas' Claws","pick":194.34},{"item":"Windtalker","pick":142.08},{"item":"Endless Battle","pick":50.74},{"item":"Blade of the Heptaseas","pick":48.18},{"item":"Malefic Gun","pick":35.92}]},{"item":"Concentrated Energy","builds":35,"pick_sum":256.1,"examples":[{"hero_en":"Julian","hero_ja":"ジュリアン","lane":"Jungle","items":["Feather of Heaven","Concentrated Energy","Windtalker"],"winRate":55.24,"pickRate":41.97,"emblem":"Mage","spell":"Retribution"},{"hero_en":"Alice","hero_ja":"アリス","lane":"Jungle","items":["Brute Force Breastplate","Oracle","Concentrated Energy"],"winRate":62.09,"pickRate":24.66,"emblem":"Tank","spell":"Retribution"},{"hero_en":"Natan","hero_ja":"ニュート","lane":"Gold","items":["Feather of Heaven","Concentrated Energy","Windtalker"],"winRate":54.11,"pickRate":23.88,"emblem":"Fighter","spell":"Aegis"}],"wr":55.66,"hero_count":11,"top_heroes":[{"en":"Julian","ja":"ジュリアン","pick":57.4},{"en":"Natan","ja":"ニュート","pick":38.34},{"en":"Joy","ja":"ジョイ","pick":36.52},{"en":"Alice","ja":"アリス","pick":28.67},{"en":"Kimmy","ja":"ジミー","pick":27.43}],"top_partners":[{"item":"Feather of Heaven","pick":137.96},{"item":"Windtalker","pick":93.83},{"item":"Genius Wand","pick":59.34},{"item":"Brute Force Breastplate","pick":44.47},{"item":"Sky Piercer","pick":41.37}]},{"item":"Malefic Roar","builds":37,"pick_sum":243.17,"examples":[{"hero_en":"Granger","hero_ja":"グレンジャー","lane":"Gold","items":["Hunter Strike","Sky Piercer","Malefic Roar"],"winRate":47.81,"pickRate":24.73,"emblem":"Assassin","spell":"Flicker"},{"hero_en":"Nolan","hero_ja":"ノーラン","lane":"Jungle","items":["Hunter Strike","Blade of the Heptaseas","Malefic Roar"],"winRate":53.01,"pickRate":21.05,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Granger","hero_ja":"グレンジャー","lane":"Gold","items":["Hunter Strike","Sky Piercer","Malefic Roar"],"winRate":46.18,"pickRate":18.81,"emblem":"Assassin","spell":"Flicker"}],"wr":53.72,"hero_count":16,"top_heroes":[{"en":"Granger","ja":"グレンジャー","pick":43.54},{"en":"Paquito","ja":"パキート","pick":39.23},{"en":"Nolan","ja":"ノーラン","pick":36.29},{"en":"Aulus","ja":"アウルス","pick":25.43},{"en":"Aldous","ja":"アルダス","pick":22.55}],"top_partners":[{"item":"Hunter Strike","pick":154.75},{"item":"Blade of the Heptaseas","pick":109.71},{"item":"Sky Piercer","pick":81.88},{"item":"War Axe","pick":46.59},{"item":"Brute Force Breastplate","pick":25.43}]},{"item":"Brute Force Breastplate","builds":40,"pick_sum":242.26,"examples":[{"hero_en":"Alice","hero_ja":"アリス","lane":"Jungle","items":["Brute Force Breastplate","Oracle","Concentrated Energy"],"winRate":62.09,"pickRate":24.66,"emblem":"Tank","spell":"Retribution"},{"hero_en":"Leomord","hero_ja":"レオモルド","lane":"Jungle","items":["War Axe","Brute Force Breastplate","Endless Battle"],"winRate":56.6,"pickRate":24.26,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Cici","hero_ja":"シーシー","lane":"Exp","items":["War Axe","Brute Force Breastplate","Hunter Strike"],"winRate":57.8,"pickRate":19.36,"emblem":"Fighter","spell":"Vengeance"}],"wr":56.76,"hero_count":18,"top_heroes":[{"en":"Leomord","ja":"レオモルド","pick":30.92},{"en":"Alice","ja":"アリス","pick":28.74},{"en":"Aulus","ja":"アウルス","pick":27.68},{"en":"Cici","ja":"シーシー","pick":24.85},{"en":"Barats","ja":"バラッツ","pick":18.66}],"top_partners":[{"item":"War Axe","pick":154.39},{"item":"Endless Battle","pick":51.06},{"item":"Oracle","pick":45.71},{"item":"Concentrated Energy","pick":44.47},{"item":"Queen's Wings","pick":41.11}]},{"item":"Thunder Belt","builds":46,"pick_sum":229.03,"examples":[{"hero_en":"Kaja","hero_ja":"カチャ","lane":"Roam","items":["Thunder Belt","Fleeting Time","Dominance Ice"],"winRate":56.32,"pickRate":12.08,"emblem":"Support","spell":"Flicker"},{"hero_en":"Marcel","hero_ja":"マルセル","lane":"Roam","items":["Thunder Belt","Dominance Ice","Flask of the Oasis"],"winRate":63.43,"pickRate":12.03,"emblem":"Support","spell":"Revitalize"},{"hero_en":"Marcel","hero_ja":"マルセル","lane":"Roam","items":["Thunder Belt","Dominance Ice","Flask of the Oasis"],"winRate":64.17,"pickRate":11.82,"emblem":"Support","spell":"Revitalize"}],"wr":57.74,"hero_count":16,"top_heroes":[{"en":"Marcel","ja":"マルセル","pick":34.85},{"en":"Hilda","ja":"ヒルダ","pick":31.73},{"en":"Khaleed","ja":"カレード","pick":29.1},{"en":"Kaja","ja":"カチャ","pick":23.41},{"en":"Khufra","ja":"クッフラー","pick":22.37}],"top_partners":[{"item":"Dominance Ice","pick":196.36},{"item":"Oracle","pick":48.51},{"item":"Chastise Pauldron","pick":43.68},{"item":"Flask of the Oasis","pick":34.85},{"item":"Antique Cuirass","pick":25.21}]},{"item":"Flask of the Oasis","builds":28,"pick_sum":228.27,"examples":[{"hero_en":"Diggie","hero_ja":"ディガー","lane":"Roam","items":["Flask of the Oasis","Fleeting Time","Guardian Helmet"],"winRate":63.84,"pickRate":28.49,"emblem":"Support","spell":"Revitalize"},{"hero_en":"Floryn","hero_ja":"フローラ","lane":"Roam","items":["Lantern of Hope","Flask of the Oasis","Fleeting Time"],"winRate":53.88,"pickRate":27.53,"emblem":"Support","spell":"Flicker"},{"hero_en":"Angela","hero_ja":"アンジェラ","lane":"Roam","items":["Flask of the Oasis","Glowing Wand","Fleeting Time"],"winRate":55.77,"pickRate":12.19,"emblem":"Support","spell":"Flicker"}],"wr":58.51,"hero_count":10,"top_heroes":[{"en":"Floryn","ja":"フローラ","pick":47.19},{"en":"Diggie","ja":"ディガー","pick":43.82},{"en":"Marcel","ja":"マルセル","pick":34.85},{"en":"Angela","ja":"アンジェラ","pick":33.59},{"en":"Estes","ja":"エスタス","pick":19.38}],"top_partners":[{"item":"Fleeting Time","pick":132.89},{"item":"Dominance Ice","pick":62.03},{"item":"Enchanted Talisman","pick":56.77},{"item":"Lantern of Hope","pick":47.19},{"item":"Glowing Wand","pick":35.87}]},{"item":"Fleeting Time","builds":32,"pick_sum":226.48,"examples":[{"hero_en":"Diggie","hero_ja":"ディガー","lane":"Roam","items":["Flask of the Oasis","Fleeting Time","Guardian Helmet"],"winRate":63.84,"pickRate":28.49,"emblem":"Support","spell":"Revitalize"},{"hero_en":"Floryn","hero_ja":"フローラ","lane":"Roam","items":["Lantern of Hope","Flask of the Oasis","Fleeting Time"],"winRate":53.88,"pickRate":27.53,"emblem":"Support","spell":"Flicker"},{"hero_en":"Tigreal","hero_ja":"ティグラル","lane":"Roam","items":["Fleeting Time","Dominance Ice","Valkyrie's Shield"],"winRate":48.64,"pickRate":12.96,"emblem":"Tank","spell":"Flicker"}],"wr":56.02,"hero_count":13,"top_heroes":[{"en":"Floryn","ja":"フローラ","pick":47.19},{"en":"Diggie","ja":"ディガー","pick":43.82},{"en":"Kaja","ja":"カチャ","pick":23.41},{"en":"Angela","ja":"アンジェラ","pick":22.5},{"en":"Tigreal","ja":"ティグラル","pick":21.56}],"top_partners":[{"item":"Flask of the Oasis","pick":132.89},{"item":"Dominance Ice","pick":75.02},{"item":"Lantern of Hope","pick":47.19},{"item":"Glowing Wand","pick":35.57},{"item":"Guardian Helmet","pick":33.52}]},{"item":"Blade of the Heptaseas","builds":36,"pick_sum":218.05,"examples":[{"hero_en":"Nolan","hero_ja":"ノーラン","lane":"Jungle","items":["Hunter Strike","Blade of the Heptaseas","Malefic Roar"],"winRate":53.01,"pickRate":21.05,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Brody","hero_ja":"ブロディ","lane":"Gold","items":["Blade of the Heptaseas","Sky Piercer","Malefic Gun"],"winRate":55.66,"pickRate":19.14,"emblem":"Fighter","spell":"Flicker"},{"hero_en":"Aldous","hero_ja":"アルダス","lane":"Exp","items":["Blade of the Heptaseas","Endless Battle","Malefic Roar"],"winRate":57.76,"pickRate":17.99,"emblem":"Assassin","spell":"Flicker"}],"wr":53.91,"hero_count":12,"top_heroes":[{"en":"Natalia","ja":"ナタリア","pick":48.18},{"en":"Helcurt","ja":"ハカート","pick":41.46},{"en":"Nolan","ja":"ノーラン","pick":36.29},{"en":"Brody","ja":"ブロディ","pick":29.62},{"en":"Aldous","ja":"アルダス","pick":20.43}],"top_partners":[{"item":"Malefic Roar","pick":109.71},{"item":"Hunter Strike","pick":84.93},{"item":"Berserker's Fury","pick":48.18},{"item":"Sky Piercer","pick":33.69},{"item":"Demon Hunter Sword","pick":32.67}]},{"item":"Demon Hunter Sword","builds":32,"pick_sum":209.43,"examples":[{"hero_en":"Hanabi","hero_ja":"ハナビ","lane":"Gold","items":["Corrosion Scythe","Demon Hunter Sword","Golden Staff"],"winRate":57.58,"pickRate":22.89,"emblem":"Marksman","spell":"Aegis"},{"hero_en":"Karrie","hero_ja":"キャリー","lane":"Gold","items":["Corrosion Scythe","Golden Staff","Demon Hunter Sword"],"winRate":56.35,"pickRate":14.54,"emblem":"Fighter","spell":"Flicker"},{"hero_en":"Hanabi","hero_ja":"ハナビ","lane":"Gold","items":["Corrosion Scythe","Golden Staff","Demon Hunter Sword"],"winRate":57.76,"pickRate":10.7,"emblem":"Fighter","spell":"Aegis"}],"wr":55.41,"hero_count":14,"top_heroes":[{"en":"Hanabi","ja":"ハナビ","pick":41.26},{"en":"Helcurt","ja":"ハカート","pick":32.67},{"en":"Karrie","ja":"キャリー","pick":26.24},{"en":"Moskov","ja":"モスコブ","pick":23.9},{"en":"Minsitthar","ja":"マイシータール","pick":22.52}],"top_partners":[{"item":"Corrosion Scythe","pick":192.35},{"item":"Golden Staff","pick":156.33},{"item":"Blade of the Heptaseas","pick":32.67},{"item":"Sky Piercer","pick":15.3},{"item":"Hunter Strike","pick":13.91}]},{"item":"Feather of Heaven","builds":24,"pick_sum":206.74,"examples":[{"hero_en":"Julian","hero_ja":"ジュリアン","lane":"Jungle","items":["Feather of Heaven","Concentrated Energy","Windtalker"],"winRate":55.24,"pickRate":41.97,"emblem":"Mage","spell":"Retribution"},{"hero_en":"Harith","hero_ja":"ハリス","lane":"Gold","items":["Starlium Scythe","Feather of Heaven","Holy Crystal"],"winRate":55.18,"pickRate":31.69,"emblem":"Mage","spell":"Purify"},{"hero_en":"Natan","hero_ja":"ニュート","lane":"Gold","items":["Feather of Heaven","Concentrated Energy","Windtalker"],"winRate":54.11,"pickRate":23.88,"emblem":"Fighter","spell":"Aegis"}],"wr":54.08,"hero_count":6,"top_heroes":[{"en":"Julian","ja":"ジュリアン","pick":57.4},{"en":"Harith","ja":"ハリス","pick":44.35},{"en":"Kimmy","ja":"ジミー","pick":42.32},{"en":"Natan","ja":"ニュート","pick":38.34},{"en":"Silvanna","ja":"シルバンナ","pick":14.79}],"top_partners":[{"item":"Concentrated Energy","pick":137.96},{"item":"Windtalker","pick":93.83},{"item":"Starlium Scythe","pick":44.35},{"item":"Holy Crystal","pick":44.35},{"item":"Sky Piercer","pick":42.32}]},{"item":"Haas' Claws","builds":23,"pick_sum":205.25,"examples":[{"hero_en":"Ling","hero_ja":"リン","lane":"Jungle","items":["Berserker's Fury","Haas' Claws","Endless Battle"],"winRate":57.04,"pickRate":41.05,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Layla","hero_ja":"ライラ","lane":"Gold","items":["Windtalker","Berserker's Fury","Haas' Claws"],"winRate":53.27,"pickRate":25.43,"emblem":"Assassin","spell":"Flicker"},{"hero_en":"Irithel","hero_ja":"エレシル","lane":"Gold","items":["Windtalker","Haas' Claws","Berserker's Fury"],"winRate":58.47,"pickRate":24.58,"emblem":"Assassin","spell":"Sprint"}],"wr":56.59,"hero_count":11,"top_heroes":[{"en":"Ling","ja":"リン","pick":50.74},{"en":"Irithel","ja":"エレシル","pick":36.97},{"en":"Layla","ja":"ライラ","pick":33.43},{"en":"Miya","ja":"マイヤ","pick":23.21},{"en":"Bruno","ja":"ブルーノ","pick":18.82}],"top_partners":[{"item":"Berserker's Fury","pick":194.34},{"item":"Windtalker","pick":135.69},{"item":"Endless Battle","pick":50.74},{"item":"Malefic Gun","pick":18.82},{"item":"Corrosion Scythe","pick":12.53}]},{"item":"Golden Staff","builds":28,"pick_sum":192.51,"examples":[{"hero_en":"Hanabi","hero_ja":"ハナビ","lane":"Gold","items":["Corrosion Scythe","Demon Hunter Sword","Golden Staff"],"winRate":57.58,"pickRate":22.89,"emblem":"Marksman","spell":"Aegis"},{"hero_en":"Karrie","hero_ja":"キャリー","lane":"Gold","items":["Corrosion Scythe","Golden Staff","Demon Hunter Sword"],"winRate":56.35,"pickRate":14.54,"emblem":"Fighter","spell":"Flicker"},{"hero_en":"Freya","hero_ja":"フレイヤ","lane":"Exp","items":["Golden Staff","War Axe","Endless Battle"],"winRate":60.97,"pickRate":13.39,"emblem":"Fighter","spell":"Vengeance"}],"wr":56.92,"hero_count":11,"top_heroes":[{"en":"Hanabi","ja":"ハナビ","pick":41.26},{"en":"Freya","ja":"フレイヤ","pick":36.18},{"en":"Karrie","ja":"キャリー","pick":26.24},{"en":"Moskov","ja":"モスコブ","pick":23.9},{"en":"Minsitthar","ja":"マイシータール","pick":22.52}],"top_partners":[{"item":"Corrosion Scythe","pick":170.37},{"item":"Demon Hunter Sword","pick":156.33},{"item":"War Axe","pick":30.22},{"item":"Endless Battle","pick":16.86},{"item":"Blade of Despair","pick":5.96}]},{"item":"Divine Glaive","builds":37,"pick_sum":172.34,"examples":[{"hero_en":"Nana","hero_ja":"ナナ","lane":"Mid","items":["Glowing Wand","Divine Glaive","Wishing Lantern"],"winRate":50.28,"pickRate":15.8,"emblem":"Mage","spell":"Flameshot"},{"hero_en":"Zetian","hero_ja":"則天","lane":"Mid","items":["Glowing Wand","Lightning Truncheon","Divine Glaive"],"winRate":57.61,"pickRate":10.95,"emblem":"Mage","spell":"Flicker"},{"hero_en":"Vexana","hero_ja":"サナ","lane":"Mid","items":["Glowing Wand","Lightning Truncheon","Divine Glaive"],"winRate":54.36,"pickRate":10.61,"emblem":"Mage","spell":"Flicker"}],"wr":53.38,"hero_count":21,"top_heroes":[{"en":"Nana","ja":"ナナ","pick":21.76},{"en":"Vexana","ja":"サナ","pick":17.24},{"en":"Valentina","ja":"バレンティナ","pick":17.16},{"en":"Kimmy","ja":"ジミー","pick":14.89},{"en":"Dori","ja":"ドリー","pick":11.39}],"top_partners":[{"item":"Glowing Wand","pick":135.56},{"item":"Lightning Truncheon","pick":77.77},{"item":"Genius Wand","pick":32.44},{"item":"Wishing Lantern","pick":29.26},{"item":"Sky Piercer","pick":28.59}]},{"item":"Holy Crystal","builds":28,"pick_sum":166.54,"examples":[{"hero_en":"Harith","hero_ja":"ハリス","lane":"Gold","items":["Starlium Scythe","Feather of Heaven","Holy Crystal"],"winRate":55.18,"pickRate":31.69,"emblem":"Mage","spell":"Purify"},{"hero_en":"Joy","hero_ja":"ジョイ","lane":"Jungle","items":["Genius Wand","Concentrated Energy","Holy Crystal"],"winRate":52.77,"pickRate":14.87,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Aamon","hero_ja":"アモン","lane":"Jungle","items":["Sky Piercer","Genius Wand","Holy Crystal"],"winRate":53.83,"pickRate":13.23,"emblem":"Mage","spell":"Retribution"}],"wr":55.64,"hero_count":11,"top_heroes":[{"en":"Harith","ja":"ハリス","pick":44.35},{"en":"Joy","ja":"ジョイ","pick":36.52},{"en":"Gusion","ja":"ゴセン","pick":21.0},{"en":"Aamon","ja":"アモン","pick":20.37},{"en":"Zhask","ja":"ザスク","pick":12.06}],"top_partners":[{"item":"Genius Wand","pick":87.8},{"item":"Starlium Scythe","pick":56.32},{"item":"Sky Piercer","pick":46.78},{"item":"Feather of Heaven","pick":44.35},{"item":"Concentrated Energy","pick":36.52}]},{"item":"Lightning Truncheon","builds":41,"pick_sum":165.53,"examples":[{"hero_en":"Zetian","hero_ja":"則天","lane":"Mid","items":["Glowing Wand","Lightning Truncheon","Divine Glaive"],"winRate":57.61,"pickRate":10.95,"emblem":"Mage","spell":"Flicker"},{"hero_en":"Vexana","hero_ja":"サナ","lane":"Mid","items":["Glowing Wand","Lightning Truncheon","Divine Glaive"],"winRate":54.36,"pickRate":10.61,"emblem":"Mage","spell":"Flicker"},{"hero_en":"Dori","hero_ja":"ドリー","lane":"Mid","items":["Glowing Wand","Lightning Truncheon","Divine Glaive"],"winRate":50,"pickRate":7.59,"emblem":"Mage","spell":"Flicker"}],"wr":56.03,"hero_count":17,"top_heroes":[{"en":"Zetian","ja":"則天","pick":24.02},{"en":"Vexana","ja":"サナ","pick":19.42},{"en":"Valentina","ja":"バレンティナ","pick":17.16},{"en":"Dori","ja":"ドリー","pick":16.45},{"en":"Xavier","ja":"ザビエル","pick":14.18}],"top_partners":[{"item":"Glowing Wand","pick":124.93},{"item":"Divine Glaive","pick":77.77},{"item":"Genius Wand","pick":44.53},{"item":"Holy Crystal","pick":16.95},{"item":"Fleeting Time","pick":13.07}]},{"item":"Genius Wand","builds":39,"pick_sum":165.27,"examples":[{"hero_en":"Joy","hero_ja":"ジョイ","lane":"Jungle","items":["Genius Wand","Concentrated Energy","Holy Crystal"],"winRate":52.77,"pickRate":14.87,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Aamon","hero_ja":"アモン","lane":"Jungle","items":["Sky Piercer","Genius Wand","Holy Crystal"],"winRate":53.83,"pickRate":13.23,"emblem":"Mage","spell":"Retribution"},{"hero_en":"Joy","hero_ja":"ジョイ","lane":"Jungle","items":["Genius Wand","Concentrated Energy","Holy Crystal"],"winRate":58.6,"pickRate":11.52,"emblem":"Mage","spell":"Retribution"}],"wr":55.65,"hero_count":17,"top_heroes":[{"en":"Joy","ja":"ジョイ","pick":36.52},{"en":"Gusion","ja":"ゴセン","pick":21.0},{"en":"Aamon","ja":"アモン","pick":20.37},{"en":"Silvanna","ja":"シルバンナ","pick":14.79},{"en":"Eudora","ja":"エウドラ","pick":14.21}],"top_partners":[{"item":"Holy Crystal","pick":87.8},{"item":"Concentrated Energy","pick":59.34},{"item":"Lightning Truncheon","pick":44.53},{"item":"Glowing Wand","pick":43.66},{"item":"Sky Piercer","pick":34.06}]},{"item":"Sea Halberd","builds":34,"pick_sum":156.35,"examples":[{"hero_en":"Yin","hero_ja":"イン","lane":"Jungle","items":["Hunter Strike","Sea Halberd","War Axe"],"winRate":53.56,"pickRate":15.38,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Ixia","hero_ja":"イクシア","lane":"Gold","items":["Sea Halberd","Sky Piercer","Corrosion Scythe"],"winRate":53.98,"pickRate":14.32,"emblem":"Marksman","spell":"Flicker"},{"hero_en":"Martis","hero_ja":"マーティス","lane":"Jungle","items":["Sky Piercer","Sea Halberd","War Axe"],"winRate":51.24,"pickRate":13.71,"emblem":"Fighter","spell":"Retribution"}],"wr":53.69,"hero_count":16,"top_heroes":[{"en":"Yin","ja":"イン","pick":27.47},{"en":"Ixia","ja":"イクシア","pick":25.47},{"en":"Martis","ja":"マーティス","pick":22.78},{"en":"Natalia","ja":"ナタリア","pick":15.26},{"en":"Beatrix","ja":"ビアトリクス","pick":12.95}],"top_partners":[{"item":"Sky Piercer","pick":61.17},{"item":"War Axe","pick":57.5},{"item":"Hunter Strike","pick":39.63},{"item":"Corrosion Scythe","pick":30.47},{"item":"Blade of the Heptaseas","pick":24.6}]},{"item":"Enchanted Talisman","builds":30,"pick_sum":143.05,"examples":[{"hero_en":"Mathilda","hero_ja":"マチルダ","lane":"Roam","items":["Flask of the Oasis","Enchanted Talisman","Blood Wings"],"winRate":53.12,"pickRate":11.28,"emblem":"Support","spell":"Revitalize"},{"hero_en":"Angela","hero_ja":"アンジェラ","lane":"Roam","items":["Flask of the Oasis","Glowing Wand","Enchanted Talisman"],"winRate":56.79,"pickRate":11.09,"emblem":"Support","spell":"Flicker"},{"hero_en":"Estes","hero_ja":"エスタス","lane":"Roam","items":["Flask of the Oasis","Enchanted Talisman","Fleeting Time"],"winRate":58.73,"pickRate":11.01,"emblem":"Support","spell":"Revitalize"}],"wr":56.13,"hero_count":13,"top_heroes":[{"en":"Estes","ja":"エスタス","pick":19.38},{"en":"Esmeralda","ja":"エスメラルダ","pick":18.52},{"en":"Cyclops","ja":"サイクロプス","pick":17.85},{"en":"Mathilda","ja":"マチルダ","pick":16.04},{"en":"Lylia","ja":"リリア","pick":12.57}],"top_partners":[{"item":"Glowing Wand","pick":67.03},{"item":"Flask of the Oasis","pick":56.77},{"item":"Oracle","pick":21.0},{"item":"Wishing Lantern","pick":19.66},{"item":"Fleeting Time","pick":19.38}]},{"item":"Chastise Pauldron","builds":39,"pick_sum":135.32,"examples":[{"hero_en":"Khaleed","hero_ja":"カレード","lane":"Roam","items":["Thunder Belt","Dominance Ice","Chastise Pauldron"],"winRate":57.04,"pickRate":9.32,"emblem":"Tank","spell":"Revitalize"},{"hero_en":"Atlas","hero_ja":"アテラス","lane":"Roam","items":["Dominance Ice","Chastise Pauldron","Antique Cuirass"],"winRate":54.84,"pickRate":9.2,"emblem":"Tank","spell":"Flicker"},{"hero_en":"Jawhead","hero_ja":"メタルヘッド","lane":"Roam","items":["Dominance Ice","Valkyrie's Shield","Chastise Pauldron"],"winRate":50.69,"pickRate":8.2,"emblem":"Support","spell":"Flicker"}],"wr":55.23,"hero_count":20,"top_heroes":[{"en":"Khaleed","ja":"カレード","pick":23.61},{"en":"Baxia","ja":"玄覇","pick":13.35},{"en":"Atlas","ja":"アテラス","pick":11.3},{"en":"Jawhead","ja":"メタルヘッド","pick":11.23},{"en":"Fredrinn","ja":"フレッドリン","pick":8.97}],"top_partners":[{"item":"Dominance Ice","pick":75.77},{"item":"Thunder Belt","pick":43.68},{"item":"Antique Cuirass","pick":25.4},{"item":"Radiant Armor","pick":22.67},{"item":"Oracle","pick":22.63}]},{"item":"Cursed Helmet","builds":21,"pick_sum":120.45,"examples":[{"hero_en":"Gloo","hero_ja":"グルー","lane":"Roam","items":["Cursed Helmet","Glowing Wand","Oracle"],"winRate":56.4,"pickRate":19.22,"emblem":"All","spell":"Flameshot"},{"hero_en":"Gloo","hero_ja":"グルー","lane":"Exp","items":["Cursed Helmet","Glowing Wand","Oracle"],"winRate":57.19,"pickRate":15.01,"emblem":"All","spell":"Flameshot"},{"hero_en":"Carmilla","hero_ja":"カーミラ","lane":"Roam","items":["Cursed Helmet","Dominance Ice","Antique Cuirass"],"winRate":56.34,"pickRate":12.06,"emblem":"Tank","spell":"Petrify"}],"wr":56.65,"hero_count":6,"top_heroes":[{"en":"Gloo","ja":"グルー","pick":55.2},{"en":"Balmond","ja":"バルモンド","pick":21.43},{"en":"Carmilla","ja":"カーミラ","pick":14.64},{"en":"Baxia","ja":"玄覇","pick":13.35},{"en":"Khufra","ja":"クッフラー","pick":11.51}],"top_partners":[{"item":"Oracle","pick":65.91},{"item":"Glowing Wand","pick":55.2},{"item":"Dominance Ice","pick":26.15},{"item":"Antique Cuirass","pick":19.56},{"item":"War Axe","pick":18.21}]},{"item":"Malefic Gun","builds":15,"pick_sum":94.85,"examples":[{"hero_en":"Brody","hero_ja":"ブロディ","lane":"Gold","items":["Blade of the Heptaseas","Sky Piercer","Malefic Gun"],"winRate":55.66,"pickRate":19.14,"emblem":"Fighter","spell":"Flicker"},{"hero_en":"Lesley","hero_ja":"ラズリー","lane":"Gold","items":["Berserker's Fury","Malefic Gun","Blade of Despair"],"winRate":57.45,"pickRate":8.44,"emblem":"Marksman","spell":"Flicker"},{"hero_en":"Brody","hero_ja":"ブロディ","lane":"Gold","items":["Blade of the Heptaseas","Sky Piercer","Malefic Gun"],"winRate":53.77,"pickRate":8.19,"emblem":"Assassin","spell":"Flicker"}],"wr":56.38,"hero_count":6,"top_heroes":[{"en":"Brody","ja":"ブロディ","pick":29.62},{"en":"Bruno","ja":"ブルーノ","pick":18.82},{"en":"Lesley","ja":"ラズリー","pick":17.1},{"en":"Beatrix","ja":"ビアトリクス","pick":12.95},{"en":"Clint","ja":"クリント","pick":11.35}],"top_partners":[{"item":"Sky Piercer","pick":40.77},{"item":"Berserker's Fury","pick":35.92},{"item":"Blade of the Heptaseas","pick":29.62},{"item":"Blade of Despair","pick":25.45},{"item":"Sea Halberd","pick":22.56}]},{"item":"Wishing Lantern","builds":15,"pick_sum":81.4,"examples":[{"hero_en":"Valir","hero_ja":"ヴァリル","lane":"Mid","items":["Glowing Wand","Ice Queen Wand","Wishing Lantern"],"winRate":58.96,"pickRate":18.98,"emblem":"All","spell":"Flicker"},{"hero_en":"Nana","hero_ja":"ナナ","lane":"Mid","items":["Glowing Wand","Divine Glaive","Wishing Lantern"],"winRate":50.28,"pickRate":15.8,"emblem":"Mage","spell":"Flameshot"},{"hero_en":"Aurora","hero_ja":"オーロラ","lane":"Mid","items":["Glowing Wand","Lightning Truncheon","Wishing Lantern"],"winRate":53.8,"pickRate":7.44,"emblem":"Mage","spell":"Flicker"}],"wr":54.18,"hero_count":10,"top_heroes":[{"en":"Valir","ja":"ヴァリル","pick":18.98},{"en":"Nana","ja":"ナナ","pick":18.4},{"en":"Yve","ja":"イヴ","pick":9.0},{"en":"Lylia","ja":"リリア","pick":8.87},{"en":"Aurora","ja":"オーロラ","pick":7.44}],"top_partners":[{"item":"Glowing Wand","pick":75.02},{"item":"Divine Glaive","pick":29.26},{"item":"Enchanted Talisman","pick":19.66},{"item":"Ice Queen Wand","pick":18.98},{"item":"Lightning Truncheon","pick":9.05}]},{"item":"Antique Cuirass","builds":21,"pick_sum":78.02,"examples":[{"hero_en":"Carmilla","hero_ja":"カーミラ","lane":"Roam","items":["Cursed Helmet","Dominance Ice","Antique Cuirass"],"winRate":56.34,"pickRate":12.06,"emblem":"Tank","spell":"Petrify"},{"hero_en":"Badang","hero_ja":"バターン","lane":"Roam","items":["Thunder Belt","Dominance Ice","Antique Cuirass"],"winRate":57.07,"pickRate":10.64,"emblem":"Support","spell":"Flicker"},{"hero_en":"Atlas","hero_ja":"アテラス","lane":"Roam","items":["Dominance Ice","Chastise Pauldron","Antique Cuirass"],"winRate":54.84,"pickRate":9.2,"emblem":"Tank","spell":"Flicker"}],"wr":54.68,"hero_count":14,"top_heroes":[{"en":"Carmilla","ja":"カーミラ","pick":14.64},{"en":"Badang","ja":"バターン","pick":12.91},{"en":"Atlas","ja":"アテラス","pick":9.2},{"en":"Chip","ja":"チップ","pick":6.69},{"en":"Baxia","ja":"玄覇","pick":4.92}],"top_partners":[{"item":"Dominance Ice","pick":54.67},{"item":"Chastise Pauldron","pick":25.4},{"item":"Thunder Belt","pick":25.21},{"item":"Cursed Helmet","pick":19.56},{"item":"Fleeting Time","pick":12.77}]},{"item":"Ice Queen Wand","builds":11,"pick_sum":66.63,"examples":[{"hero_en":"Valir","hero_ja":"ヴァリル","lane":"Mid","items":["Glowing Wand","Ice Queen Wand","Wishing Lantern"],"winRate":58.96,"pickRate":18.98,"emblem":"All","spell":"Flicker"},{"hero_en":"Zhuxin","hero_ja":"燭心","lane":"Mid","items":["Clock of Destiny","Glowing Wand","Ice Queen Wand"],"winRate":56.45,"pickRate":7.98,"emblem":"All","spell":"Flicker"},{"hero_en":"Gord","hero_ja":"グールド","lane":"Mid","items":["Sky Piercer","Glowing Wand","Ice Queen Wand"],"winRate":55.96,"pickRate":7.79,"emblem":"Mage","spell":"Flicker"}],"wr":57.73,"hero_count":6,"top_heroes":[{"en":"Valir","ja":"ヴァリル","pick":29.34},{"en":"Zhuxin","ja":"燭心","pick":16.55},{"en":"Gord","ja":"グールド","pick":12.23},{"en":"Lylia","ja":"リリア","pick":3.7},{"en":"Rafaela","ja":"ラファエル","pick":3.12}],"top_partners":[{"item":"Glowing Wand","pick":61.82},{"item":"Wishing Lantern","pick":18.98},{"item":"Clock of Destiny","pick":13.95},{"item":"Sky Piercer","pick":12.23},{"item":"Enchanted Talisman","pick":11.25}]},{"item":"Starlium Scythe","builds":7,"pick_sum":61.19,"examples":[{"hero_en":"Harith","hero_ja":"ハリス","lane":"Gold","items":["Starlium Scythe","Feather of Heaven","Holy Crystal"],"winRate":55.18,"pickRate":31.69,"emblem":"Mage","spell":"Purify"},{"hero_en":"Karina","hero_ja":"カリナ","lane":"Jungle","items":["Sky Piercer","Starlium Scythe","Holy Crystal"],"winRate":56.49,"pickRate":9.45,"emblem":"Mage","spell":"Retribution"},{"hero_en":"Harith","hero_ja":"ハリス","lane":"Gold","items":["Starlium Scythe","Feather of Heaven","Holy Crystal"],"winRate":55.23,"pickRate":9.2,"emblem":"Mage","spell":"Flicker"}],"wr":55.45,"hero_count":3,"top_heroes":[{"en":"Harith","ja":"ハリス","pick":44.35},{"en":"Karina","ja":"カリナ","pick":11.97},{"en":"Selena","ja":"セリナ","pick":4.87}],"top_partners":[{"item":"Holy Crystal","pick":56.32},{"item":"Feather of Heaven","pick":44.35},{"item":"Sky Piercer","pick":11.97},{"item":"Lightning Truncheon","pick":4.87},{"item":"Divine Glaive","pick":2.45}]},{"item":"Blade of Despair","builds":13,"pick_sum":60.87,"examples":[{"hero_en":"Alucard","hero_ja":"アルカード","lane":"Jungle","items":["War Axe","Endless Battle","Blade of Despair"],"winRate":61.52,"pickRate":10.14,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Lesley","hero_ja":"ラズリー","lane":"Gold","items":["Berserker's Fury","Malefic Gun","Blade of Despair"],"winRate":57.45,"pickRate":8.44,"emblem":"Marksman","spell":"Flicker"},{"hero_en":"Freya","hero_ja":"フレイヤ","lane":"Jungle","items":["Corrosion Scythe","Golden Staff","Blade of Despair"],"winRate":58.37,"pickRate":5.96,"emblem":"Marksman","spell":"Retribution"}],"wr":57.35,"hero_count":8,"top_heroes":[{"en":"Alucard","ja":"アルカード","pick":14.59},{"en":"Beatrix","ja":"ビアトリクス","pick":12.95},{"en":"Lesley","ja":"ラズリー","pick":12.5},{"en":"Popol and Kupa","ja":"ボボル＆クバ","pick":6.23},{"en":"Freya","ja":"フレイヤ","pick":5.96}],"top_partners":[{"item":"Malefic Gun","pick":25.45},{"item":"War Axe","pick":19.82},{"item":"Berserker's Fury","pick":18.73},{"item":"Endless Battle","pick":18.0},{"item":"Sea Halberd","pick":12.95}]},{"item":"Valkyrie's Shield","builds":16,"pick_sum":56.18,"examples":[{"hero_en":"Tigreal","hero_ja":"ティグラル","lane":"Roam","items":["Fleeting Time","Dominance Ice","Valkyrie's Shield"],"winRate":48.64,"pickRate":12.96,"emblem":"Tank","spell":"Flicker"},{"hero_en":"Jawhead","hero_ja":"メタルヘッド","lane":"Roam","items":["Dominance Ice","Valkyrie's Shield","Chastise Pauldron"],"winRate":50.69,"pickRate":8.2,"emblem":"Support","spell":"Flicker"},{"hero_en":"Minotaur","hero_ja":"ミノタウル","lane":"Roam","items":["Flask of the Oasis","Dominance Ice","Valkyrie's Shield"],"winRate":60.76,"pickRate":5.51,"emblem":"Support","spell":"Revitalize"}],"wr":52.59,"hero_count":10,"top_heroes":[{"en":"Tigreal","ja":"ティグラル","pick":17.22},{"en":"Jawhead","ja":"メタルヘッド","pick":11.23},{"en":"Minotaur","ja":"ミノタウル","pick":7.82},{"en":"Khufra","ja":"クッフラー","pick":4.27},{"en":"Chou","ja":"シュウ","pick":3.56}],"top_partners":[{"item":"Dominance Ice","pick":52.62},{"item":"Fleeting Time","pick":19.48},{"item":"Chastise Pauldron","pick":17.65},{"item":"Thunder Belt","pick":9.58},{"item":"Flask of the Oasis","pick":7.82}]},{"item":"Guardian Helmet","builds":11,"pick_sum":55.88,"examples":[{"hero_en":"Diggie","hero_ja":"ディガー","lane":"Roam","items":["Flask of the Oasis","Fleeting Time","Guardian Helmet"],"winRate":63.84,"pickRate":28.49,"emblem":"Support","spell":"Revitalize"},{"hero_en":"Kalea","hero_ja":"カレア","lane":"Roam","items":["Oracle","Flask of the Oasis","Guardian Helmet"],"winRate":56.19,"pickRate":5.8,"emblem":"Tank","spell":"Flicker"},{"hero_en":"Masha","hero_ja":"マーシャ","lane":"Exp","items":["Thunder Belt","Corrosion Scythe","Guardian Helmet"],"winRate":64.36,"pickRate":4.8,"emblem":"Tank","spell":"Petrify"}],"wr":61.36,"hero_count":7,"top_heroes":[{"en":"Diggie","ja":"ディガー","pick":28.49},{"en":"Masha","ja":"マーシャ","pick":7.89},{"en":"Akai","ja":"ガイ","pick":7.1},{"en":"Kalea","ja":"カレア","pick":5.8},{"en":"Belerick","ja":"ベレリック","pick":3.14}],"top_partners":[{"item":"Flask of the Oasis","pick":35.47},{"item":"Fleeting Time","pick":33.52},{"item":"Dominance Ice","pick":10.24},{"item":"Thunder Belt","pick":9.25},{"item":"Corrosion Scythe","pick":7.89}]},{"item":"Clock of Destiny","builds":11,"pick_sum":49.88,"examples":[{"hero_en":"Hylos","hero_ja":"ヒロス","lane":"Roam","items":["Thunder Belt","Clock of Destiny","Dominance Ice"],"winRate":54.85,"pickRate":9.1,"emblem":"Tank","spell":"Revitalize"},{"hero_en":"Zhuxin","hero_ja":"燭心","lane":"Mid","items":["Clock of Destiny","Glowing Wand","Ice Queen Wand"],"winRate":56.45,"pickRate":7.98,"emblem":"All","spell":"Flicker"},{"hero_en":"Zhuxin","hero_ja":"燭心","lane":"Mid","items":["Clock of Destiny","Glowing Wand","Ice Queen Wand"],"winRate":58.4,"pickRate":5.97,"emblem":"All","spell":"Purify"}],"wr":57.61,"hero_count":6,"top_heroes":[{"en":"Zhuxin","ja":"燭心","pick":13.95},{"en":"Hylos","ja":"ヒロス","pick":10.17},{"en":"Cecilion","ja":"セシリオン","pick":8.39},{"en":"Alice","ja":"アリス","pick":7.34},{"en":"Karina","ja":"カリナ","pick":5.12}],"top_partners":[{"item":"Glowing Wand","pick":15.96},{"item":"Ice Queen Wand","pick":13.95},{"item":"Enchanted Talisman","pick":13.3},{"item":"Concentrated Energy","pick":13.05},{"item":"Thunder Belt","pick":10.17}]},{"item":"Lantern of Hope","builds":3,"pick_sum":47.19,"examples":[{"hero_en":"Floryn","hero_ja":"フローラ","lane":"Roam","items":["Lantern of Hope","Flask of the Oasis","Fleeting Time"],"winRate":53.88,"pickRate":27.53,"emblem":"Support","spell":"Flicker"},{"hero_en":"Floryn","hero_ja":"フローラ","lane":"Roam","items":["Lantern of Hope","Flask of the Oasis","Fleeting Time"],"winRate":55.23,"pickRate":10.13,"emblem":"Support","spell":"Flicker"},{"hero_en":"Floryn","hero_ja":"フローラ","lane":"Roam","items":["Lantern of Hope","Flask of the Oasis","Fleeting Time"],"winRate":55.31,"pickRate":9.53,"emblem":"Support","spell":"Revitalize"}],"wr":54.46,"hero_count":1,"top_heroes":[{"en":"Floryn","ja":"フローラ","pick":47.19}],"top_partners":[{"item":"Flask of the Oasis","pick":47.19},{"item":"Fleeting Time","pick":47.19}]},{"item":"Rose Gold Meteor","builds":11,"pick_sum":43.61,"examples":[{"hero_en":"Roger","hero_ja":"ロジャー","lane":"Jungle","items":["Windtalker","Sky Piercer","Rose Gold Meteor"],"winRate":53.73,"pickRate":12.85,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Dyrroth","hero_ja":"ディアス","lane":"Jungle","items":["War Axe","Hunter Strike","Rose Gold Meteor"],"winRate":55.87,"pickRate":6.36,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Bane","hero_ja":"ベイン","lane":"Jungle","items":["War Axe","Rose Gold Meteor","Queen's Wings"],"winRate":66.11,"pickRate":6.29,"emblem":"Support","spell":"Retribution"}],"wr":58.34,"hero_count":7,"top_heroes":[{"en":"Dyrroth","ja":"ディアス","pick":12.88},{"en":"Roger","ja":"ロジャー","pick":12.85},{"en":"Bane","ja":"ベイン","pick":7.24},{"en":"Popol and Kupa","ja":"ボボル＆クバ","pick":4.22},{"en":"Aulus","ja":"アウルス","pick":2.25}],"top_partners":[{"item":"War Axe","pick":19.29},{"item":"Windtalker","pick":17.07},{"item":"Sky Piercer","pick":14.91},{"item":"Hunter Strike","pick":9.96},{"item":"Queen's Wings","pick":7.24}]},{"item":"Blood Wings","builds":10,"pick_sum":42.96,"examples":[{"hero_en":"Mathilda","hero_ja":"マチルダ","lane":"Roam","items":["Flask of the Oasis","Enchanted Talisman","Blood Wings"],"winRate":53.12,"pickRate":11.28,"emblem":"Support","spell":"Revitalize"},{"hero_en":"Aurora","hero_ja":"オーロラ","lane":"Mid","items":["Glowing Wand","Blood Wings","Divine Glaive"],"winRate":55.49,"pickRate":5.9,"emblem":"Mage","spell":"Flicker"},{"hero_en":"Eudora","hero_ja":"エウドラ","lane":"Mid","items":["Genius Wand","Glowing Wand","Blood Wings"],"winRate":57.13,"pickRate":5.17,"emblem":"Assassin","spell":"Flicker"}],"wr":58.38,"hero_count":9,"top_heroes":[{"en":"Mathilda","ja":"マチルダ","pick":11.28},{"en":"Faramis","ja":"ファラミス","pick":6.27},{"en":"Aurora","ja":"オーロラ","pick":5.9},{"en":"Eudora","ja":"エウドラ","pick":5.17},{"en":"Dori","ja":"ドリー","pick":5.06}],"top_partners":[{"item":"Glowing Wand","pick":26.89},{"item":"Flask of the Oasis","pick":11.28},{"item":"Enchanted Talisman","pick":11.28},{"item":"Lightning Truncheon","pick":10.19},{"item":"Divine Glaive","pick":8.27}]},{"item":"Radiant Armor","builds":15,"pick_sum":42.47,"examples":[{"hero_en":"Grock","hero_ja":"ガレック","lane":"Roam","items":["Thunder Belt","Radiant Armor","Chastise Pauldron"],"winRate":50.14,"pickRate":5.59,"emblem":"Tank","spell":"Flicker"},{"hero_en":"Baxia","hero_ja":"玄覇","lane":"Jungle","items":["Cursed Helmet","Chastise Pauldron","Radiant Armor"],"winRate":55.3,"pickRate":5.1,"emblem":"Tank","spell":"Retribution"},{"hero_en":"Tigreal","hero_ja":"ティグラル","lane":"Roam","items":["Fleeting Time","Dominance Ice","Radiant Armor"],"winRate":49.02,"pickRate":4.34,"emblem":"Tank","spell":"Flicker"}],"wr":52.68,"hero_count":8,"top_heroes":[{"en":"Edith","ja":"イーディス","pick":9.54},{"en":"Baxia","ja":"玄覇","pick":8.43},{"en":"Grock","ja":"ガレック","pick":5.59},{"en":"Chou","ja":"シュウ","pick":5.19},{"en":"Gatotkaca","ja":"ガトートカチャ","pick":4.76}],"top_partners":[{"item":"Chastise Pauldron","pick":22.67},{"item":"Dominance Ice","pick":19.8},{"item":"Feather of Heaven","pick":9.54},{"item":"Cursed Helmet","pick":8.43},{"item":"Fleeting Time","pick":7.21}]},{"item":"Great Dragon Spear","builds":5,"pick_sum":20.75,"examples":[{"hero_en":"Natalia","hero_ja":"ナタリア","lane":"Roam","items":["Blade of the Heptaseas","Berserker's Fury","Great Dragon Spear"],"winRate":53.81,"pickRate":6.31,"emblem":"Assassin","spell":"Execute"},{"hero_en":"Natalia","hero_ja":"ナタリア","lane":"Jungle","items":["Blade of the Heptaseas","Berserker's Fury","Great Dragon Spear"],"winRate":62.04,"pickRate":5.48,"emblem":"Assassin","spell":"Retribution"},{"hero_en":"Sun","hero_ja":"悟空","lane":"Jungle","items":["Corrosion Scythe","Windtalker","Great Dragon Spear"],"winRate":59.24,"pickRate":4.86,"emblem":"Assassin","spell":"Retribution"}],"wr":58.98,"hero_count":3,"top_heroes":[{"en":"Natalia","ja":"ナタリア","pick":11.79},{"en":"Sun","ja":"悟空","pick":6.8},{"en":"Argus","ja":"アルゴス","pick":2.16}],"top_partners":[{"item":"Berserker's Fury","pick":13.95},{"item":"Blade of the Heptaseas","pick":11.79},{"item":"Windtalker","pick":8.96},{"item":"Corrosion Scythe","pick":8.96}]},{"item":"Winter Crown","builds":4,"pick_sum":9.87,"examples":[{"hero_en":"Franco","hero_ja":"フランコ","lane":"Roam","items":["Winter Crown","Fleeting Time","Dominance Ice"],"winRate":47.87,"pickRate":3.51,"emblem":"Support","spell":"Flicker"},{"hero_en":"Odette","hero_ja":"オデット","lane":"Mid","items":["Genius Wand","Divine Glaive","Winter Crown"],"winRate":53.95,"pickRate":2.85,"emblem":"Assassin","spell":"Flicker"},{"hero_en":"Franco","hero_ja":"フランコ","lane":"Roam","items":["Winter Crown","Fleeting Time","Antique Cuirass"],"winRate":45.74,"pickRate":1.77,"emblem":"Support","spell":"Flicker"}],"wr":50.17,"hero_count":3,"top_heroes":[{"en":"Franco","ja":"フランコ","pick":5.28},{"en":"Odette","ja":"オデット","pick":2.85},{"en":"Guinevere","ja":"グィネヴィア","pick":1.74}],"top_partners":[{"item":"Fleeting Time","pick":5.28},{"item":"Genius Wand","pick":4.59},{"item":"Dominance Ice","pick":3.51},{"item":"Divine Glaive","pick":2.85},{"item":"Antique Cuirass","pick":1.77}]},{"item":"Magic Wand","builds":4,"pick_sum":8.67,"examples":[{"hero_en":"Nana","hero_ja":"ナナ","lane":"Mid","items":["Glowing Wand","Divine Glaive","Magic Wand"],"winRate":30.85,"pickRate":3.36,"emblem":"Mage","spell":"Flameshot"},{"hero_en":"Aurora","hero_ja":"オーロラ","lane":"Mid","items":["Glowing Wand","Lightning Truncheon","Magic Wand"],"winRate":40.11,"pickRate":2.2,"emblem":"Mage","spell":"Flicker"},{"hero_en":"Vexana","hero_ja":"サナ","lane":"Mid","items":["Glowing Wand","Lightning Truncheon","Magic Wand"],"winRate":39.18,"pickRate":2.18,"emblem":"Mage","spell":"Flicker"}],"wr":35.19,"hero_count":4,"top_heroes":[{"en":"Nana","ja":"ナナ","pick":3.36},{"en":"Aurora","ja":"オーロラ","pick":2.2},{"en":"Vexana","ja":"サナ","pick":2.18},{"en":"Faramis","ja":"ファラミス","pick":0.93}],"top_partners":[{"item":"Glowing Wand","pick":8.67},{"item":"Lightning Truncheon","pick":4.38},{"item":"Divine Glaive","pick":3.36},{"item":"Holy Crystal","pick":0.93}]},{"item":"Immortality","builds":2,"pick_sum":7.39,"examples":[{"hero_en":"Chip","hero_ja":"チップ","lane":"Roam","items":["Fleeting Time","Dominance Ice","Immortality"],"winRate":52.7,"pickRate":3.93,"emblem":"Support","spell":"Flicker"},{"hero_en":"Gatotkaca","hero_ja":"ガトートカチャ","lane":"Roam","items":["Radiant Armor","Chastise Pauldron","Immortality"],"winRate":49.04,"pickRate":3.46,"emblem":"Tank","spell":"Revitalize"}],"wr":50.99,"hero_count":2,"top_heroes":[{"en":"Chip","ja":"チップ","pick":3.93},{"en":"Gatotkaca","ja":"ガトートカチャ","pick":3.46}],"top_partners":[{"item":"Fleeting Time","pick":3.93},{"item":"Dominance Ice","pick":3.93},{"item":"Radiant Armor","pick":3.46},{"item":"Chastise Pauldron","pick":3.46}]},{"item":"Blade Armor","builds":2,"pick_sum":7.04,"examples":[{"hero_en":"Johnson","hero_ja":"ジェイソン","lane":"Roam","items":["Dominance Ice","Antique Cuirass","Blade Armor"],"winRate":55.09,"pickRate":3.74,"emblem":"Tank","spell":"Sprint"},{"hero_en":"Grock","hero_ja":"ガレック","lane":"Roam","items":["Thunder Belt","Dominance Ice","Blade Armor"],"winRate":53.9,"pickRate":3.3,"emblem":"Tank","spell":"Flicker"}],"wr":54.53,"hero_count":2,"top_heroes":[{"en":"Johnson","ja":"ジェイソン","pick":3.74},{"en":"Grock","ja":"ガレック","pick":3.3}],"top_partners":[{"item":"Dominance Ice","pick":7.04},{"item":"Antique Cuirass","pick":3.74},{"item":"Thunder Belt","pick":3.3}]},{"item":"Ares Belt","builds":1,"pick_sum":4.28,"examples":[{"hero_en":"Lukas","hero_ja":"ルーカス","lane":"Jungle","items":["Hunter Strike","War Axe","Ares Belt"],"winRate":5.92,"pickRate":4.28,"emblem":"Assassin","spell":"Retribution"}],"wr":5.92,"hero_count":1,"top_heroes":[{"en":"Lukas","ja":"ルーカス","pick":4.28}],"top_partners":[{"item":"Hunter Strike","pick":4.28},{"item":"War Axe","pick":4.28}]},{"item":"Elegant Gem","builds":1,"pick_sum":2.6,"examples":[{"hero_en":"Zhuxin","hero_ja":"燭心","lane":"Mid","items":["Elegant Gem","Glowing Wand","Ice Queen Wand"],"winRate":57.02,"pickRate":2.6,"emblem":"All","spell":"Flicker"}],"wr":57.02,"hero_count":1,"top_heroes":[{"en":"Zhuxin","ja":"燭心","pick":2.6}],"top_partners":[{"item":"Glowing Wand","pick":2.6},{"item":"Ice Queen Wand","pick":2.6}]},{"item":"Fury hammer","builds":1,"pick_sum":2.44,"examples":[{"hero_en":"Cici","hero_ja":"シーシー","lane":"Exp","items":["War Axe","Brute Force Breastplate","Fury hammer"],"winRate":24.13,"pickRate":2.44,"emblem":"Fighter","spell":"Vengeance"}],"wr":24.13,"hero_count":1,"top_heroes":[{"en":"Cici","ja":"シーシー","pick":2.44}],"top_partners":[{"item":"War Axe","pick":2.44},{"item":"Brute Force Breastplate","pick":2.44}]},{"item":"Wind of Nature","builds":1,"pick_sum":1.93,"examples":[{"hero_en":"Wanwan","hero_ja":"琥珀","lane":"Gold","items":["Corrosion Scythe","Windtalker","Demon Hunter Sword","Wind of Nature"],"winRate":50.18,"pickRate":1.93,"emblem":"Marksman","spell":"Inspire"}],"wr":50.18,"hero_count":1,"top_heroes":[{"en":"Wanwan","ja":"琥珀","pick":1.93}],"top_partners":[{"item":"Corrosion Scythe","pick":1.93},{"item":"Windtalker","pick":1.93},{"item":"Demon Hunter Sword","pick":1.93}]},{"item":"Rogue Meteor","builds":1,"pick_sum":1.91,"examples":[{"hero_en":"Julian","hero_ja":"ジュリアン","lane":"Jungle","items":["Feather of Heaven","Concentrated Energy","Rogue Meteor"],"winRate":3.77,"pickRate":1.91,"emblem":"Mage","spell":"Retribution"}],"wr":3.77,"hero_count":1,"top_heroes":[{"en":"Julian","ja":"ジュリアン","pick":1.91}],"top_partners":[{"item":"Feather of Heaven","pick":1.91},{"item":"Concentrated Energy","pick":1.91}]},{"item":"Legion Sword","builds":1,"pick_sum":1.44,"examples":[{"hero_en":"Zilong","hero_ja":"子龍","lane":"Exp","items":["Windtalker","Haas' Claws","Legion Sword"],"winRate":11.04,"pickRate":1.44,"emblem":"Assassin","spell":"Inspire"}],"wr":11.04,"hero_count":1,"top_heroes":[{"en":"Zilong","ja":"子龍","pick":1.44}],"top_partners":[{"item":"Windtalker","pick":1.44},{"item":"Haas' Claws","pick":1.44}]},{"item":"Ogre Tomahawk","builds":1,"pick_sum":1.3,"examples":[{"hero_en":"Yin","hero_ja":"イン","lane":"Jungle","items":["Hunter Strike","Sea Halberd","Ogre Tomahawk"],"winRate":6.7,"pickRate":1.3,"emblem":"Assassin","spell":"Retribution"}],"wr":6.7,"hero_count":1,"top_heroes":[{"en":"Yin","ja":"イン","pick":1.3}],"top_partners":[{"item":"Hunter Strike","pick":1.3},{"item":"Sea Halberd","pick":1.3}]}]};
+var ITEMS = DATA.items;
+/* EFF: 金銭効率の元データ（装備ごとの価格とステータス）。週次更新の差し替え対象だが、
+   Glowing Wand（ヒートロッド）の価格 2,050G はゲーム内照合による修正値なので保持する。
+   価格が公開されていない装備（Lantern of Hope）は price が null で、効率は「—」表示になる。 */
+/* 金銭効率: 価格とステータス（MLBBDex 2026-12-22取得）。stats/unique は [単価キー, 値]、excl は換算対象外 */
+var EFF = {"War Axe":{"price":2100,"stats":[["pa",35],["hp",400],["cdr",10],["hls",8]],"unique":[],"excl":[]},"Hunter Strike":{"price":2010,"stats":[["pa",80],["cdr",10]],"unique":[["ppen",15]],"excl":[]},"Sky Piercer":{"price":1500,"stats":[["ad",60],["ms",15]],"unique":[],"excl":[]},"Glowing Wand":{"price":2050,"stats":[["mp",60],["hp",300],["msp",5]],"unique":[],"excl":[]},"Dominance Ice":{"price":2010,"stats":[["pdef",40],["mdef",40],["msp",5]],"unique":[],"excl":[]},"Corrosion Scythe":{"price":2050,"stats":[["pa",30],["as",30],["msp",5]],"unique":[],"excl":[]},"Queen's Wings":{"price":2250,"stats":[["hp",750],["ad",30],["cdr",10],["sv",10]],"unique":[],"excl":[]},"Oracle":{"price":1860,"stats":[["hp",850],["pdef",20],["mdef",20],["cdr",10]],"unique":[],"excl":[]},"Windtalker":{"price":1880,"stats":[["as",35],["cc",20],["ms",20]],"unique":[],"excl":[]},"Endless Battle":{"price":2330,"stats":[["pa",60],["hp",250],["cdr",10],["msp",5],["mpr",5]],"unique":[],"excl":[]},"Berserker's Fury":{"price":2390,"stats":[["pa",60],["cc",25]],"unique":[],"excl":[["クリティカルダメージ",30,"%"]]},"Concentrated Energy":{"price":2020,"stats":[["mp",75],["hp",400]],"unique":[["hls",20]],"excl":[]},"Malefic Roar":{"price":2060,"stats":[["pa",60]],"unique":[],"excl":[]},"Brute Force Breastplate":{"price":2070,"stats":[["hp",800],["pdef",20],["cdr",10]],"unique":[],"excl":[]},"Thunder Belt":{"price":1820,"stats":[["hp",600],["pdef",15],["mdef",15],["ms",20]],"unique":[],"excl":[]},"Flask of the Oasis":{"price":1850,"stats":[["mp",60],["hp",300],["cdr",10]],"unique":[],"excl":[["回復効果",12,"%"]]},"Fleeting Time":{"price":2050,"stats":[["ad",30],["hp",600],["cdr",15]],"unique":[],"excl":[]},"Blade of the Heptaseas":{"price":1950,"stats":[["pa",70],["hp",250]],"unique":[["ppen",15]],"excl":[]},"Demon Hunter Sword":{"price":2180,"stats":[["pa",35],["as",20]],"unique":[],"excl":[]},"Feather of Heaven":{"price":2030,"stats":[["mp",60],["as",20],["ls",10],["cdr",5]],"unique":[],"excl":[]},"Haas' Claws":{"price":2020,"stats":[["pa",40],["as",15],["cc",20]],"unique":[["ls",20]],"excl":[]},"Golden Staff":{"price":2000,"stats":[["pa",55],["as",15]],"unique":[],"excl":[]},"Divine Glaive":{"price":1970,"stats":[["mp",65]],"unique":[],"excl":[["魔法貫通（%）",40,"%"]]},"Holy Crystal":{"price":3000,"stats":[["mp",165]],"unique":[],"excl":[]},"Lightning Truncheon":{"price":2250,"stats":[["mp",75],["mana",400],["cdr",10]],"unique":[],"excl":[]},"Genius Wand":{"price":2000,"stats":[["mp",75],["msp",5]],"unique":[["mpen",10]],"excl":[]},"Sea Halberd":{"price":2050,"stats":[["pa",80],["as",20]],"unique":[],"excl":[]},"Enchanted Talisman":{"price":2070,"stats":[["mp",70],["hp",300],["cdr",15]],"unique":[],"excl":[]},"Chastise Pauldron":{"price":2100,"stats":[["hp",900],["pdef",40]],"unique":[],"excl":[]},"Cursed Helmet":{"price":1910,"stats":[["hp",1200],["mdef",20]],"unique":[],"excl":[]},"Malefic Gun":{"price":2120,"stats":[["pa",40],["as",20]],"unique":[],"excl":[]},"Wishing Lantern":{"price":2250,"stats":[["mp",75],["mana",400],["cdr",10]],"unique":[],"excl":[]},"Antique Cuirass":{"price":2170,"stats":[["hp",920],["pdef",40],["hpr",4]],"unique":[],"excl":[]},"Ice Queen Wand":{"price":2040,"stats":[["mp",60],["sv",10],["hp",300],["msp",7]],"unique":[],"excl":[]},"Starlium Scythe":{"price":2120,"stats":[["mp",75],["cdr",10],["hls",8],["mpr",6]],"unique":[],"excl":[]},"Blade of Despair":{"price":3010,"stats":[["pa",160],["msp",5]],"unique":[],"excl":[]},"Valkyrie's Shield":{"price":2150,"stats":[["hp",900],["mdef",48],["hpr",2]],"unique":[],"excl":[]},"Guardian Helmet":{"price":2500,"stats":[["hp",1800],["hpr",20]],"unique":[],"excl":[]},"Clock of Destiny":{"price":2030,"stats":[["mp",45],["hp",400],["mana",400],["cdr",10]],"unique":[],"excl":[]},"Lantern of Hope":{"price":null,"stats":[["mp",20],["msp",4],["cdr",2]],"unique":[],"excl":[]},"Rose Gold Meteor":{"price":2030,"stats":[["pa",30],["as",20],["ls",10]],"unique":[],"excl":[]},"Blood Wings":{"price":2100,"stats":[["mp",90]],"unique":[],"excl":[]},"Radiant Armor":{"price":1880,"stats":[["hp",950],["mdef",40],["hpr",12]],"unique":[],"excl":[]},"Great Dragon Spear":{"price":2140,"stats":[["pa",70],["cdr",10],["cc",20]],"unique":[],"excl":[]},"Winter Crown":{"price":1910,"stats":[["ad",45],["hp",400],["cdr",5]],"unique":[],"excl":[]},"Magic Wand":{"price":820,"stats":[["mp",45]],"unique":[],"excl":[]},"Immortality":{"price":2120,"stats":[["hp",850],["pdef",15]],"unique":[],"excl":[]},"Blade Armor":{"price":1910,"stats":[["pdef",80]],"unique":[],"excl":[["クリティカルダメージ軽減",20,"%"]]},"Ares Belt":{"price":700,"stats":[["hp",600]],"unique":[],"excl":[]},"Elegant Gem":{"price":700,"stats":[["hp",300],["mana",380]],"unique":[],"excl":[]},"Fury hammer":{"price":830,"stats":[["pa",35]],"unique":[["ppen",12]],"excl":[]},"Wind of Nature":{"price":1910,"stats":[["pa",30],["as",20],["ls",10]],"unique":[],"excl":[]},"Rogue Meteor":{"price":900,"stats":[["as",15],["cc",10]],"unique":[],"excl":[]},"Legion Sword":{"price":910,"stats":[["pa",60]],"unique":[],"excl":[]},"Ogre Tomahawk":{"price":650,"stats":[["pa",25],["hp",230]],"unique":[],"excl":[]}};
+/* UNITS: ステータス単価表（保持対象）。素材装備の価格から算出し、basis に根拠を残す。
+   移動速度%・魔法貫通・ハイブリッド吸収は仮定の単価。単価を決められない属性は
+   EFF 側の excl（換算対象外）に入り、パッシブ残価側に含まれる。 */
+/* ステータス単価（素材装備の価格から算出。basis は根拠） */
+var UNITS = {
+  pa:  { label: "物理攻撃",       unit: 250 / 15,  per: "pt", basis: "Dagger 250G/+15" },
+  mp:  { label: "魔法攻撃",       unit: 20,        per: "pt", basis: "Mystery Codex 300G/+15" },
+  ad:  { label: "アダプティブ攻撃", unit: 500 / 30, per: "pt", basis: "Expert Gloves 500G/+30" },
+  as:  { label: "攻撃速度",       unit: 28,        per: "%",  basis: "Knife 280G/+10%" },
+  cc:  { label: "クリティカル率", unit: 40,        per: "%",  basis: "Javelin 320G/+8%" },
+  hp:  { label: "HP",             unit: 300 / 230, per: "pt", basis: "Vitality Crystal 300G/+230" },
+  mana:{ label: "マナ",           unit: 220 / 280, per: "pt", basis: "Power Crystal 220G/+280" },
+  pdef:{ label: "物理防御",       unit: 220 / 14,  per: "pt", basis: "Leather Jerkin 220G/+14" },
+  mdef:{ label: "魔法防御",       unit: 220 / 14,  per: "pt", basis: "Magic Resist Cloak 220G/+14" },
+  hpr: { label: "HP回復",         unit: 35,        per: "pt", basis: "Healing Necklace 140G/+4" },
+  mpr: { label: "マナ回復",       unit: 60,        per: "pt", basis: "Magic Necklace 120G/+2" },
+  ms:  { label: "移動速度",       unit: 12.5,      per: "pt", basis: "Boots 250G/+20" },
+  msp: { label: "移動速度%",      unit: 32.5,      per: "%",  basis: "基礎移動速度260換算と仮定" },
+  cdr: { label: "CD短縮",         unit: 55.18,     per: "%",  basis: "CD短縮素材3種の平均" },
+  ls:  { label: "物理吸収",       unit: 100 / 3,   per: "%",  basis: "Vampire Mallet 400Gから逆算" },
+  sv:  { label: "スキル吸収",     unit: 25,        per: "%",  basis: "Mystic Container 500Gから逆算" },
+  hls: { label: "ハイブリッド吸収", unit: 100 / 3, per: "%",  basis: "物理吸収と同単価と仮定" },
+  ppen:{ label: "物理貫通",       unit: 20.56,     per: "pt", basis: "Fury Hammer 830Gから逆算" },
+  mpen:{ label: "魔法貫通",       unit: 20.56,     per: "pt", basis: "物理貫通と同単価と仮定" }
+};
+/* ITEM_JA: 装備の和名対応表（英名→和名、保持対象）。item-names-ja.json 由来で、
+   ゲーム内スクリーンショットとMOBAログで確認した和名。
+   週次更新（DATA/EFF差し替え）で消えないよう別に埋め込む。新規装備はここに和名を追加する。 */
+/* 装備の和名対応表（英名→和名）。週1のデータ更新（DATA/EFF差し替え）で消えないよう別に埋め込む。新規装備はここに和名を追加すること */
+var ITEM_JA = {"Antique Cuirass":"上古の鎧","Ares Belt":"アレスベルト","Berserker's Fury":"バーサーク","Blade Armor":"ブレイドアーマー","Blade of Despair":"ディスペアブレイド","Blade of the Heptaseas":"オーシャンエッジ","Blood Wings":"ブラッドウイング","Brute Force Breastplate":"ブレストプレート","Chastise Pauldron":"懲罰の肩甲","Clock of Destiny":"デスティニー","Concentrated Energy":"濃縮エネルギー","Corrosion Scythe":"ラスティサイズ","Cursed Helmet":"カースヘルム","Demon Hunter Sword":"デモンハント","Divine Glaive":"魔法の聖剣","Dominance Ice":"ドミナントシールド","Elegant Gem":"エレガントジェム","Enchanted Talisman":"タリスマン","Endless Battle":"エンドレスバトル","Feather of Heaven":"ヘヴンウィング","Flask of the Oasis":"オアシスのフラスコ","Fleeting Time":"フリーティングタイム","Fury hammer":"レイジハンマー","Genius Wand":"ジーニアスワンド","Glowing Wand":"ヒートロッド","Golden Staff":"如意棒","Great Dragon Spear":"龍神の槍","Guardian Helmet":"守り人の兜","Haas' Claws":"ブラッドクロウ","Holy Crystal":"ガーディアンレリック","Hunter Strike":"ハンターストライク","Ice Queen Wand":"フロスト","Immortality":"イモータル","Lantern of Hope":"希望のランタン","Legion Sword":"レギオンソード","Lightning Truncheon":"ボルトロッド","Magic Wand":"マジックワンド","Malefic Gun":"マジックガン","Malefic Roar":"スピリットシャウト","Ogre Tomahawk":"オーガアックス","Oracle":"オラクル","Queen's Wings":"クイーンズウィング","Radiant Armor":"聖光の鎧","Rogue Meteor":"ワイルドメテオ","Rose Gold Meteor":"デモンフォール","Sea Halberd":"トライデント","Sky Piercer":"天空の刃","Starlium Scythe":"星の大鎌","Thunder Belt":"サンダーベルト","Valkyrie's Shield":"ヴァルキュリアブレス","War Axe":"常勝の神斧","Wind of Nature":"ナチュラルウィンド","Windtalker":"ウィンドテラー","Winter Crown":"ウィンタークラウン","Wishing Lantern":"ウィッシュランタン"};
+/* ===== 内蔵データ（ここまで）。以下は検索・並べ替え・描画のロジック ===== */
+/* 出現スコアの最大値。行のバーの長さの基準に使う */
+var MAX_PICK = Math.max.apply(null, ITEMS.map(function (i) { return i.pick_sum; }));
+
+/* 画面の状態。q=検索語、sort=並べ替えキー、dir=-1が降順／1が昇順、open=詳細を開いている装備 */
+var state = { q: "", sort: "pick", dir: -1, open: {} };
+
+/* HTMLへ埋め込む文字列のエスケープ。装備名・ヒーロー名などデータ由来の文字列は必ず通す */
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+/* 検索用の正規化。ひらがな→カタカナ、小書き文字の展開、ヴ→ブ、記号・空白の除去まで行い、
+   和名でも英名でも、表記ゆれがあっても当たるようにする */
+function norm(s) {
+  return String(s == null ? "" : s).normalize("NFKC").toLowerCase()
+    .replace(/[ぁ-ん]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 0x60); })
+    .replace(/ヴァ/g, "バ").replace(/ヴィ/g, "ビ").replace(/ヴェ/g, "ベ").replace(/ヴォ/g, "ボ").replace(/ヴ/g, "ブ")
+    .replace(/[ァィゥェォッャュョヮヵヶ]/g, function (c) {
+      return { "ァ": "ア", "ィ": "イ", "ゥ": "ウ", "ェ": "エ", "ォ": "オ", "ッ": "ツ",
+               "ャ": "ヤ", "ュ": "ユ", "ョ": "ヨ", "ヮ": "ワ", "ヵ": "カ", "ヶ": "ケ" }[c];
+    })
+    .replace(/[\s・＆&.'’\-ー]/g, "");
+}
+/* 表示名は和名を主、英名を補助にする。和名が無い装備は英名だけを表示・検索対象にする */
+function jaName(en) { return ITEM_JA[en] || en; }
+function nameHtml(en) {
+  var ja = ITEM_JA[en];
+  return ja ? '<span class="ja">' + esc(ja) + '</span><span class="en">' + esc(en) + '</span>' : esc(en);
+}
+/* 装備アイコンの img タグ。assets/item-icons.js の window.MLBB_ITEM_ICONS（英名→data URI）を引く。
+   アイコンが無い装備・ファイルが読み込めない場合は空文字を返し、呼び出し側で代替表示にする。
+   src は自前の data URI なので、読み込み失敗時の後始末（onerror）は付けていない */
+function itemIcon(en, cls) {
+  var src = (window.MLBB_ITEM_ICONS || {})[en];
+  return src ? '<img class="' + cls + '" src="' + src + '" alt="" loading="lazy" aria-hidden="true" />' : "";
+}
+/* ランキング行頭。アイコンがあればアイコン＋右下の順位バッジ、無ければ従来の順位サークル。
+   上位3件の色付けは降順のときだけ（従来どおり） */
+function rankCellHtml(it, rank) {
+  var cls = (rank <= 3 && state.dir === -1 ? " r" + rank : "");
+  var icon = itemIcon(it.item, "item-icon");
+  if (!icon) return '<span class="rank' + cls + '">' + rank + '</span>';
+  return '<span class="rankcell">' + icon +
+    '<span class="rank-badge' + cls + '">' + rank + '</span></span>';
+}
+function fmtScore(v) { return (Math.round(v * 10) / 10).toFixed(1); }
+function fmtPct(v) { return (Math.round(v * 100) / 100).toString(); }
+/* 重み付け勝率の色分け（表示だけの目安。順位や数値そのものには影響しない） */
+function wrClass(wr) {
+  if (wr >= 57) return "hi";
+  if (wr >= 55) return "good";
+  if (wr >= 53) return "mid";
+  if (wr >= 50) return "low";
+  return "vlow";
+}
+/* 金銭効率の計算。ステータス換算額 = Σ（ステータス値 × UNITS の単価）で、
+   ユニーク属性も全額換算する。金銭効率 = 換算額 ÷ 価格、パッシブ残価 = 価格 − 換算額。
+   価格不明（price が null）の装備は効率・残価を null にして「—」表示にする。 */
+function effInfo(it) {
+  var e = EFF[it.item];
+  if (!e) return null;
+  var total = 0;
+  e.stats.concat(e.unique).forEach(function (s) { total += s[1] * UNITS[s[0]].unit; });
+  return {
+    price: e.price, total: total,
+    eff: e.price ? total / e.price * 100 : null,
+    residual: e.price ? e.price - total : null
+  };
+}
+function fmtG(v) {
+  var r = Math.round(v);
+  if (r === 0) return "0G";
+  return (r < 0 ? "−" : "") + Math.abs(r).toLocaleString("ja-JP") + "G";
+}
+function fmtEff(v) { return v == null ? "—" : v.toFixed(1) + "%"; }
+/* 金銭効率の色分け（表示だけの目安） */
+function effClass(v) {
+  if (v == null) return "mid";
+  if (v >= 110) return "hi";
+  if (v >= 100) return "good";
+  if (v >= 90) return "mid";
+  if (v >= 75) return "low";
+  return "vlow";
+}
+/* 並べ替えに使う値。金銭効率・価格は EFF から都度計算する */
+function sortVal(it) {
+  if (state.sort === "wr") return it.wr;
+  if (state.sort === "builds") return it.builds;
+  if (state.sort === "eff") { var a = effInfo(it); return a ? a.eff : null; }
+  if (state.sort === "price") { var b = effInfo(it); return b ? b.price : null; }
+  return it.pick_sum;
+}
+/* 全装備の並べ替え。値が無い装備（価格不明など）は昇降どちらでも末尾に置き、
+   同値のときは出現スコアの高い順で安定させる */
+function sortedAll() {
+  return ITEMS.slice().sort(function (a, b) {
+    var va = sortVal(a), vb = sortVal(b);
+    if (va == null && vb == null) return b.pick_sum - a.pick_sum;
+    if (va == null) return 1;
+    if (vb == null) return -1;
+    var d = (va - vb) * state.dir;
+    if (d !== 0) return d;
+    return b.pick_sum - a.pick_sum;
+  });
+}
+
+/* 詳細を開いたときの金銭効率の内訳（価格・換算額・効率・パッシブ残価と、ステータスごとの換算） */
+function effHtml(it) {
+  var e = EFF[it.item];
+  var info = effInfo(it);
+  if (!e || !info) return "";
+  var h = '<section class="eff-sec"><h3>金銭効率の内訳</h3><div class="eff-summary">';
+  if (info.price) {
+    h += '<span>価格 <b>' + fmtG(info.price) + '</b></span>' +
+      '<span>ステータス換算 <b>' + fmtG(info.total) + '</b></span>' +
+      '<span class="eff ' + effClass(info.eff) + '">金銭効率 <b>' + fmtEff(info.eff) + '</b></span>' +
+      '<span>パッシブ残価 <b>' + fmtG(info.residual) + '</b>' +
+      (info.residual < 0 ? '（ステータスだけで価格超え）' : '') + '</span>';
+  } else {
+    h += '<span>価格 <b>不明</b></span>' +
+      '<span>ステータス換算 <b>' + fmtG(info.total) + '</b></span>' +
+      '<span>金銭効率 <b>—</b>（価格が公開されていないため算出不可。レベルで属性が伸びる特殊装備）</span>';
+  }
+  h += '</div><ul class="eff-list">';
+  function statRow(s, unique) {
+    var u = UNITS[s[0]];
+    var unitTxt = u.unit >= 10 ? (Math.round(u.unit * 10) / 10).toString()
+      : (Math.round(u.unit * 100) / 100).toString();
+    return '<li><span>' + esc(u.label) + (unique ? ' ※' : '') +
+      ' <span class="calc">+' + s[1] + (u.per === "%" ? "%" : "") + ' × ' + unitTxt + 'G</span></span>' +
+      '<span class="gold">' + fmtG(s[1] * u.unit) + '</span></li>';
+  }
+  e.stats.forEach(function (s) { h += statRow(s, false); });
+  e.unique.forEach(function (s) { h += statRow(s, true); });
+  e.excl.forEach(function (s) {
+    h += '<li class="excl"><span>' + esc(s[0]) + ' <span class="calc">+' + s[1] + s[2] +
+      '（換算対象外）</span></span><span class="gold">—</span></li>';
+  });
+  h += '</ul>';
+  if (e.unique.length) h += '<div class="eff-note">※ ユニーク属性（同種のユニーク属性とは重複しません）。</div>';
+  h += '</section>';
+  return h;
+}
+
+/* 詳細表示全体。金銭効率の内訳、よく使うヒーロー、よく一緒に使われる装備、代表的な構成例。
+   ミニバーはその装備内での最大値を基準にした相対表示 */
+function detailHtml(it) {
+  var heroes = it.top_heroes || [];
+  var partners = it.top_partners || [];
+  var examples = it.examples || [];
+  var hMax = heroes.length ? Math.max.apply(null, heroes.map(function (h) { return h.pick; })) : 1;
+  var pMax = partners.length ? Math.max.apply(null, partners.map(function (p) { return p.pick; })) : 1;
+
+  var h = '<div class="detail">';
+  h += effHtml(it);
+  h += '<div class="cols"><section><h3>よく使うヒーロー</h3><ul class="mini-list">';
+  heroes.forEach(function (hero) {
+    h += '<li><span class="who"><span class="ja">' + esc(hero.ja) + '</span>' +
+      '<span class="en">' + esc(hero.en) + '</span></span>' +
+      '<span class="val">' + fmtScore(hero.pick) + '<small> 採用率合計</small></span>' +
+      '<span class="mini-bar"><i style="width:' + Math.max(2, hero.pick / hMax * 100) + '%"></i></span></li>';
+  });
+  h += '</ul></section>';
+
+  h += '<section><h3>よく一緒に使われる装備</h3><ul class="mini-list">';
+  partners.forEach(function (p) {
+    h += '<li><button class="partner" data-jump="' + esc(p.item) + '" aria-label="' + esc(jaName(p.item)) + ' へ移動">' +
+      (itemIcon(p.item, "mini-icon") || '<span class="mini-icon no-icon" aria-hidden="true"></span>') +
+      '<span class="who">' + nameHtml(p.item) + '</span>' +
+      '<span class="val">' + fmtScore(p.pick) + '<small> 共起スコア</small></span>' +
+      '<span class="mini-bar"><i style="width:' + Math.max(2, p.pick / pMax * 100) + '%"></i></span>' +
+      '</button></li>';
+  });
+  h += '</ul></section></div>';
+
+  h += '<section style="margin-top:18px"><h3>代表的な構成例</h3><div class="examples">';
+  examples.forEach(function (ex) {
+    h += '<article class="ex-card"><div class="ex-head">' +
+      '<span class="ja">' + esc(ex.hero_ja) + '</span><span class="en">' + esc(ex.hero_en) + '</span>' +
+      (ex.lane ? '<span class="lane">' + esc(ex.lane) + '</span>' : '') + '</div>' +
+      '<div class="ex-items">' + (ex.items || []).map(function (name) {
+        return '<span' + (name === it.item ? ' class="self"' : '') + '>' +
+          itemIcon(name, "chip-icon") + nameHtml(name) + '</span>';
+      }).join("") + '</div>' +
+      '<div class="ex-nums">勝率 <b>' + fmtPct(ex.winRate) + '%</b>　採用率 <b>' + fmtPct(ex.pickRate) + '%</b></div>' +
+      '<div class="ex-sub">エンブレム ' + esc(ex.emblem) + '　スペル ' + esc(ex.spell) + '</div></article>';
+  });
+  h += '</div></section></div>';
+  return h;
+}
+
+/* ランキング1行分のHTML。行頭は装備アイコン＋順位バッジ（アイコンが無ければ順位サークル）。
+   出現スコアのバーは差が見えるよう平方根で圧縮する。
+   「構成少」バッジは構成数が4件以下の装備（勝率の振れが大きい目印）。
+   順位の色付き表示は降順のときの上位3件だけ。 */
+function rowHtml(it, rank) {
+  var isOpen = !!state.open[it.item];
+  var barW = Math.max(1.5, Math.sqrt(it.pick_sum / MAX_PICK) * 100);
+  var info = effInfo(it);
+  var priceTxt = info && info.price ? fmtG(info.price) : "—";
+  var effTxt = info ? fmtEff(info.eff) : "—";
+  var effCls = info ? effClass(info.eff) : "mid";
+  var h = '<li class="item' + (isOpen ? " open" : "") + '" data-name="' + esc(it.item) + '">';
+  h += '<button class="row" data-toggle="' + esc(it.item) + '" aria-expanded="' + isOpen + '">' +
+    rankCellHtml(it, rank) +
+    '<span class="main"><span class="name">' + nameHtml(it.item) +
+    (it.builds <= 4 ? '<span class="badge-few">構成少</span>' : '') + '</span>' +
+    '<span class="sub">' + priceTxt + '・' + it.builds + '構成・' + it.hero_count + '体</span></span>' +
+    '<span class="stats">' +
+      '<span class="wr ' + wrClass(it.wr) + '">' + it.wr.toFixed(2) + '%</span>' +
+      '<span class="score-wrap"><span class="score">出現 <b>' + fmtScore(it.pick_sum) + '</b></span>' +
+      '<span class="scorebar"><i style="width:' + barW + '%"></i></span></span>' +
+      '<span class="effline" aria-hidden="true">効率 <b class="eff ' + effCls + '">' + effTxt + '</b></span>' +
+    '</span>' +
+    '<span class="c-builds">' + it.builds + ' <small>件</small></span>' +
+    '<span class="c-heroes">' + it.hero_count + ' <small>体</small></span>' +
+    '<span class="c-price">' + priceTxt + '</span>' +
+    '<span class="c-eff eff ' + effCls + '">' + effTxt + '</span>' +
+    '<span class="chev" aria-hidden="true">▾</span>' +
+    '</button>';
+  if (isOpen) h += detailHtml(it);
+  h += '</li>';
+  return h;
+}
+
+/* 一覧の再描画。検索で絞り込んでも順位は全体での順位のまま表示する */
+function render() {
+  var all = sortedAll();
+  var rankOf = {};
+  all.forEach(function (it, i) { rankOf[it.item] = i + 1; });
+  var q = norm(state.q);
+  var shown = q ? all.filter(function (it) {
+    return norm(jaName(it.item)).indexOf(q) !== -1 || norm(it.item).indexOf(q) !== -1;
+  }) : all;
+
+  document.getElementById("list").innerHTML = shown.map(function (it) {
+    return rowHtml(it, rankOf[it.item]);
+  }).join("");
+  document.getElementById("empty").hidden = shown.length !== 0;
+  document.getElementById("list").hidden = shown.length === 0;
+
+  var sortLabel = { pick: "出現スコア", wr: "重み付け勝率", builds: "構成数", eff: "金銭効率", price: "価格" }[state.sort];
+  document.getElementById("countLine").textContent =
+    "全" + ITEMS.length + "件中 " + shown.length + "件を表示 ・ " + sortLabel +
+    (state.dir === -1 ? "の高い順" : "の低い順");
+  document.getElementById("searchBox").classList.toggle("has-q", state.q.length > 0);
+}
+
+/* 「よく一緒に使われる装備」からその装備の行へ移動する。検索中でも一旦解除して開いて見せる */
+function jumpTo(name) {
+  var exists = ITEMS.some(function (i) { return i.item === name; });
+  if (!exists) {
+    state.q = name;
+    document.getElementById("q").value = name;
+    render();
+    return;
+  }
+  state.q = "";
+  document.getElementById("q").value = "";
+  state.open[name] = true;
+  render();
+  var el = document.querySelector('li.item[data-name="' + name.replace(/"/g, '\\"') + '"]');
+  if (el) {
+    el.scrollIntoView({ block: "start", behavior: "smooth" });
+    el.classList.add("flash");
+    setTimeout(function () { el.classList.remove("flash"); }, 1600);
+  }
+}
+
+/* 一覧内のクリックはイベント委任で受ける（行の開閉と、相方装備へのジャンプ） */
+document.getElementById("list").addEventListener("click", function (e) {
+  var jump = e.target.closest("[data-jump]");
+  if (jump) { jumpTo(jump.getAttribute("data-jump")); return; }
+  var toggle = e.target.closest("[data-toggle]");
+  if (toggle) {
+    var name = toggle.getAttribute("data-toggle");
+    state.open[name] = !state.open[name];
+    render();
+  }
+});
+
+/* 検索・並べ替え・昇降の操作。どれも state を更新して render() し直すだけ */
+var qInput = document.getElementById("q");
+qInput.addEventListener("input", function () { state.q = qInput.value.trim(); render(); });
+function clearSearch() { state.q = ""; qInput.value = ""; render(); qInput.focus(); }
+document.getElementById("clearQ").addEventListener("click", clearSearch);
+document.getElementById("emptyClear").addEventListener("click", clearSearch);
+
+document.getElementById("sortSel").addEventListener("change", function (e) {
+  state.sort = e.target.value;
+  render();
+});
+document.getElementById("dirBtn").addEventListener("click", function () {
+  state.dir = state.dir === -1 ? 1 : -1;
+  document.getElementById("dirArrow").textContent = state.dir === -1 ? "↓" : "↑";
+  document.getElementById("dirLabel").textContent = state.dir === -1 ? "降順" : "昇順";
+  render();
+});
+
+/* 注記の単価表。EFF で実際に使われているステータス単価だけを、根拠付きで表示する */
+(function renderUnitChips() {
+  var used = {};
+  Object.keys(EFF).forEach(function (name) {
+    EFF[name].stats.concat(EFF[name].unique).forEach(function (s) { used[s[0]] = true; });
+  });
+  document.getElementById("unitChips").innerHTML = Object.keys(UNITS)
+    .filter(function (k) { return used[k]; })
+    .map(function (k) {
+      var u = UNITS[k];
+      var unitTxt = u.unit >= 10 ? (Math.round(u.unit * 10) / 10).toString()
+        : (Math.round(u.unit * 100) / 100).toString();
+      return '<span>' + esc(u.label) + ' <b>' + unitTxt + 'G</b>/' + u.per +
+        '（' + esc(u.basis) + '）</span>';
+    }).join("");
+})();
+
+/* 初期表示（出現スコア降順） */
+render();
+</script>
+</body>
+</html>
