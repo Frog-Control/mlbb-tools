@@ -1,0 +1,1644 @@
+<!doctype html>
+<!--
+  モバレ ドラフトピックツール（index.html）
+  ======================================================================
+  ■ 何をするツールか
+    味方・敵のピック（各5枠）とBAN（各5枠）をドラフトボードに置くと、
+    おすすめピック／おすすめBAN、対面相性まとめ、味方同士の相性（シナジー）、
+    ドラフト評価をその場で計算して表示する。ヒーロー一覧から配置でき、
+    カードの i や各行のタップでヒーロー詳細（統計・有利不利・相性・配置ボタン）が開く。
+    配置やフィルターはメモリ上の state だけに持ち、再読み込みで初期状態に戻る。
+
+  ■ データの流れ
+    元データは mlbb.io 由来で、GitHub リポジトリ Frog-Control/mlbb-draft-data に
+    置かれた all-heroes.json / statistics.json / counters.json を起動時に取得する
+    （末尾の即時実行関数が取得と変換を担当し、変換結果を startApp に渡す）。
+    ライブ取得に失敗したとき（通信エラー・HTTPエラー・変換エラー・8秒タイムアウト）は、
+    assets/data.js に内蔵したスナップショット（window.MLBB_EMBEDDED）を
+    同じ変換に通して使う。どちらで起動したかはフッターの出典表示に出る。
+    公開リンクのページでは外部取得が遮断されるため、公開先では内蔵データが
+    実質の表示データになる。そのため内蔵データは週次で差し替えて鮮度を保つ運用。
+
+  ■ 週次差し替えで触る範囲／触らない範囲
+    差し替えるのは assets/data.js の allHeroes / statistics / counters の値と
+    embeddedAt だけ（GitHub の各ファイルのJSONを変換せずそのまま入れる）。
+    history はこのツールでは使わないので内蔵しない（差し替え時に足さない）。
+    damageById は上記3ファイルに無いダメージ種別（物理／魔法など）の補完マップなので、
+    差し替えで消さずに保持する。
+    和名対応表 NAME_JP は data.js ではなくこの index.html 側の定数で、
+    和名を主表示・英名を補助表示するために使う。週次差し替えの対象外。
+    アイコンは assets/icons.js に base64 埋め込みしたデータURI（ヒーローid→画像）を使う。保持対象として、
+    エウドラ（id 15）は実アイコン、カーミラ（92）／エスメラルダ（81）／
+    ライラ（18）／ファーサ（52）／デームス（Thamuz／タムズ、72）は頭文字プレースホルダの
+    ままにする。アイコン一括差し替えや週次更新でこの6件を上書きしないこと
+    （公開時の画像チェック対策として決めた状態）。
+
+  ■ スコア仕様の要点（係数の正本は本文の計算式。ここは意図の要約）
+    元データの counters は「そのヒーローをカウンターする相手＝脅威」側、
+    weakAgainst は「そのヒーローに弱い相手＝獲物」側を指す。変換直後は生の対応のまま持ち、
+    startApp 冒頭で入れ替えて、以降は c＝有利な相手／w＝苦手な相手として読む。
+    おすすめピックの合計は、敵全員との対面スコア合計＋味方とのシナジー合計×0.6
+    ＋勝率補正＋脅威消失ボーナス＋脅威残存ペナルティ（負の値）で決まる。
+    脅威消失ボーナスと脅威残存ペナルティは敵の残りピック枠の割合で逓減し、
+    敵ピックが5体完了した後はどちらも0になる。
+    不足レーンを優先する／不足レーンのみ表示するトグルは置かない仕様。
+    レーン絞込みチップは候補の表示を絞るだけで、スコアにレーン補正は入らない。
+    おすすめカードには勝率補正チップを出さない（計算には含め、ヒーロー詳細でのみ内訳表示）。
+
+  ■ 内部データの形（変換後）
+    D ＝ { fetchedAt, ranks（ランク帯の配列）, tfs（集計期間・日の配列）,
+           heroes（下記ヒーローの配列）, source（live か embedded） }
+    ヒーロー ＝ { id, n（英名）, r（ロール配列）, l（レーン配列）, s（特性配列）,
+                  t（ティア、無ければ null）, d（ダメージ種別）,
+                  st（ランク帯ごとに、tfs と同じ順の [勝率, ピック率, BAN率] の配列）,
+                  c（有利な相手 [英名, スコア] の配列）, w（苦手な相手の配列）,
+                  y（相性の良い味方の配列） }
+    配置・相性リストのキーは英名（n）で、表示のときだけ NAME_JP で和名に替える。
+
+  ■ 読み方
+    UI 本体は startApp(D) の中。状態は state に集約し、配置変更のたびに
+    renderAll() で全パネルを描き直して表示同士の食い違いを防ぐ。
+    取得・変換はファイル末尾の即時実行関数に分けてある。
+  ======================================================================
+-->
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>モバレ ドラフトピックツール</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet" />
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
+      body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+    </style>
+    <style>
+      /* 色はCSS変数に集約し、ライト／ダークで値だけ差し替える。
+         ally＝味方（青系）、enemy＝敵（赤系）、gold＝選択中・強調の意味で使う。 */
+      :root {
+        color-scheme: light dark;
+        --bg: #edf0f5;
+        --surface: #ffffff;
+        --surface-2: #f4f6fa;
+        --ink: #131a28;
+        --muted: #5a6579;
+        --faint: #8b96a9;
+        --line: #d8dfea;
+        --ally: #1d5fd6;
+        --ally-strong: #2563eb;
+        --ally-bg: #e2ebfd;
+        --enemy: #cf2b1f;
+        --enemy-strong: #dc3527;
+        --enemy-bg: #fde7e3;
+        --gold: #9a6b00;
+        --gold-bright: #d99a06;
+        --gold-bg: #fdf2d3;
+        --good: #0e7a55;
+        --bad: #cf2b1f;
+        --chip: #edf1f7;
+        --active-ring: #d99a06;
+        --shadow: 0 10px 32px rgba(19, 26, 40, 0.16);
+        --radius: 14px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #090d17;
+          --surface: #131a2c;
+          --surface-2: #0e1424;
+          --ink: #e9edf6;
+          --muted: #9aa6bd;
+          --faint: #6d7a94;
+          --line: #263350;
+          --ally: #7db1ff;
+          --ally-strong: #4d8dff;
+          --ally-bg: #15294f;
+          --enemy: #ff8a7d;
+          --enemy-strong: #ff6a5c;
+          --enemy-bg: #46201c;
+          --gold: #eec25e;
+          --gold-bright: #eec25e;
+          --gold-bg: #38300f;
+          --good: #43d69e;
+          --bad: #ff8a7d;
+          --chip: #1b2439;
+          --active-ring: #eec25e;
+          --shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Noto Sans JP", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
+        font-size: 15px;
+        line-height: 1.55;
+      }
+      .num { font-family: "Barlow Condensed", "Noto Sans JP", sans-serif; letter-spacing: 0.02em; }
+      /* hero names: Japanese name primary, English name small/secondary */
+      /* inline (not inline-block) so a name at a line end wraps as a unit
+         instead of being squeezed to the remaining line width */
+      .name-pair { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .en-sub { font-size: 0.78em; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+      .sheet-head h3 .en-sub { font-size: 13px; }
+      /* in flex rows the name keeps its width and the badge/score wraps instead */
+      .ban-chip .name-pair, .rel-chip .name-pair, .rec .rname .name-pair, .sheet-head h3 .name-pair { flex: none; max-width: 100%; }
+      .bd-chip, .ban-chip, .rel-chip { max-width: 100%; }
+      /* breakdown chips hold running text (label + score + name): let it flow and
+         wrap as text instead of squeezing flex items on narrow screens */
+      .breakdown .bd-chip { display: inline-block; line-height: 1.45; }
+      .breakdown .bd-chip img { vertical-align: -4px; margin-right: 4px; }
+      .ban-chip, .rel-chip { flex-wrap: wrap; }
+      .slot .slot-en {
+        display: block; font-size: 8.5px; font-weight: 600; color: var(--muted); line-height: 1.2;
+        padding: 0 2px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center;
+      }
+      .hcard .hen {
+        display: block; font-size: 9.5px; font-weight: 600; color: var(--faint); line-height: 1.25;
+        padding: 0 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+      button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+        outline: 2px solid var(--active-ring); outline-offset: 2px;
+      }
+      .wrap { max-width: 1220px; margin: 0 auto; padding: 14px 14px 40px; }
+
+      /* ---------- control bar ---------- */
+      .controls {
+        position: sticky; top: 0; z-index: 30;
+        display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+        /* full-bleed: cover the .wrap side padding too, so scrolled content
+           (e.g. hero-card tier badges) can't peek out at the screen edges */
+        margin: 0 -14px;
+        padding: 10px 14px;
+        background: var(--bg);
+      }
+      /* Extend the bar's background all the way to the top edge of the
+         screen: on phones a strip of scrolled content (hero-card tier
+         badges) could peek out ABOVE the bar, so paint the same background
+         over everything above the bar inside the bar's stacking context. */
+      .controls::before {
+        content: "";
+        position: absolute;
+        left: 0; right: 0;
+        bottom: 100%;
+        height: 100vh;
+        background: var(--bg);
+        z-index: -1;
+        pointer-events: none;
+      }
+      .controls .spacer { flex: 1; }
+      .ctl-label { font-size: 12px; font-weight: 700; color: var(--muted); margin-right: -2px; }
+      select, .btn {
+        min-height: 38px; padding: 6px 12px;
+        background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+        font-weight: 600; font-size: 14px; color: var(--ink);
+      }
+      .btn:active { transform: translateY(1px); }
+      .btn.gold { background: var(--gold-bg); border-color: var(--gold-bright); color: var(--gold); }
+
+      /* ---------- layout ---------- */
+      .layout { display: grid; gap: 18px; }
+      @media (min-width: 1020px) {
+        .layout { grid-template-columns: 408px minmax(0, 1fr); align-items: start; }
+        .col-side { position: sticky; top: 66px; }
+      }
+      section.panel {
+        background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+        padding: 14px; margin-bottom: 18px;
+      }
+      section.panel > h2 {
+        margin: 0 0 10px; font-size: 16px; font-weight: 900; display: flex; align-items: baseline; gap: 8px;
+      }
+      section.panel > h2 .sub { font-size: 12px; font-weight: 500; color: var(--muted); }
+      /* keep 「ドラフトボード」 intact on narrow screens: wrap before the sub text instead of mid-word */
+      section.panel > h2.draft-board-title { flex-wrap: wrap; row-gap: 2px; }
+      section.panel > h2.draft-board-title .title-text { white-space: nowrap; flex: none; }
+      .hint { font-size: 12.5px; color: var(--muted); margin: 6px 0 0; }
+
+      /* ---------- draft board ---------- */
+      .team { border-radius: 12px; padding: 10px; margin-bottom: 12px; }
+      .team.ally { background: var(--ally-bg); }
+      .team.enemy { background: var(--enemy-bg); }
+      .team-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+      .team-head .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+      .ally .dot { background: var(--ally-strong); }
+      .enemy .dot { background: var(--enemy-strong); }
+      .team-head h3 { margin: 0; font-size: 15px; font-weight: 900; }
+      .team-head .avg { margin-left: auto; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+      .team-head .avg b { color: var(--ink); font-size: 15px; }
+      .slots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+      .slot {
+        position: relative; border-radius: 11px; overflow: hidden; cursor: pointer;
+        background: var(--surface); border: 2px solid var(--line);
+        aspect-ratio: 0.86; display: flex; flex-direction: column; align-items: stretch;
+        padding: 0; text-align: center; min-height: 44px;
+      }
+      .slot.empty { border-style: dashed; align-items: center; justify-content: center; color: var(--faint); }
+      .slot.empty .plus { font-size: 22px; font-weight: 400; line-height: 1; }
+      .slot.empty .slot-lane { font-size: 10px; font-weight: 700; margin-top: 3px; }
+      .slot.active { border-color: var(--active-ring); border-style: solid; box-shadow: 0 0 0 2px var(--gold-bg); }
+      .slot img { width: 100%; flex: 1; object-fit: cover; display: block; min-height: 0; }
+      .slot .slot-name {
+        font-size: 10.5px; font-weight: 700; line-height: 1.25; padding: 3px 2px 0;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .slot-x {
+        position: absolute; top: 0; right: 0; width: 34px; height: 34px;
+        display: flex; align-items: flex-start; justify-content: flex-end;
+        padding: 3px 5px 0 0; font-size: 15px; font-weight: 900; color: #fff;
+        text-shadow: 0 1px 4px rgba(0,0,0,.8); z-index: 2;
+      }
+      .ban-row { display: flex; align-items: center; gap: 7px; margin-top: 9px; }
+      .ban-row .ban-label { font-size: 11px; font-weight: 900; color: var(--muted); letter-spacing: .06em; flex: none; }
+      .ban-slots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; flex: 1; }
+      .bslot {
+        position: relative; border-radius: 9px; overflow: hidden; cursor: pointer; padding: 0;
+        background: var(--surface); border: 2px solid var(--line); aspect-ratio: 1.35;
+        display: flex; align-items: center; justify-content: center; color: var(--faint);
+        min-height: 36px; font-size: 17px;
+      }
+      .bslot.active { border-color: var(--active-ring); box-shadow: 0 0 0 2px var(--gold-bg); }
+      .bslot img { width: 100%; height: 100%; object-fit: cover; display: block; filter: grayscale(0.85); }
+      .bslot .slash {
+        position: absolute; inset: 0; pointer-events: none;
+        background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--enemy-strong) calc(50% - 1.5px), var(--enemy-strong) calc(50% + 1.5px), transparent calc(50% + 1.5px));
+      }
+      .bslot .slot-x { width: 30px; height: 30px; font-size: 13px; }
+      .vs-divider { text-align: center; font-weight: 900; color: var(--faint); font-size: 12px; letter-spacing: .3em; margin: -4px 0 8px; }
+
+      /* ---------- recommendations ---------- */
+      .rec-list { display: flex; flex-direction: column; gap: 8px; }
+      .rec {
+        display: grid; grid-template-columns: 26px 52px minmax(0, 1fr) auto; gap: 10px; align-items: center;
+        width: 100%; text-align: left; padding: 8px 10px; border-radius: 12px;
+        background: var(--surface-2); border: 1px solid var(--line); cursor: pointer;
+      }
+      .rec:hover { border-color: var(--gold-bright); }
+      .rec .rank { font-size: 20px; font-weight: 700; color: var(--faint); text-align: center; }
+      .rec img { width: 52px; height: 52px; border-radius: 10px; object-fit: cover; display: block; }
+      .rec .rname { font-weight: 900; font-size: 15px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+      .rec .rmeta { font-size: 12px; color: var(--muted); }
+      .breakdown { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+      .bd-chip {
+        display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 700;
+        background: var(--chip); border-radius: 999px; padding: 2px 8px 2px 3px;
+      }
+      .bd-chip img { width: 18px; height: 18px; border-radius: 50%; }
+      .bd-chip.pos { color: var(--good); }
+      .bd-chip.neg { color: var(--bad); }
+      .bd-chip.ban { background: var(--gold-bg); color: var(--gold); }
+      .rec .score { text-align: right; }
+      .rec .score .total { font-size: 26px; font-weight: 700; line-height: 1; }
+      .rec .score .total.pos { color: var(--good); }
+      .rec .score .total.neg { color: var(--bad); }
+      .rec .score .cap { font-size: 10.5px; color: var(--muted); font-weight: 700; }
+      .empty-note { color: var(--muted); font-size: 13.5px; padding: 10px 2px; }
+      .ban-rec { margin-top: 14px; }
+      .ban-rec h3 { margin: 0 0 8px; font-size: 13.5px; font-weight: 900; color: var(--muted); }
+      .ban-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+      .ban-chip {
+        display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px 4px 4px; min-height: 38px;
+        border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); font-weight: 700; font-size: 13px;
+      }
+      .ban-chip img { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; }
+      .ban-chip .bs { color: var(--bad); font-size: 12.5px; }
+
+      /* ---------- evaluation ---------- */
+      .adv-bar { position: relative; height: 16px; border-radius: 999px; overflow: hidden; display: flex; margin: 4px 0 6px; }
+      .adv-bar .a { background: var(--ally-strong); }
+      .adv-bar .e { background: var(--enemy-strong); }
+      .adv-labels { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+      .adv-labels b { color: var(--ink); }
+      .eval-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+      .eval-team { background: var(--surface-2); border: 1px solid var(--line); border-radius: 11px; padding: 10px; }
+      .eval-team h4 { margin: 0 0 6px; font-size: 13px; font-weight: 900; }
+      .eval-team.ally h4 { color: var(--ally); }
+      .eval-team.enemy h4 { color: var(--enemy); }
+      .eval-line { font-size: 12.5px; color: var(--muted); margin: 3px 0; }
+      .eval-line b { color: var(--ink); }
+      .warn { font-size: 12.5px; font-weight: 700; color: var(--bad); margin: 3px 0; }
+      .ok-note { font-size: 12.5px; color: var(--good); font-weight: 700; margin: 3px 0; }
+
+      /* ---------- hero grid ---------- */
+      .grid-tools { display: flex; flex-direction: column; gap: 9px; margin-bottom: 11px; }
+      .search {
+        width: 100%; min-height: 42px; padding: 8px 14px; border-radius: 11px;
+        border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font-size: 15px;
+      }
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+      .chip-btn {
+        min-height: 36px; padding: 5px 13px; border-radius: 999px; font-size: 13px; font-weight: 700;
+        background: var(--chip); border: 1px solid transparent; color: var(--muted);
+      }
+      .chip-btn[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+      .grid-tools .row2 { display: flex; gap: 8px; flex-wrap: wrap; }
+      .grid-tools select { flex: 1; min-width: 130px; }
+      .hero-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+      .hcard {
+        position: relative; border-radius: 12px; overflow: hidden; padding: 0; text-align: left;
+        background: var(--surface-2); border: 2px solid var(--line); cursor: pointer; display: block; width: 100%;
+      }
+      .hcard img { width: 100%; aspect-ratio: 1.15; object-fit: cover; display: block; }
+      .hcard .hname { display: block; font-size: 11.5px; font-weight: 700; line-height: 1.3; padding: 5px 7px 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .hcard .hwr { display: block; font-size: 11px; color: var(--muted); padding: 0 7px 6px; font-weight: 600; white-space: nowrap; }
+      .hcard .hwr b { color: var(--ink); }
+      .tier {
+        position: absolute; top: 5px; left: 5px; z-index: 2;
+        font-size: 11px; font-weight: 900; padding: 1px 7px; border-radius: 6px; color: #fff;
+        font-family: "Barlow Condensed", sans-serif; letter-spacing: .04em;
+      }
+      .tier-SS { background: #d92d20; } .tier-S { background: #e86a17; } .tier-A { background: #8e4ec6; }
+      .tier-B { background: #2f7fd0; } .tier-C { background: #5b8a3c; } .tier-D { background: #6d7a94; }
+      .hcard.used { opacity: 0.45; }
+      .hcard .placed {
+        position: absolute; top: 5px; right: 5px; z-index: 2; font-size: 10px; font-weight: 900;
+        padding: 2px 7px; border-radius: 6px; color: #fff;
+      }
+      .placed.ally { background: var(--ally-strong); } .placed.enemy { background: var(--enemy-strong); }
+      .placed.ban { background: #3c4457; }
+      .hcard .info-btn {
+        position: absolute; bottom: 47px; right: 4px; z-index: 2; width: 36px; height: 36px;
+        display: flex; align-items: center; justify-content: center;
+        color: #fff; font-weight: 900; font-size: 14px; text-shadow: 0 1px 5px rgba(0,0,0,.9);
+      }
+      .no-results { color: var(--muted); padding: 16px 2px; font-size: 13.5px; }
+
+      /* ---------- detail modal ---------- */
+      .overlay {
+        position: fixed; inset: 0; z-index: 60; background: rgba(5, 8, 15, 0.55);
+        display: none; align-items: flex-end; justify-content: center;
+      }
+      .overlay.open { display: flex; }
+      .sheet {
+        background: var(--surface); width: 100%; max-width: 620px; max-height: 88vh; overflow-y: auto;
+        border-radius: 18px 18px 0 0; padding: 18px 18px 0;
+        box-shadow: var(--shadow);
+      }
+      @media (min-width: 700px) {
+        .overlay { align-items: center; padding: 20px; }
+        .sheet { border-radius: 18px; }
+      }
+      .sheet-head { display: flex; gap: 14px; align-items: center; }
+      .sheet-head img { width: 76px; height: 76px; border-radius: 14px; object-fit: cover; }
+      .sheet-head h3 { margin: 0; font-size: 22px; font-weight: 900; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .sheet-head h3 .tier { position: static; font-size: 13px; padding: 2px 9px; }
+      .tag-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+      .tag { font-size: 11.5px; font-weight: 700; background: var(--chip); border-radius: 999px; padding: 2px 9px; color: var(--muted); }
+      .sheet-close { margin-left: auto; flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--chip); font-size: 17px; font-weight: 900; align-self: flex-start; }
+      .detail-score {
+        margin: 14px 0 4px; padding: 12px 14px; border-radius: 12px;
+        background: var(--surface-2); border: 1px solid var(--gold-bright);
+      }
+      .detail-score .ds-main { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .detail-score .ds-label { font-size: 12.5px; font-weight: 900; color: var(--muted); }
+      .detail-score .ds-rank { font-size: 13px; font-weight: 700; color: var(--muted); margin-top: 2px; }
+      .detail-score .ds-rank b { font-size: 19px; color: var(--ink); }
+      .detail-score .ds-total { font-size: 36px; font-weight: 700; line-height: 1; flex: none; }
+      .detail-score .ds-total.pos { color: var(--good); }
+      .detail-score .ds-total.neg { color: var(--bad); }
+      .detail-score .breakdown { margin-top: 9px; }
+      .detail-score .ds-none { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); }
+      .detail-score .ds-excluded { margin: 5px 0 0; font-size: 14.5px; font-weight: 800; color: var(--muted); }
+      .detail-score .ds-excluded span { font-size: 12.5px; font-weight: 600; }
+      .stat-trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0 6px; }
+      .stat-box { background: var(--surface-2); border: 1px solid var(--line); border-radius: 11px; padding: 9px 6px; text-align: center; }
+      .stat-box .v { font-size: 24px; font-weight: 700; line-height: 1.1; }
+      .stat-box .k { font-size: 11px; font-weight: 700; color: var(--muted); }
+      .sheet h4 { margin: 16px 0 8px; font-size: 14px; font-weight: 900; }
+      .sheet h4 .sub { font-size: 11.5px; color: var(--muted); font-weight: 500; }
+      .rel-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+      .rel-chip {
+        display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 4px 12px 4px 4px;
+        border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); font-weight: 700; font-size: 13.5px;
+      }
+      .rel-chip img { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; }
+      .rel-chip .sc.pos { color: var(--good); } .rel-chip .sc.neg { color: var(--bad); }
+      .tf-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      .tf-table th, .tf-table td { padding: 5px 6px; text-align: right; border-bottom: 1px solid var(--line); }
+      .tf-table th:first-child, .tf-table td:first-child { text-align: left; }
+      .tf-table th { color: var(--muted); font-size: 11.5px; }
+      .tf-table tr.cur td { font-weight: 900; background: var(--gold-bg); }
+      .assign-row {
+        display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 18px;
+        position: sticky; bottom: 0; background: var(--surface);
+        padding: 12px 0 calc(14px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+      }
+      .assign-row button { min-height: 46px; border-radius: 11px; font-weight: 900; font-size: 14px; border: 1px solid var(--line); }
+      .assign-row .a-ally { background: var(--ally-bg); color: var(--ally); }
+      .assign-row .a-enemy { background: var(--enemy-bg); color: var(--enemy); }
+      .assign-row .a-ban { background: var(--surface-2); color: var(--muted); }
+      .assign-row button.placed-now { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+      /* ---------- matchup summary ---------- */
+      .mu-counts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+      .mu-count { font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 999px; background: var(--chip); color: var(--muted); }
+      .mu-count.pos { background: var(--ally-bg); color: var(--ally); }
+      .mu-count.neg { background: var(--enemy-bg); color: var(--enemy); }
+      .mu-count b { font-size: 14px; }
+      .mu-list { display: flex; flex-direction: column; gap: 8px; }
+      .mu-row { background: var(--surface-2); border: 1px solid var(--line); border-radius: 11px; padding: 9px 10px; }
+      .mu-head { display: flex; align-items: center; gap: 8px; }
+      .mu-head img { width: 36px; height: 36px; border-radius: 9px; object-fit: cover; flex: none; }
+      .mu-head .mu-name { font-weight: 900; font-size: 14.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .mu-head .mu-vs-label { font-size: 11px; font-weight: 700; color: var(--faint); flex: none; }
+      .mu-total { margin-left: auto; text-align: right; flex: none; }
+      .mu-total .v { font-size: 20px; font-weight: 700; line-height: 1; }
+      .mu-total .v.pos { color: var(--good); } .mu-total .v.neg { color: var(--bad); } .mu-total .v.even { color: var(--muted); }
+      .mu-total .cap { font-size: 10px; font-weight: 700; color: var(--muted); display: block; }
+      .mu-vs-list { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+      .mu-vs {
+        display: grid; grid-template-columns: 26px minmax(0, 1fr) auto auto; gap: 7px; align-items: center;
+        width: 100%; text-align: left; padding: 5px 7px; border-radius: 9px;
+        background: var(--surface); border: 1px solid var(--line); cursor: pointer;
+      }
+      .mu-vs img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; display: block; }
+      .mu-vs .e-name { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .mu-vs .e-score { font-size: 15px; font-weight: 700; }
+      .mu-vs .e-score.pos { color: var(--good); } .mu-vs .e-score.neg { color: var(--bad); } .mu-vs .e-score.even { color: var(--faint); }
+      .mu-badge { font-size: 11px; font-weight: 900; padding: 2px 8px; border-radius: 999px; flex: none; }
+      .mu-badge.pos { background: var(--ally-bg); color: var(--ally); }
+      .mu-badge.neg { background: var(--enemy-bg); color: var(--enemy); }
+      .mu-badge.even { background: var(--chip); color: var(--muted); }
+      .mu-subhead { margin: 14px 0 7px; font-size: 13px; font-weight: 900; color: var(--muted); }
+      .mu-threat-list { display: flex; flex-direction: column; gap: 6px; }
+      .mu-threat {
+        display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 8px; align-items: center;
+        width: 100%; text-align: left; padding: 6px 8px; border-radius: 10px;
+        background: var(--surface-2); border: 1px solid var(--line); cursor: pointer;
+      }
+      .mu-threat img { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; display: block; }
+      .mu-threat .t-name { font-weight: 800; font-size: 13.5px; }
+      .mu-threat .t-detail { font-size: 11.5px; color: var(--muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .mu-threat .t-score { font-size: 17px; font-weight: 700; text-align: right; }
+      .mu-threat .t-score.pos { color: var(--bad); } .mu-threat .t-score.neg { color: var(--good); } .mu-threat .t-score.even { color: var(--muted); }
+      .mu-threat .t-cap { font-size: 10px; font-weight: 700; color: var(--muted); display: block; text-align: right; }
+
+      /* ---------- ally synergy summary ---------- */
+      .syn-pair-list { display: flex; flex-direction: column; gap: 6px; }
+      .syn-pair {
+        display: flex; align-items: center; gap: 7px; padding: 6px 8px;
+        background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px;
+      }
+      .syn-pair .rank { font-size: 16px; font-weight: 700; color: var(--faint); width: 18px; text-align: center; flex: none; }
+      .syn-faces { display: flex; flex: none; }
+      .syn-face { padding: 0; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; flex: none; }
+      .syn-face + .syn-face { margin-left: -8px; }
+      .syn-face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .syn-pair-names { flex: 1; min-width: 0; font-size: 13px; font-weight: 700; line-height: 1.35; }
+      .syn-name-btn { font: inherit; font-weight: 800; padding: 2px 1px; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+      .syn-pair-names .x { color: var(--faint); font-weight: 700; margin: 0 1px; }
+      .syn-score { font-size: 17px; font-weight: 700; flex: none; }
+      .syn-score.pos { color: var(--good); } .syn-score.even { color: var(--faint); }
+      .syn-total-list { display: flex; flex-direction: column; gap: 6px; }
+      .syn-total-row {
+        display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 8px; align-items: center;
+        width: 100%; text-align: left; padding: 6px 8px; border-radius: 10px;
+        background: var(--surface-2); border: 1px solid var(--line); cursor: pointer;
+      }
+      .syn-total-row img { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; display: block; }
+      .syn-total-row .t-name { font-weight: 800; font-size: 13.5px; }
+      .syn-total-row .t-detail { font-size: 11.5px; color: var(--muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .syn-total-row .t-score { font-size: 17px; font-weight: 700; text-align: right; color: var(--good); }
+      .syn-total-row .t-score.even { color: var(--muted); }
+      .syn-total-row .t-cap { font-size: 10px; font-weight: 700; color: var(--muted); display: block; text-align: right; }
+
+      footer.note { color: var(--faint); font-size: 12px; line-height: 1.7; padding: 4px 2px 10px; }
+      @media (prefers-reduced-motion: reduce) {
+        * { transition: none !important; animation: none !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <!-- 上部バー: ランク帯・集計期間の切替と、敵味方入替／リセット。選択肢はJSがデータから生成する -->
+      <div class="controls" role="group" aria-label="統計の条件">
+        <span class="ctl-label">ランク</span>
+        <select id="rankSel" aria-label="ランク帯"></select>
+        <span class="ctl-label">期間</span>
+        <select id="tfSel" aria-label="集計期間"></select>
+        <span class="spacer"></span>
+        <button class="btn" id="swapBtn" type="button">敵味方を入替</button>
+        <button class="btn" id="resetBtn" type="button">リセット</button>
+      </div>
+
+      <!-- 左列（広い画面では固定）: ボード・対面・シナジー・評価。右列: おすすめとヒーロー一覧 -->
+      <div class="layout">
+        <div class="col-side">
+          <section class="panel" aria-label="ドラフトボード">
+            <h2 class="draft-board-title"><span class="title-text">ドラフトボード</span> <span class="sub">スロットを選んでからヒーローをタップ</span></h2>
+            <div id="board"></div>
+            <p class="hint">配置済みスロットの × で取り消し。ヒーロー一覧のカードをタップすると選択中スロットに入ります（カード右下の i で詳細）。</p>
+          </section>
+
+          <section class="panel" aria-label="対面相性まとめ">
+            <h2>対面相性まとめ <span class="sub">誰が誰に有利・不利か一覧</span></h2>
+            <div id="matchupBox"></div>
+          </section>
+
+          <section class="panel" aria-label="味方同士の相性">
+            <h2>味方同士の相性 <span class="sub">ピックした味方同士のシナジー一覧</span></h2>
+            <div id="synergyBox"></div>
+          </section>
+
+          <section class="panel" aria-label="ドラフト評価">
+            <h2>ドラフト評価 <span class="sub">相性スコアと構成のバランス</span></h2>
+            <div id="evalBox"></div>
+          </section>
+        </div>
+
+        <div class="col-main">
+          <section class="panel" aria-label="おすすめピック">
+            <h2>おすすめピック <span class="sub">敵の編成への有利不利＋味方との相性＋消えた脅威のボーナス−残っている大きな脅威のペナルティで算出</span></h2>
+            <div class="chips rec-lane-chips" id="recLaneChips" role="group" aria-label="おすすめピックのレーン絞込み" style="margin-bottom:10px"></div>
+            <div id="recBox"></div>
+            <div class="ban-rec" id="banRecBox"></div>
+          </section>
+
+          <section class="panel" aria-label="ヒーロー一覧">
+            <h2>ヒーロー一覧 <span class="sub" id="heroCount"></span></h2>
+            <div class="grid-tools">
+              <input class="search" id="searchBox" type="search" placeholder="ヒーロー名（和名・英名）・ロール・レーンで検索" aria-label="ヒーロー検索" />
+              <div class="chips" id="laneChips" role="group" aria-label="レーンフィルター"></div>
+              <div class="row2">
+                <select id="roleSel" aria-label="ロールフィルター"></select>
+                <select id="sortSel" aria-label="並び替え">
+                  <option value="name">名前順</option>
+                  <option value="win">勝率が高い順</option>
+                  <option value="tier">ティア順</option>
+                  <option value="ban">バン率が高い順</option>
+                  <option value="pick">ピック率が高い順</option>
+                </select>
+              </div>
+            </div>
+            <div class="hero-grid" id="heroGrid"></div>
+          </section>
+        </div>
+      </div>
+
+      <footer class="note" id="dataNote"></footer>
+    </div>
+
+    <!-- ヒーロー詳細シート。中身は openDetail が組み立てて #sheet に入れる -->
+    <div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-label="ヒーロー詳細">
+      <div class="sheet" id="sheet"></div>
+    </div>
+
+    <!-- 先に内蔵データを読み込み（window.MLBB_EMBEDDED）、次に本体スクリプトを実行する順序が前提 -->
+    <script src="assets/data.js"></script>
+    <!-- アイコン134枚をbase64埋め込みしたファイル（window.MLBB_ICONS）。GitHub配置用にテキスト化したもの。 -->
+    <script src="assets/icons.js"></script>
+    <script>
+      // 表示用の和名対応表（英名→和名）。内蔵データ（assets/data.js）とは別の定数として
+      // ここに置くので、週1の内蔵データ更新で消えない。対応表に無いヒーローは英名のまま表示する。
+      var NAME_JP = {"X.Borg": "エックス", "Masha": "マーシャ", "Hanabi": "ハナビ", "Estes": "エスタス", "Novaria": "ノヴァリア", "Claude": "クラウド", "Irithel": "エレシル", "Lesley": "ラズリー", "Granger": "グレンジャー", "Popol and Kupa": "ボボル＆クバ", "Angela": "アンジェラ", "Diggie": "ディガー", "Floryn": "フローラ", "Rafaela": "ラファエル", "Moskov": "モスコブ", "Pharsa": "ファーサ", "Chang'e": "嫦娥", "Yve": "イヴ", "Natan": "ニュート", "Gord": "グールド", "Kagura": "カグラ", "Harley": "ハーリー", "Zhask": "ザスク", "Vale": "ヴェル", "Kimmy": "ジミー", "Lylia": "リリア", "Miya": "マイヤ", "Bruno": "ブルーノ", "Layla": "ライラ", "Yi Sun-shin": "イスンシン", "Wanwan": "琥珀", "Obsidia": "アイーダ", "Ixia": "イクシア", "Fanny": "ファニー", "Ling": "リン", "Hanzo": "半蔵", "Melissa": "メリッサ", "Clint": "クリント", "Harith": "ハリス", "Brody": "ブロディ", "Nana": "ナナ", "Aurora": "オーロラ", "Vexana": "サナ", "Valir": "ヴァリル", "Cecilion": "セシリオン", "Xavier": "ザビエル", "Zetian": "則天", "Karrie": "キャリー", "Beatrix": "ビアトリクス", "Lancelot": "ランスロット", "Nolan": "ノーラン", "Suyou": "粛遊", "Hayabusa": "隼", "Lunox": "星夢", "Kadita": "カティタ", "Zhuxin": "燭心", "Hirara": "ヒララ", "Aamon": "アモン", "Roger": "ロジャー", "Eudora": "エウドラ", "Cyclops": "サイクロプス", "Odette": "オデット", "Luo Yi": "ローイー", "Benedetta": "ベラ", "Lolita": "ロイン", "Helcurt": "ハカート", "Ruby": "ルビー", "Gusion": "ゴセン", "Natalia": "ナタリア", "Alice": "アリス", "Sun": "悟空", "Selena": "セリナ", "Faramis": "ファラミス", "Valentina": "バレンティナ", "Uranus": "ウラノス", "Cici": "シーシー", "Marcel": "マルセル", "Saber": "セイバー", "Yin": "イン", "Karina": "カリナ", "Guinevere": "グィネヴィア", "Mathilda": "マチルダ", "Aldous": "アルダス", "Argus": "アルゴス", "Lukas": "ルーカス", "Aulus": "アウルス", "Joy": "ジョイ", "Yu Zhong": "ゾン", "Arlott": "アーロット", "Paquito": "パキート", "Minsitthar": "マイシータール", "Kaja": "カチャ", "Zilong": "子龍", "Esmeralda": "エスメラルダ", "Freya": "フレイヤ", "Chou": "シュウ", "Baxia": "玄覇", "Edith": "イーディス", "Alucard": "アルカード", "Silvanna": "シルバンナ", "Martis": "マーティス", "Phoveus": "フォヴィウス", "Lapu-Lapu": "ラプラプ", "Alpha": "アルファ", "Gatotkaca": "ガトートカチャ", "Khaleed": "カレード", "Chip": "チップ", "Thamuz": "デームス", "Leomord": "レオモルド", "Dyrroth": "ディアス", "Carmilla": "カーミラ", "Bane": "ベイン", "Jawhead": "メタルヘッド", "Badang": "バターン", "Terizla": "ディスラー", "Kalea": "カレア", "Barats": "バラッツ", "Sora": "ソラ", "Julian": "ジュリアン", "Belerick": "ベレリック", "Akai": "ガイ", "Grock": "ガレック", "Fredrinn": "フレッドリン", "Hilda": "ヒルダ", "Johnson": "ジェイソン", "Balmond": "バルモンド", "Khufra": "クッフラー", "Gloo": "グルー", "Minotaur": "ミノタウル", "Franco": "フランコ", "Atlas": "アテラス", "Tigreal": "ティグラル", "Hylos": "ヒロス", "Dori": "ドリー"};
+      // UI本体。変換済みデータ D を受け取り、状態・描画・イベントをすべてこの中に閉じ込める。
+      // ライブ取得でも内蔵データでも入口はここ1か所なので、表示やスコアの分岐は生まれない。
+      function startApp(D) {
+        'use strict';
+        var HEROES = D.heroes;
+        // mlbb.io APIの counters は「このヒーローをカウンターする相手（脅威）」、
+        // weakAgainst は「このヒーローに弱い相手（獲物）」を指す。
+        // 例: Cyclopsの counters に入っている Lolita は Cyclops の脅威であり、
+        // Lolita の weakAgainst に入っている Cyclops は Lolita の獲物（＝Lolita が強い相手）。
+        // 内部では c=「有利な相手」/ w=「苦手な相手」として使うため、読み込み時にここで入れ替える。
+        // GitHub経由（convert）と内蔵スナップショットの両方がこの startApp を通るので、入れ替えはここ1か所のみ。
+        HEROES.forEach(function (h) { var tmp = h.c; h.c = h.w || []; h.w = tmp || []; });
+        // 英名（n）をキーにした索引。配置スロットも相性リストも英名で保持するため、参照は主に byName。
+        // byId は id から引くための索引として併せて作っておく。
+        var byName = {}, byId = {};
+        HEROES.forEach(function (h) { byName[h.n] = h; byId[h.id] = h; });
+        // 定数群。LANES はレーン絞込みチップの並び、LANE_JP はその表示名。
+        // ROLES は全ヒーローのロールから出現順に集めたもの（ロールフィルターの選択肢になる）。
+        // TIER_ORDER はティア順ソート用の順位（小さいほど上位）。
+        // ZONES は配置先の4区分（味方ピック／敵ピック／味方BAN／敵BAN）で、state.slots のキーと対応する。
+        // SLOT_LANES は空きスロットに出すレーン名の目安で、配置できるヒーローを制限するものではない。
+        var LANES = ['Exp Lane', 'Jungle', 'Mid Lane', 'Gold Lane', 'Roam'];
+        var LANE_JP = { 'Exp Lane': 'EXP', 'Jungle': 'ジャングル', 'Mid Lane': 'ミッド', 'Gold Lane': 'ゴールド', 'Roam': 'ローム' };
+        var ROLES = [];
+        HEROES.forEach(function (h) { h.r.forEach(function (r) { if (ROLES.indexOf(r) < 0) ROLES.push(r); }); });
+        var TIER_ORDER = { SS: 0, S: 1, A: 2, B: 3, C: 4, D: 5 };
+        var ZONES = ['ally', 'enemy', 'aban', 'eban'];
+        var ZONE_SIZE = { ally: 5, enemy: 5, aban: 5, eban: 5 };
+        var SLOT_LANES = ['Exp Lane', 'Jungle', 'Mid Lane', 'Gold Lane', 'Roam'];
+
+        // 画面状態のすべて。初期条件はランク ALL・過去7日、選択中スロットは味方の1枠目。
+        // slots は英名か null の配列（各5枠）。laneFilter／roleFilter／query／sort はヒーロー一覧用、
+        // recLane はおすすめピックのレーン絞込み用、detail は開いている詳細の英名（無ければ null）。
+        var state = {
+          rank: 'ALL', tf: 7,
+          slots: { ally: [null, null, null, null, null], enemy: [null, null, null, null, null], aban: [null, null, null, null, null], eban: [null, null, null, null, null] },
+          active: { zone: 'ally', i: 0 },
+          laneFilter: 'All', roleFilter: 'All', query: '', sort: 'name',
+          recLane: 'All',
+          detail: null
+        };
+
+        function $(id) { return document.getElementById(id); }
+        function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+        // アイコンは assets/icons.js に base64 埋め込みしたデータURIを使う（GitHub配置用にテキスト化。
+        // 元データの画像URLには依存しない。埋め込みに無いidは従来の同梱ファイルパスへフォールバック）。
+        // 保持対象アイコン（エウドラ実アイコン等）は冒頭コメント参照。
+        function icon(h) { return (window.MLBB_ICONS && window.MLBB_ICONS[h.id]) || ('assets/icons/' + h.id + '.webp'); }
+        function jpName(name) { return NAME_JP[name] || name; }
+        // 和名を主表示、英名を小さく補助表示する（対応表に無ければ英名のみ）。
+        function nameHtml(name) {
+          var jp = jpName(name);
+          if (jp === name) return '<span class="name-pair">' + esc(name) + '</span>';
+          return '<span class="name-pair">' + esc(jp) + ' <span class="en-sub">' + esc(name) + '</span></span>';
+        }
+        // aria-label 等のプレーンテキスト用: ロイン（Lolita）
+        function nameText(name) {
+          var jp = jpName(name);
+          return jp === name ? name : jp + '（' + name + '）';
+        }
+        // 検索用正規化: 英名・和名・カタカナ・ひらがなのどれでも当たるようにする。
+        // ひらがな→カタカナ、小書き→通常、ヴ→ブ、長音・空白・記号の除去、英字は小文字化。
+        function normSearch(s) {
+          var small = { 'ァ': 'ア', 'ィ': 'イ', 'ゥ': 'ウ', 'ェ': 'エ', 'ォ': 'オ', 'ッ': 'ツ', 'ャ': 'ヤ', 'ュ': 'ユ', 'ョ': 'ヨ', 'ヮ': 'ワ', 'ヵ': 'カ', 'ヶ': 'ケ' };
+          return String(s == null ? '' : s).normalize('NFKC').toLowerCase()
+            .replace(/[ぁ-ゖ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 0x60); })
+            .replace(/ヴァ/g, 'バ').replace(/ヴィ/g, 'ビ').replace(/ヴェ/g, 'ベ').replace(/ヴォ/g, 'ボ')
+            .replace(/[ァィゥェォッャュョヮヵヶ]/g, function (c) { return small[c]; })
+            .replace(/ヴ/g, 'ブ').replace(/ヂ/g, 'ジ').replace(/ヅ/g, 'ズ')
+            .replace(/[\s\-.'’・･&＆/／()（）ー~〜]/g, '');
+        }
+        // 現在のランク帯・期間に対応する統計行 [勝率, ピック率, BAN率] を返す。
+        // st の配列順は D.tfs と対応し、行が無ければ [0, 0, 0] を返して「データなし」判定に回す。
+        function tfIdx() { return D.tfs.indexOf(state.tf); }
+        function stat(h) { var s = h.st[state.rank] && h.st[state.rank][tfIdx()]; return s || [0, 0, 0]; }
+        // 統計行が無い場合と、勝率・ピック率・BAN率がすべて0の行（新ヒーローの
+        // 上位帯や、集計がまだ無い期間など）は「データなし」として扱う。
+        // 表示は「—」、勝率補正・BANスコアの統計項・チーム平均からは除外する。
+        // ピック率だけ0で勝率が残っている行（母数が極小な時期の残り値）も、
+        // 勝率は定義できないため勝率だけ「—」にし、勝率補正・BANスコアの
+        // 勝率項・チーム平均から除外する。ピック率とBAN率はそのまま表示し、
+        // BANスコアのBAN率項にも使う。
+        function isNoData(s) { return !s || (!(+s[0]) && !(+s[1]) && !(+s[2])); }
+        function hasWin(s) { return !isNoData(s) && !!(+s[1]); }
+        function hasWinData(h) { return hasWin(stat(h)); }
+        function winRate(h) { return stat(h)[0]; }
+        // 勝率順ソート用。勝率データなし（行なし／0,0,0／ピック率0）は末尾へ。
+        function winSortKey(h) { return hasWinData(h) ? winRate(h) : -1; }
+        function fmt(n, d) { return (n == null ? 0 : n).toFixed(d == null ? 1 : d); }
+        function fmtPct(s, idx) {
+          if (isNoData(s)) return '—';
+          if (idx === 0 && !(+s[1])) return '—';
+          return fmt(s[idx] || 0) + '%';
+        }
+        function signed(n) { return (n > 0 ? '+' : '') + fmt(n, 1); }
+
+        // 相性リスト（[英名, スコア] の配列）から相手のスコアを引く。未登録は0＝データなしとして扱う。
+        function findIn(list, name) {
+          for (var i = 0; i < list.length; i++) if (list[i][0] === name) return list[i][1];
+          return 0;
+        }
+        // h が e に対してどれだけ有利か（正=有利）。両方向のリストを見て強い方を採用。
+        function matchup(hName, eName) {
+          var H = byName[hName], E = byName[eName];
+          if (!H || !E) return 0;
+          var pos = Math.max(findIn(H.c, eName), findIn(E.w, hName));
+          var neg = Math.max(findIn(H.w, eName), findIn(E.c, hName));
+          return pos - neg;
+        }
+        // 味方同士のシナジーの生スコア。片方向のリストにしか無い登録でも拾えるよう両方向の大きい方を取る。
+        // おすすめスコアへの反映係数（0.6）は scoreCandidate 側で掛ける。ここでは掛けない。
+        function synergy(hName, aName) {
+          var H = byName[hName], A = byName[aName];
+          if (!H || !A) return 0;
+          return Math.max(findIn(H.y, aName), findIn(A.y, hName));
+        }
+        // そのヒーローがどの区分の何枠目に置かれているか（未配置なら null）。
+        // 重複配置の防止と、おすすめ候補・一覧バッジの判定に使う。
+        function placedZone(name) {
+          for (var z = 0; z < ZONES.length; z++) {
+            var i = state.slots[ZONES[z]].indexOf(name);
+            if (i >= 0) return { zone: ZONES[z], i: i };
+          }
+          return null;
+        }
+        function picks(zone) { return state.slots[zone].filter(Boolean); }
+
+        /* ---------- scoring ---------- */
+        // 候補1体のドラフトスコアと内訳を計算する。配置済みヒーローの除外は呼び出し側の担当。
+        // vs は敵全員との対面スコア合計（parts は内訳チップ用の敵ごとの値）、
+        // syn は味方全員とのシナジー生合計、meta は勝率補正。
+        // 脅威消失ボーナス／脅威残存ペナルティの考え方は下のコメント参照。
+        function scoreCandidate(h) {
+          var enemies = picks('enemy'), allies = picks('ally');
+          var vs = 0, parts = [];
+          enemies.forEach(function (e) {
+            var m = matchup(h.n, e);
+            vs += m;
+            parts.push({ name: e, v: m });
+          });
+          var syn = 0;
+          allies.forEach(function (a) { syn += synergy(h.n, a); });
+          // 勝率補正: 勝率50%を基準に上下分を弱く効かせる。勝率データが無い候補は0（不利にも有利にもしない）。
+          var meta = hasWinData(h) ? (winRate(h) - 50) * 0.2 : 0;
+          // 脅威消失ボーナスと脅威残存ペナルティ（おすすめピックのみ）。
+          // 内部表現では h.w が「苦手な相手」＝mlbb.ioの counters（脅威）側（startAppで入れ替え済み）。
+          // ボーナス: 重たいカウンターがBAN、または味方ピックで消えた分を割り引いて加点する。
+          // 味方がカウンターを取れば敵はもうそのヒーローをピックできないため、
+          // BANと同じ脅威消失として扱う。
+          //   ボーナス = min(3.0, 0.3 × max(0, 消えた一番重いカウンター − まだあり得る最大の脅威))
+          //              × (敵の残りピックスロット / 5)
+          // ペナルティ: 大きな脅威がまだ残っていて敵がこれから当ててこられる場合に減点する。
+          // 閾値7.0以下しか残っていない候補には付けない（全ヒーロー一律にはしない）。
+          //   ペナルティ = −min(3.0, 0.3 × max(0, 残ってる一番重い脅威 − 7.0))
+          //                × (敵の残りピックスロット / 5)
+          // どちらも敵ピックが5体確定すると残りスロット0で0になる（元の案）。
+          // ボーナスとペナルティの両方が付く場合は両方をスコアに反映する。
+          var threatBonus = 0, threatName = null, threatSource = null;
+          var threatPenalty = 0, threatPenaltyName = null;
+          var bans = picks('aban').concat(picks('eban'));
+          if (h.w && h.w.length) {
+            var removedMax = 0, remainingThreat = 0;
+            var remainingPickableThreat = 0, remainingPickableName = null;
+            h.w.forEach(function (pair) {
+              var name = pair[0], v = pair[1];
+              var isBanned = bans.indexOf(name) >= 0;
+              var isAllyPick = allies.indexOf(name) >= 0;
+              var isEnemyPick = enemies.indexOf(name) >= 0;
+              if (isBanned || isAllyPick) {
+                if (v > removedMax) {
+                  removedMax = v;
+                  threatName = name;
+                  threatSource = isBanned ? 'ban' : 'ally';
+                }
+              } else {
+                // BANされておらず味方ピックでもない脅威は「まだあり得る」。
+                // 敵がすでにピックしているカウンターもボーナス側の計算には含まれる。
+                if (v > remainingThreat) remainingThreat = v;
+                // ペナルティ側は敵がこれからピックできる脅威だけが対象。
+                // 敵がすでにピックしているカウンターは対面スコアで減点済みなので含めない。
+                if (!isEnemyPick && v > remainingPickableThreat) {
+                  remainingPickableThreat = v;
+                  remainingPickableName = name;
+                }
+              }
+            });
+            var enemyRemaining = Math.max(0, 5 - enemies.length);
+            if (threatName) {
+              threatBonus = Math.min(3.0, 0.3 * Math.max(0, removedMax - remainingThreat)) * (enemyRemaining / 5);
+            }
+            if (remainingPickableThreat > 7.0) {
+              threatPenalty = -Math.min(3.0, 0.3 * (remainingPickableThreat - 7.0)) * (enemyRemaining / 5);
+              threatPenaltyName = remainingPickableName;
+            }
+          }
+          // 合計式: 対面合計 ＋ シナジー合計×0.6 ＋ 勝率補正 ＋ 脅威消失ボーナス ＋ 脅威残存ペナルティ。
+          // threatPenalty は負の値として入っている。返す syn は係数適用後の値（内訳表示と一致させるため）。
+          return { hero: h, total: vs + syn * 0.6 + meta + threatBonus + threatPenalty, vs: vs, parts: parts, syn: syn * 0.6, meta: meta, threatBonus: threatBonus, threatName: threatName, threatSource: threatSource, threatPenalty: threatPenalty, threatPenaltyName: threatPenaltyName };
+        }
+
+        /* ---------- rendering: board ---------- */
+        // チームの平均勝率。勝率データのあるピックだけで平均し、対象が無ければ null（表示側で「—」）。
+        // ボード見出しとドラフト評価の両方で使う共通計算。
+        function teamAvg(zone) {
+          var p = picks(zone).filter(function (n) { return hasWinData(byName[n]); });
+          if (!p.length) return null;
+          var s = 0; p.forEach(function (n) { s += winRate(byName[n]); });
+          return s / p.length;
+        }
+        // ドラフトボード描画。味方／敵それぞれピック5枠＋BAN5枠を組み立てる。
+        // 選択中スロット（state.active）は金色枠で示し、次の配置先になる。
+        function renderBoard() {
+          var html = '';
+          html += teamHtml('ally', '味方チーム');
+          html += '<div class="vs-divider">VS</div>';
+          html += teamHtml('enemy', '敵チーム');
+          $('board').innerHTML = html;
+        }
+        function teamHtml(zone, label) {
+          var avg = teamAvg(zone);
+          var html = '<div class="team ' + zone + '"><div class="team-head"><span class="dot"></span><h3>' + label + '</h3>' +
+            (picks(zone).length ? '<span class="avg">平均勝率 <b class="num">' + (avg != null ? fmt(avg) + '%' : '—') + '</b></span>' : '') + '</div>';
+          html += '<div class="slots">';
+          for (var i = 0; i < 5; i++) html += slotHtml(zone, i);
+          html += '</div><div class="ban-row"><span class="ban-label">BAN</span><div class="ban-slots">';
+          var bz = zone === 'ally' ? 'aban' : 'eban';
+          for (var j = 0; j < 5; j++) html += bslotHtml(bz, j);
+          html += '</div></div></div>';
+          return html;
+        }
+        function slotHtml(zone, i) {
+          var name = state.slots[zone][i];
+          var act = state.active && state.active.zone === zone && state.active.i === i ? ' active' : '';
+          if (!name) {
+            return '<button type="button" class="slot empty' + act + '" data-zone="' + zone + '" data-i="' + i + '" aria-label="空きスロット ' + (i + 1) + '"><span class="plus">+</span><span class="slot-lane">' + LANE_JP[SLOT_LANES[i]] + '</span></button>';
+          }
+          var h = byName[name];
+          return '<div class="slot filled' + act + '" role="button" tabindex="0" data-zone="' + zone + '" data-i="' + i + '" aria-label="' + esc(nameText(name)) + '"><img src="' + icon(h) + '" alt="" loading="lazy" /><span class="slot-x" data-clear="1" role="button" aria-label="外す">✕</span><span class="slot-name">' + esc(jpName(name)) + '</span><span class="slot-en">' + (jpName(name) !== name ? esc(name) : '&nbsp;') + '</span></div>';
+        }
+        function bslotHtml(zone, i) {
+          var name = state.slots[zone][i];
+          var act = state.active && state.active.zone === zone && state.active.i === i ? ' active' : '';
+          if (!name) {
+            return '<button type="button" class="bslot' + act + '" data-zone="' + zone + '" data-i="' + i + '" aria-label="空きBANスロット">+</button>';
+          }
+          var h = byName[name];
+          return '<div class="bslot filled' + act + '" role="button" tabindex="0" data-zone="' + zone + '" data-i="' + i + '" aria-label="BAN ' + esc(nameText(name)) + '"><img src="' + icon(h) + '" alt="" loading="lazy" /><span class="slash"></span><span class="slot-x" data-clear="1" role="button" aria-label="外す">✕</span></div>';
+        }
+
+        /* ---------- rendering: recommendations ---------- */
+        // おすすめピック描画。未配置の全ヒーローを scoreCandidate で採点し、
+        // レーン絞込み（表示の絞込みのみでスコア補正なし）を掛けて上位8体を出す。
+        // 最後におすすめBANも一緒に更新する。
+        function renderRecs() {
+          var box = $('recBox');
+          // BANもピックも無い序盤から表示する。敵ピックが未確定なほど
+          // 脅威残存ペナルティが効くため、先出し候補の安全さがここで見える。
+          var scored = [];
+          HEROES.forEach(function (h) { if (!placedZone(h.n)) scored.push(scoreCandidate(h)); });
+          if (state.recLane !== 'All') scored = scored.filter(function (s) { return s.hero.l.indexOf(state.recLane) >= 0; });
+          scored.sort(function (a, b) { return b.total - a.total; });
+          var top = scored.slice(0, 8);
+          if (!top.length) { box.innerHTML = '<p class="empty-note">' + (state.recLane !== 'All' ? LANE_JP[state.recLane] + 'レーンの候補がありません。' : '条件に合う候補がありません。') + '</p>'; }
+          else {
+            box.innerHTML = '<div class="rec-list">' + top.map(function (s, idx) { return recHtml(s, idx); }).join('') + '</div>';
+          }
+          renderBanRecs();
+        }
+        // おすすめカードとヒーロー詳細で共通の内訳チップ。
+        // scoreCandidate の結果だけから作るので、両画面で内訳が食い違うことはない。
+        // 勝率補正チップは画面幅を取るためおすすめカードでは出さず（showMeta=false）、
+        // ヒーロー詳細でのみ表示する。スコア計算には常時含まれる。
+        function breakdownChips(s, showMeta) {
+          var chips = s.parts.filter(function (p) { return Math.abs(p.v) >= 0.05; }).map(function (p) {
+            var eh = byName[p.name];
+            return '<span class="bd-chip ' + (p.v >= 0 ? 'pos' : 'neg') + '"><img src="' + icon(eh) + '" alt="" />' + nameHtml(p.name) + ' ' + signed(p.v) + '</span>';
+          }).join('');
+          if (s.threatBonus >= 0.1 && s.threatName) {
+            var bh = byName[s.threatName];
+            var threatLabel = s.threatSource === 'ally' ? '味方ピックで脅威消失' : 'BANで脅威消失';
+            chips += '<span class="bd-chip ban">' + (bh ? '<img src="' + icon(bh) + '" alt="" />' : '') +
+              threatLabel + ' ' + signed(s.threatBonus) + '（' + nameHtml(s.threatName) + '）</span>';
+          }
+          if (s.threatPenalty <= -0.1 && s.threatPenaltyName) {
+            var ph = byName[s.threatPenaltyName];
+            chips += '<span class="bd-chip neg">' + (ph ? '<img src="' + icon(ph) + '" alt="" />' : '') +
+              '脅威残存 ' + signed(s.threatPenalty) + '（' + nameHtml(s.threatPenaltyName) + '）</span>';
+          }
+          if (Math.abs(s.syn) >= 0.05) chips += '<span class="bd-chip pos">相性 ' + signed(s.syn) + '</span>';
+          if (showMeta && Math.abs(s.meta) >= 0.05) chips += '<span class="bd-chip ' + (s.meta >= 0 ? 'pos' : 'neg') + '">勝率補正 ' + signed(s.meta) + '</span>';
+          return chips;
+        }
+        function recHtml(s, idx) {
+          var h = s.hero;
+          var chips = breakdownChips(s);
+          var cls = s.total >= 0 ? 'pos' : 'neg';
+          return '<button type="button" class="rec" data-detail="' + esc(h.n) + '">' +
+            '<span class="rank num">' + (idx + 1) + '</span>' +
+            '<img src="' + icon(h) + '" alt="" loading="lazy" />' +
+            '<span><span class="rname">' + nameHtml(h.n) + ' <span class="tier tier-' + (h.t || 'D') + '">' + (h.t || '-') + '</span></span>' +
+            '<span class="rmeta">' + h.l.map(function (l) { return LANE_JP[l] || l; }).join(' / ') + ' ・ ' + h.r.join(', ') + ' ・ 勝率 <span class="num">' + fmtPct(stat(h), 0) + '</span></span>' +
+            (chips ? '<span class="breakdown">' + chips + '</span>' : '') + '</span>' +
+            '<span class="score"><span class="total num ' + cls + '">' + signed(s.total) + '</span><br /><span class="cap">ドラフトスコア</span></span>' +
+            '</button>';
+        }
+        // おすすめBAN描画。未配置の全ヒーローを下の式で採点して上位5体を出す。
+        // 味方ピックが無い序盤は脅威項が0になり、BAN率・勝率ベースの並びになる。
+        function renderBanRecs() {
+          var box = $('banRecBox');
+          var allies = picks('ally');
+          var scored = [];
+          HEROES.forEach(function (h) {
+            if (placedZone(h.n)) return;
+            var threat = 0;
+            allies.forEach(function (a) { threat += matchup(h.n, a); });
+            var s = stat(h);
+            // BANスコア式: 味方全員への脅威合計（matchup の合計）＋ BAN率×0.15
+            // ＋ max(0, 勝率−50)×0.1。統計データなしは統計項0、ピック率0の行はBAN率項だけ使う。
+            // 係数は現行仕様。変えると序盤（味方未ピック時）の並びが大きく変わる点に注意。
+            var total = threat + (isNoData(s) ? 0 : s[2] * 0.15 + (hasWin(s) ? Math.max(0, s[0] - 50) * 0.1 : 0));
+            scored.push({ hero: h, total: total, threat: threat, ban: s });
+          });
+          scored.sort(function (a, b) { return b.total - a.total; });
+          var top = scored.slice(0, 5);
+          box.innerHTML = '<h3>おすすめBAN' + (allies.length ? '（味方への脅威度＋バン率）' : '（バン率・勝率ベース）') + '</h3><div class="ban-chips">' +
+            top.map(function (s) {
+              return '<button type="button" class="ban-chip" data-detail="' + esc(s.hero.n) + '"><img src="' + icon(s.hero) + '" alt="" loading="lazy" />' + nameHtml(s.hero.n) + '<span class="bs num">BAN率 ' + fmtPct(s.ban, 2) + '</span></button>';
+            }).join('') + '</div>';
+        }
+
+        /* ---------- rendering: evaluation ---------- */
+        // ドラフト評価描画。net は味方×敵の全対面ペアの相性スコア合計（プラスなら味方有利）。
+        // バーの割合 share は「1ペア平均×9」を50中心に振り分けた表示用の変換で、勝率予測ではない。
+        function renderEval() {
+          var box = $('evalBox');
+          var allies = picks('ally'), enemies = picks('enemy');
+          if (!allies.length && !enemies.length) {
+            box.innerHTML = '<p class="empty-note">ピックが入ると、両チームの相性バランスと構成チェックを表示します。</p>';
+            return;
+          }
+          var net = 0;
+          allies.forEach(function (a) { enemies.forEach(function (e) { net += matchup(a, e); }); });
+          var pairs = Math.max(1, allies.length * enemies.length);
+          var share = 50 + Math.max(-50, Math.min(50, (net / pairs) * 9));
+          var html = '';
+          if (allies.length && enemies.length) {
+            html += '<div class="adv-labels"><span>味方 有利' + (net !== 0 ? ' <b class="num">' + signed(net) + '</b>' : '') + '</span><span>敵 有利</span></div>' +
+              '<div class="adv-bar"><div class="a" style="width:' + share + '%"></div><div class="e" style="width:' + (100 - share) + '%"></div></div>' +
+              '<p class="hint" style="margin-top:2px">全対面ペアの weighted_score 合計。プラスなら味方の編成が対面で有利。</p>';
+          }
+          html += '<div class="eval-grid">' + evalTeamHtml('ally', '味方') + evalTeamHtml('enemy', '敵') + '</div>';
+          box.innerHTML = html;
+        }
+        // チームごとの構成チェック。物理／魔法の数はダメージ種別（h.d）から数える。
+        // 「タンク不在」等の警告は表示のみで、スコア計算には一切影響しない。
+        // 警告は3人以上ピックしてから出し、5人揃って警告が無ければ「構成バランス良好」。
+        function evalTeamHtml(zone, label) {
+          var p = picks(zone);
+          var avg = teamAvg(zone);
+          var phys = 0, mag = 0, hasTank = false;
+          p.forEach(function (n) {
+            var h = byName[n];
+            if (h.d === 'Physical') phys++; else if (h.d === 'Magic') mag++;
+            if (h.r.indexOf('Tank') >= 0) hasTank = true;
+          });
+          var html = '<div class="eval-team ' + zone + '"><h4>' + label + '（' + p.length + '/5）</h4>';
+          html += '<div class="eval-line">平均勝率 <b class="num">' + (avg == null ? '—' : fmt(avg) + '%') + '</b></div>';
+          if (p.length) {
+            html += '<div class="eval-line">攻撃タイプ 物理 <b>' + phys + '</b> / 魔法 <b>' + mag + '</b></div>';
+            var warns = [];
+            if (!hasTank && p.length >= 3) warns.push('タンク不在');
+            if (phys > 0 && mag === 0 && p.length >= 3) warns.push('魔法ダメージなし');
+            if (mag > 0 && phys === 0 && p.length >= 3) warns.push('物理ダメージなし');
+            warns.forEach(function (w) { html += '<p class="warn">要注意： ' + esc(w) + '</p>'; });
+            if (!warns.length && p.length === 5) html += '<p class="ok-note">構成バランス良好</p>';
+          } else {
+            html += '<div class="eval-line">ピック未入力</div>';
+          }
+          return html + '</div>';
+        }
+
+        /* ---------- rendering: matchup summary ---------- */
+        // 対面スコアの色分け・ラベル付けの閾値（表示専用。スコア自体は変えない）。
+        function muClass(v) { return v > 0.05 ? 'pos' : v < -0.05 ? 'neg' : 'even'; }
+        function muLabel(v) {
+          if (v >= 1) return '大有利';
+          if (v > 0.05) return '有利';
+          if (v <= -1) return '大不利';
+          if (v < -0.05) return '不利';
+          return '互角';
+        }
+        // 対面相性まとめ描画。味方ごとの行（敵ごとの有利不利と合計）と、
+        // 敵ごとの合計（敵視点）を出す。両チームにピックが入るまでは案内文のみ。
+        // スコア0のペアはデータなしとして省略する（下の各所コメント参照）。
+        function renderMatchups() {
+          var box = $('matchupBox');
+          if (!box) return;
+          var allies = picks('ally'), enemies = picks('enemy');
+          if (!allies.length && !enemies.length) {
+            box.innerHTML = '<p class="empty-note">味方と敵のピックが揃うと、誰が誰に有利・不利かをここにまとめて表示します。</p>';
+            return;
+          }
+          if (!allies.length || !enemies.length) {
+            var missing = !allies.length ? '味方' : '敵';
+            var have = allies.length ? allies : enemies;
+            var haveLabel = allies.length ? '味方' : '敵';
+            box.innerHTML = '<p class="empty-note">' + missing + 'のピックがまだありません。両チームにピックが入ると全ペアの有利・不利を表示します。</p>' +
+              '<p class="hint">現在の' + haveLabel + 'ピック: ' + have.map(function (n) { return nameHtml(n); }).join('、') + '（' + have.length + '/5）</p>';
+            return;
+          }
+          // 全ペアを計算（スコア0＝対面データなしのペアは表示しない）
+          var rows = allies.map(function (a) {
+            var vsList = enemies.map(function (e) { return { name: e, v: matchup(a, e) }; })
+              .filter(function (p) { return p.v !== 0; });
+            vsList.sort(function (x, y) { return y.v - x.v; });
+            var total = 0; vsList.forEach(function (p) { total += p.v; });
+            return { name: a, total: total, vsList: vsList };
+          });
+          var posCnt = 0, negCnt = 0, evenCnt = 0, net = 0;
+          rows.forEach(function (r) { r.vsList.forEach(function (p) {
+            net += p.v;
+            if (p.v > 0.05) posCnt++; else if (p.v < -0.05) negCnt++; else evenCnt++;
+          }); });
+          if (!posCnt && !negCnt && !evenCnt) {
+            box.innerHTML = '<p class="empty-note">この組み合わせでは、対面相性のデータがあるペアがありません。</p>';
+            return;
+          }
+          // 敵側の合計（敵視点: プラス＝その敵が味方全体に有利）。対面データが全て0の敵は出さない
+          var threats = enemies.map(function (e) {
+            var total = 0, best = null, hasData = false;
+            allies.forEach(function (a) {
+              var v = matchup(e, a);
+              if (v !== 0) hasData = true;
+              total += v;
+              if (!best || v > best.v) best = { name: a, v: v };
+            });
+            // 最も苦手な味方（敵視点で最もマイナス）
+            var worst = null;
+            allies.forEach(function (a) {
+              var v2 = matchup(e, a);
+              if (!worst || v2 < worst.v) worst = { name: a, v: v2 };
+            });
+            return { name: e, total: total, best: best, worst: worst, hasData: hasData };
+          }).filter(function (t) { return t.hasData; });
+          threats.sort(function (x, y) { return y.total - x.total; });
+          var sortedRows = rows.slice().sort(function (x, y) { return y.total - x.total; });
+
+          var html = '';
+          html += '<div class="mu-counts">' +
+            (posCnt ? '<span class="mu-count pos">味方有利 <b class="num">' + posCnt + '</b> 対面</span>' : '') +
+            (negCnt ? '<span class="mu-count neg">味方不利 <b class="num">' + negCnt + '</b> 対面</span>' : '') +
+            (evenCnt ? '<span class="mu-count">互角 <b class="num">' + evenCnt + '</b> 対面</span>' : '') +
+            (net !== 0 ? '<span class="mu-count">合計 <b class="num">' + signed(net) + '</b></span>' : '') +
+            '</div>';
+          html += '<p class="hint" style="margin:0 0 10px">スコアはAPIの weighted_score。プラス＝左の味方がその敵に有利。行をタップで敵ヒーローの詳細。</p>';
+          html += '<div class="mu-list">' + sortedRows.map(function (r) {
+            if (!r.vsList.length) return '';
+            var h = byName[r.name];
+            var tc = muClass(r.total);
+            var vsHtml = r.vsList.map(function (p) {
+              var eh = byName[p.name];
+              var c = muClass(p.v);
+              return '<button type="button" class="mu-vs" data-detail="' + esc(p.name) + '" aria-label="' + esc(nameText(r.name)) + ' 対 ' + esc(nameText(p.name)) + ' ' + muLabel(p.v) + '">' +
+                '<img src="' + icon(eh) + '" alt="" loading="lazy" />' +
+                '<span class="e-name">' + nameHtml(p.name) + '</span>' +
+                '<span class="e-score num ' + c + '">' + signed(p.v) + '</span>' +
+                '<span class="mu-badge ' + c + '">' + muLabel(p.v) + '</span>' +
+                '</button>';
+            }).join('');
+            return '<div class="mu-row"><div class="mu-head">' +
+              '<img src="' + icon(h) + '" alt="" loading="lazy" />' +
+              '<span class="mu-name">' + nameHtml(r.name) + '</span><span class="mu-vs-label">vs 敵チーム</span>' +
+              (r.total !== 0 ? '<span class="mu-total"><span class="v num ' + tc + '">' + signed(r.total) + '</span><span class="cap">合計</span></span>' : '') +
+              '</div><div class="mu-vs-list">' + vsHtml + '</div></div>';
+          }).join('') + '</div>';
+
+          if (threats.length) {
+          html += '<h3 class="mu-subhead">敵ヒーロー別（敵から見た有利さ）</h3><div class="mu-threat-list">' +
+            threats.map(function (t) {
+              var h = byName[t.name];
+              var detail = '';
+              if (t.best && t.best.v > 0.05) detail = nameHtml(t.best.name) + ' に有利 ' + signed(t.best.v);
+              if (t.worst && t.worst.v < -0.05) detail += (detail ? ' ・ ' : '') + nameHtml(t.worst.name) + ' に不利 ' + signed(t.worst.v);
+              if (!detail) detail = '味方への目立った相性なし';
+              // 表示色は味方視点に合わせる: 敵合計がプラス＝味方にとって悪いので赤系(posクラスで赤)
+              var tc2 = t.total > 0.05 ? 'pos' : t.total < -0.05 ? 'neg' : 'even';
+              return '<button type="button" class="mu-threat" data-detail="' + esc(t.name) + '">' +
+                '<img src="' + icon(h) + '" alt="" loading="lazy" />' +
+                '<span><span class="t-name">' + nameHtml(t.name) + '</span><span class="t-detail">' + detail + '</span></span>' +
+                (t.total !== 0
+                  ? '<span><span class="t-score num ' + tc2 + '">' + signed(t.total) + '</span><span class="t-cap">敵視点 合計</span></span>'
+                  : '<span><span class="t-score num even">互角</span><span class="t-cap">敵視点 合計</span></span>') +
+                '</button>';
+            }).join('') + '</div>';
+          }
+          box.innerHTML = html;
+        }
+
+        /* ---------- rendering: ally synergy summary ---------- */
+        // シナジースコアの表示ラベルの閾値（表示専用）。
+        function synLabel(v) {
+          if (v >= 1.5) return '相性抜群';
+          if (v >= 0.5) return '相性良し';
+          if (v > 0.05) return '相性あり';
+          return 'データなし';
+        }
+        // 味方同士の相性まとめ描画。味方2人以上で全ペアのシナジーを良い順に出し、
+        // ヒーロー別の合計も併記する。ここで出す合計は生スコアの合計で、
+        // おすすめスコア側の係数0.6は掛けていない（混同しないこと）。
+        function renderSynergy() {
+          var box = $('synergyBox');
+          if (!box) return;
+          var allies = picks('ally');
+          if (allies.length < 2) {
+            box.innerHTML = '<p class="empty-note">味方を2人以上ピックすると、味方同士の相性の良さ（シナジー）をここにまとめて表示します。</p>' +
+              (allies.length === 1 ? '<p class="hint">現在の味方ピック: ' + nameHtml(allies[0]) + '（1/5）— あと1人入れるとペアの相性が出ます。</p>' : '');
+            return;
+          }
+          // 全ペア（組み合わせ）を計算して相性の良い順に並べる
+          var pairsList = [];
+          for (var i = 0; i < allies.length; i++) {
+            for (var j = i + 1; j < allies.length; j++) {
+              pairsList.push({ a: allies[i], b: allies[j], v: synergy(allies[i], allies[j]) });
+            }
+          }
+          pairsList.sort(function (x, y) { return y.v - x.v; });
+          var totalSyn = 0, goodCnt = 0;
+          pairsList.forEach(function (p) { totalSyn += p.v; if (p.v > 0.05) goodCnt++; });
+          // スコア0＝シナジーデータなしのペアは表示しない
+          var dispPairs = pairsList.filter(function (p) { return p.v !== 0; });
+          // ヒーロー別: チーム全員とのシナジー合計とベストパートナー
+          var heroTotals = allies.map(function (a) {
+            var tot = 0, best = null;
+            allies.forEach(function (o) {
+              if (o === a) return;
+              var v = synergy(a, o);
+              tot += v;
+              if (!best || v > best.v) best = { name: o, v: v };
+            });
+            return { name: a, total: tot, best: best };
+          });
+          heroTotals.sort(function (x, y) { return y.total - x.total; });
+          // 合計0＝シナジーデータなしのヒーローは出さない
+          var dispTotals = heroTotals.filter(function (t) { return t.total !== 0; });
+
+          var html = '';
+          if (goodCnt || totalSyn !== 0) {
+            html += '<div class="mu-counts">' +
+              (goodCnt ? '<span class="mu-count pos">相性の良いペア <b class="num">' + goodCnt + '</b> 組</span>' : '') +
+              '<span class="mu-count">全 <b class="num">' + pairsList.length + '</b> 組</span>' +
+              (totalSyn !== 0 ? '<span class="mu-count">シナジー合計 <b class="num">' + signed(totalSyn) + '</b></span>' : '') +
+              '</div>';
+          }
+          var bestPair = pairsList[0];
+          if (bestPair && bestPair.v > 0.05) {
+            html += '<p class="ok-note" style="margin:0 0 4px">ベストペア: ' + nameHtml(bestPair.a) + ' × ' + nameHtml(bestPair.b) + '（' + signed(bestPair.v) + '）</p>';
+          } else {
+            html += '<p class="hint" style="margin:0 0 4px">今の味方同士には、APIに登録された目立ったシナジーはありません。</p>';
+          }
+          html += '<p class="hint" style="margin:0 0 10px">スコアはAPIの synergies の weighted_score。名前やアイコンをタップでそのヒーローの詳細。</p>';
+          if (dispPairs.length) {
+          html += '<div class="syn-pair-list">' + dispPairs.map(function (p, idx) {
+            var ha = byName[p.a], hb = byName[p.b];
+            var c = p.v > 0.05 ? 'pos' : 'even';
+            return '<div class="syn-pair">' +
+              '<span class="rank num">' + (idx + 1) + '</span>' +
+              '<span class="syn-faces">' +
+              '<button type="button" class="syn-face" data-detail="' + esc(p.a) + '" aria-label="' + esc(nameText(p.a)) + 'の詳細"><img src="' + icon(ha) + '" alt="" loading="lazy" /></button>' +
+              '<button type="button" class="syn-face" data-detail="' + esc(p.b) + '" aria-label="' + esc(nameText(p.b)) + 'の詳細"><img src="' + icon(hb) + '" alt="" loading="lazy" /></button>' +
+              '</span>' +
+              '<span class="syn-pair-names"><button type="button" class="syn-name-btn" data-detail="' + esc(p.a) + '">' + nameHtml(p.a) + '</button><span class="x">×</span><button type="button" class="syn-name-btn" data-detail="' + esc(p.b) + '">' + nameHtml(p.b) + '</button></span>' +
+              '<span class="syn-score num ' + c + '">' + signed(p.v) + '</span>' +
+              '<span class="mu-badge ' + c + '">' + synLabel(p.v) + '</span>' +
+              '</div>';
+          }).join('') + '</div>';
+          }
+
+          if (dispTotals.length) {
+          html += '<h3 class="mu-subhead">ヒーロー別（チームとの相性の合計）</h3><div class="syn-total-list">' +
+            dispTotals.map(function (t) {
+              var h = byName[t.name];
+              var detail = (t.best && t.best.v > 0.05)
+                ? 'ベストパートナー: ' + nameHtml(t.best.name) + '（' + signed(t.best.v) + '）'
+                : '目立ったシナジーのある味方なし';
+              return '<button type="button" class="syn-total-row" data-detail="' + esc(t.name) + '">' +
+                '<img src="' + icon(h) + '" alt="" loading="lazy" />' +
+                '<span><span class="t-name">' + nameHtml(t.name) + '</span><span class="t-detail">' + detail + '</span></span>' +
+                '<span><span class="t-score num' + (t.total > 0.05 ? '' : ' even') + '">' + signed(t.total) + '</span><span class="t-cap">シナジー合計</span></span>' +
+                '</button>';
+            }).join('') + '</div>';
+          }
+          box.innerHTML = html;
+        }
+
+        /* ---------- rendering: hero grid ---------- */
+        // ヒーロー一覧描画。検索語・レーン・ロールは AND 条件で絞り、選択中の並び順で表示する。
+        // 検索対象は英名・和名・ロール・レーン（英／日）・特性。配置済みも隠さず、
+        // バッジと淡色表示で示す。カードのタップ配置と i の詳細はイベント側で処理する。
+        function renderGrid() {
+          var q = normSearch(state.query.trim());
+          var list = HEROES.filter(function (h) {
+            if (state.laneFilter !== 'All' && h.l.indexOf(state.laneFilter) < 0) return false;
+            if (state.roleFilter !== 'All' && h.r.indexOf(state.roleFilter) < 0) return false;
+            if (q) {
+              var hay = normSearch(h.n + ' ' + jpName(h.n) + ' ' + h.r.join(' ') + ' ' +
+                h.l.join(' ') + ' ' + h.l.map(function (l) { return LANE_JP[l] || l; }).join(' ') + ' ' + h.s.join(' '));
+              if (hay.indexOf(q) < 0) return false;
+            }
+            return true;
+          });
+          if (state.sort === 'win') list.sort(function (a, b) { return winSortKey(b) - winSortKey(a); });
+          else if (state.sort === 'ban') list.sort(function (a, b) { return stat(b)[2] - stat(a)[2]; });
+          else if (state.sort === 'pick') list.sort(function (a, b) { return stat(b)[1] - stat(a)[1]; });
+          else if (state.sort === 'tier') list.sort(function (a, b) { return (TIER_ORDER[a.t] != null ? TIER_ORDER[a.t] : 9) - (TIER_ORDER[b.t] != null ? TIER_ORDER[b.t] : 9) || winSortKey(b) - winSortKey(a); });
+          else list.sort(function (a, b) { return jpName(a.n).localeCompare(jpName(b.n), 'ja') || a.n.localeCompare(b.n); });
+
+          $('heroCount').textContent = list.length + '体 / 全' + HEROES.length + '体';
+          if (!list.length) { $('heroGrid').innerHTML = '<p class="no-results">条件に合うヒーローがいません。</p>'; return; }
+          $('heroGrid').innerHTML = list.map(function (h) {
+            var pz = placedZone(h.n);
+            var badge = '';
+            if (pz) {
+              var cls = pz.zone === 'ally' ? 'ally' : pz.zone === 'enemy' ? 'enemy' : 'ban';
+              var txt = pz.zone === 'ally' ? '味方' : pz.zone === 'enemy' ? '敵' : 'BAN';
+              badge = '<span class="placed ' + cls + '">' + txt + '</span>';
+            }
+            return '<button type="button" class="hcard' + (pz ? ' used' : '') + '" data-hero="' + esc(h.n) + '">' +
+              '<span class="tier tier-' + (h.t || 'D') + '">' + (h.t || '-') + '</span>' + badge +
+              '<img src="' + icon(h) + '" alt="" loading="lazy" />' +
+              '<span class="info-btn" data-info="' + esc(h.n) + '" role="button" aria-label="' + esc(nameText(h.n)) + 'の詳細">i</span>' +
+              '<span class="hname">' + esc(jpName(h.n)) + '</span>' +
+              '<span class="hen">' + (jpName(h.n) !== h.n ? esc(h.n) : '&nbsp;') + '</span>' +
+              '<span class="hwr">勝率 <b class="num">' + fmtPct(stat(h), 0) + '</b></span>' +
+              '</button>';
+          }).join('');
+        }
+
+        /* ---------- detail sheet ---------- */
+        // ヒーロー詳細シートを開く。現在のドラフトでのおすすめスコア、統計（現在条件＋期間別）、
+        // 有利な相手／苦手な相手／相性の良い味方、配置ボタンを組み立てる。
+        // 関係リストの c／w は入れ替え後の意味（c＝有利、w＝苦手）で読む。
+        function openDetail(name) {
+          state.detail = name;
+          var h = byName[name];
+          if (!h) return;
+          var s = stat(h);
+          var pz = placedZone(name);
+          var html = '';
+          html += '<div class="sheet-head"><img src="' + icon(h) + '" alt="" />' +
+            '<div><h3>' + nameHtml(h.n) + ' <span class="tier tier-' + (h.t || 'D') + '">' + (h.t || '-') + '</span></h3>' +
+            '<div class="tag-row">' +
+            h.l.map(function (l) { return '<span class="tag">' + (LANE_JP[l] || l) + '</span>'; }).join('') +
+            h.r.map(function (r) { return '<span class="tag">' + esc(r) + '</span>'; }).join('') +
+            (h.d ? '<span class="tag">' + (h.d === 'Physical' ? '物理' : h.d === 'Magic' ? '魔法' : esc(h.d)) + 'ダメージ</span>' : '') +
+            h.s.map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') +
+            '</div></div>' +
+            '<button type="button" class="sheet-close" id="sheetClose" aria-label="閉じる">✕</button></div>';
+
+          html += detailScoreHtml(h, pz);
+
+          html += '<div class="stat-trio">' +
+            statBox(fmtPct(s, 0), '勝率') + statBox(fmtPct(s, 1), 'ピック率') + statBox(fmtPct(s, 2), 'バン率') +
+            '</div>' +
+            '<p class="hint" style="margin:0 0 4px">' + esc(state.rank) + ' ・ 過去' + state.tf + '日 の統計</p>';
+
+          html += '<h4>期間別（' + esc(state.rank) + '）</h4><table class="tf-table"><tr><th>期間</th><th>勝率</th><th>ピック率</th><th>バン率</th></tr>' +
+            D.tfs.map(function (tf, i) {
+              var r = (h.st[state.rank] || [])[i] || [0, 0, 0];
+              return '<tr' + (tf === state.tf ? ' class="cur"' : '') + '><td>過去' + tf + '日</td><td class="num">' + fmtPct(r, 0) + '</td><td class="num">' + fmtPct(r, 1) + '</td><td class="num">' + fmtPct(r, 2) + '</td></tr>';
+            }).join('') + '</table>';
+
+          html += relSection('有利な相手', 'このヒーローがカウンターできる相手', h.c, 'pos');
+          html += relSection('苦手な相手', 'このヒーローが負けやすい相手', h.w, 'neg');
+          html += relSection('相性の良い味方', '一緒にピックすると強い味方', h.y, 'pos');
+
+          html += '<div class="assign-row">' +
+            assignBtn('ally', '味方にピック', pz) + assignBtn('enemy', '敵にピック', pz) +
+            assignBtn('aban', '味方BANに入れる', pz) + assignBtn('eban', '敵BANに入れる', pz) +
+            '</div>';
+          $('sheet').innerHTML = html;
+          $('overlay').classList.add('open');
+          $('sheetClose').addEventListener('click', closeDetail);
+        }
+        // 現在のドラフト状態でこのヒーローをピックした場合のおすすめスコア。
+        // おすすめピックとまったく同じ scoreCandidate を、ピック済み・BAN済みを除く
+        // 全レーンの全候補に対して実行し、その順位と内訳をそのまま表示する
+        // （レーン絞込みチップの選択には影響されない）。上位8体に入っている
+        // ヒーローでは、おすすめカードの合計と一致する（内訳はカードで省略している
+        // 勝率補正も含め、ここではすべて表示する）。
+        function detailScoreHtml(h, pz) {
+          var label = '<div class="ds-label">現在のドラフトでのおすすめスコア</div>';
+          if (pz) {
+            var reason = pz.zone === 'ally' ? '味方ピック済み' : pz.zone === 'enemy' ? '敵ピック済み' : 'BAN済み';
+            return '<div class="detail-score">' + label +
+              '<p class="ds-excluded">ピック済み／BAN済みのためおすすめ対象外 <span>（' + reason + '）</span></p></div>';
+          }
+          var scored = [];
+          HEROES.forEach(function (x) { if (!placedZone(x.n)) scored.push(scoreCandidate(x)); });
+          scored.sort(function (a, b) { return b.total - a.total; });
+          var entry = null, rank = 0;
+          for (var i = 0; i < scored.length; i++) {
+            if (scored[i].hero.n === h.n) { entry = scored[i]; rank = i + 1; break; }
+          }
+          if (!entry) return '';
+          var chips = breakdownChips(entry, true);
+          var cls = entry.total >= 0 ? 'pos' : 'neg';
+          return '<div class="detail-score"><div class="ds-main"><div>' + label +
+            '<div class="ds-rank">全候補中 <b class="num">' + rank + '位</b> / ' + scored.length + '体</div></div>' +
+            '<div class="ds-total num ' + cls + '">' + signed(entry.total) + '</div></div>' +
+            (chips ? '<div class="breakdown">' + chips + '</div>' : '<p class="ds-none">内訳に表示する要素はありません。</p>') +
+            '</div>';
+        }
+        function statBox(v, k) { return '<div class="stat-box"><div class="v num">' + v + '</div><div class="k">' + k + '</div></div>'; }
+        // 詳細の関係リスト1区分分。並びは元データの順のまま、スコアは大きさとして表示し、
+        // 色（有利＝緑系／苦手＝赤系）で向きを示す。タップでその相手の詳細に移れる。
+        function relSection(title, sub, list, cls) {
+          if (!list || !list.length) return '';
+          // スコア0の相手は出さない
+          list = list.filter(function (pair) { return pair[1] !== 0; });
+          if (!list.length) return '';
+          return '<h4>' + title + ' <span class="sub">' + sub + '（スコアはAPIの weighted_score）</span></h4><div class="rel-chips">' +
+            list.map(function (pair) {
+              var t = byName[pair[0]];
+              if (!t) return '';
+              return '<button type="button" class="rel-chip" data-detail="' + esc(pair[0]) + '"><img src="' + icon(t) + '" alt="" loading="lazy" />' + nameHtml(pair[0]) + '<span class="sc num ' + cls + '">' + fmt(pair[1]) + '</span></button>';
+            }).join('') + '</div>';
+        }
+        // 詳細下部の配置ボタン。今その区分に置かれている場合は「配置済み（タップで外す）」表示になる。
+        function assignBtn(zone, label, pz) {
+          var here = pz && pz.zone === zone;
+          var cls = zone === 'ally' ? 'a-ally' : zone === 'enemy' ? 'a-enemy' : 'a-ban';
+          return '<button type="button" class="' + cls + (here ? ' placed-now' : '') + '" data-assign="' + zone + '">' + (here ? '配置済み（タップで外す）' : label) + '</button>';
+        }
+        function closeDetail() { state.detail = null; $('overlay').classList.remove('open'); }
+
+        /* ---------- mutations ---------- */
+        // 配置後に選択中スロットを次へ送る先。味方→敵→味方BAN→敵BANの順に空きを探し、
+        // 全部埋まっていれば null（その状態で一覧をタップすると詳細が開く）。
+        function nextEmpty(fromZone) {
+          var order = ['ally', 'enemy', 'aban', 'eban'];
+          var start = order.indexOf(fromZone);
+          for (var k = 0; k < order.length; k++) {
+            var z = order[(start + k) % order.length];
+            var idx = state.slots[z].indexOf(null);
+            if (idx >= 0) return { zone: z, i: idx };
+          }
+          return null;
+        }
+        // 一覧カードのタップで選択中スロットへ配置する。配置済みヒーローや
+        // 選択中スロットが無い場合は、重複配置せず詳細を開く。
+        function placeHero(name) {
+          var existing = placedZone(name);
+          if (existing) { openDetail(name); return; }
+          if (!state.active) { openDetail(name); return; }
+          var z = state.active.zone, i = state.active.i;
+          state.slots[z][i] = name;
+          state.active = nextEmpty(z);
+          renderAll();
+        }
+        // 詳細シートの配置ボタンからの配置。同じ区分なら取り外し、別の区分なら移動、
+        // 未配置ならその区分の空き枠へ入れる。満杯の区分には入れない。
+        function assignFromDetail(zone) {
+          var name = state.detail;
+          if (!name) return;
+          var pz = placedZone(name);
+          if (pz && pz.zone === zone) {
+            state.slots[pz.zone][pz.i] = null;
+            state.active = { zone: pz.zone, i: pz.i };
+          } else {
+            if (pz) state.slots[pz.zone][pz.i] = null;
+            var idx = state.slots[zone].indexOf(null);
+            if (idx < 0) { closeDetail(); return; }
+            state.slots[zone][idx] = name;
+            state.active = nextEmpty(zone);
+          }
+          closeDetail();
+          renderAll();
+        }
+        // スロットの × で取り外し、その枠を選択中に戻す。
+        function clearSlot(zone, i) {
+          state.slots[zone][i] = null;
+          state.active = { zone: zone, i: i };
+          renderAll();
+        }
+        // 状態変更後は原則これで全パネルを描き直し、ボード・おすすめ・まとめ・評価・一覧の整合を保つ。
+        // 例外は選択中スロットの切替だけ（renderBoard のみで足りる）。
+        function renderAll() { renderBoard(); renderRecs(); renderMatchups(); renderSynergy(); renderEval(); renderGrid(); }
+
+        /* ---------- events ---------- */
+        // クリックは document への委譲で一括処理する（再描画のたびに個別リスナーを付け直さないため）。
+        // 判定の優先順は、取り外し × → 詳細 i → 詳細を開く要素 → 配置ボタン → スロット選択
+        // → 一覧カード配置 → オーバーレイ背景で閉じる、の順。data 属性が目印。
+        document.addEventListener('click', function (ev) {
+          var clear = ev.target.closest('[data-clear]');
+          if (clear) {
+            var slot = clear.closest('[data-zone]');
+            if (slot) { clearSlot(slot.getAttribute('data-zone'), parseInt(slot.getAttribute('data-i'), 10)); }
+            ev.stopPropagation();
+            return;
+          }
+          var info = ev.target.closest('[data-info]');
+          if (info) { openDetail(info.getAttribute('data-info')); ev.stopPropagation(); return; }
+          var det = ev.target.closest('[data-detail]');
+          if (det) { openDetail(det.getAttribute('data-detail')); return; }
+          var asg = ev.target.closest('[data-assign]');
+          if (asg) { assignFromDetail(asg.getAttribute('data-assign')); return; }
+          var sl = ev.target.closest('[data-zone]');
+          if (sl) {
+            state.active = { zone: sl.getAttribute('data-zone'), i: parseInt(sl.getAttribute('data-i'), 10) };
+            renderBoard();
+            return;
+          }
+          var card = ev.target.closest('[data-hero]');
+          if (card) { placeHero(card.getAttribute('data-hero')); return; }
+          if (ev.target === $('overlay')) closeDetail();
+        });
+        // キーボード操作: Esc で詳細を閉じ、配置済みスロット（div のボタン役）は Enter／Space で選択できる。
+        document.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Escape') closeDetail();
+          if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('.slot.filled, .bslot.filled')) {
+            state.active = { zone: ev.target.getAttribute('data-zone'), i: parseInt(ev.target.getAttribute('data-i'), 10) };
+            renderBoard();
+            ev.preventDefault();
+          }
+        });
+
+        /* controls */
+        // コントロール初期化。ランク帯・期間の選択肢はデータ（D.ranks／D.tfs）から生成し、
+        // 変更時は全再描画に加え、詳細が開いていればその内容も新しい条件で描き直す。
+        var rankSel = $('rankSel');
+        rankSel.innerHTML = D.ranks.map(function (r) { return '<option value="' + esc(r) + '">' + esc(r) + '</option>'; }).join('');
+        rankSel.value = state.rank;
+        rankSel.addEventListener('change', function () { state.rank = rankSel.value; renderAll(); if (state.detail) openDetail(state.detail); });
+        var tfSel = $('tfSel');
+        tfSel.innerHTML = D.tfs.map(function (t) { return '<option value="' + t + '">過去' + t + '日</option>'; }).join('');
+        tfSel.value = String(state.tf);
+        tfSel.addEventListener('change', function () { state.tf = parseInt(tfSel.value, 10); renderAll(); if (state.detail) openDetail(state.detail); });
+
+        // リセットは配置だけを空に戻す（ランク・期間・フィルターは保持）。
+        // 敵味方入替はピック同士・BAN同士を入れ替える。どちらも選択中は味方の1枠目に戻す。
+        $('resetBtn').addEventListener('click', function () {
+          ZONES.forEach(function (z) { state.slots[z] = [null, null, null, null, null]; });
+          state.active = { zone: 'ally', i: 0 };
+          renderAll();
+        });
+        $('swapBtn').addEventListener('click', function () {
+          var t1 = state.slots.ally; state.slots.ally = state.slots.enemy; state.slots.enemy = t1;
+          var t2 = state.slots.aban; state.slots.aban = state.slots.eban; state.slots.eban = t2;
+          state.active = { zone: 'ally', i: 0 };
+          renderAll();
+        });
+        // おすすめピックのレーン絞込みチップ。選ぶと候補表示だけが絞られ、スコアは変わらない。
+        var recLaneChips = $('recLaneChips');
+        recLaneChips.innerHTML = ['All'].concat(LANES).map(function (l) {
+          var label = l === 'All' ? '全レーン' : LANE_JP[l];
+          return '<button type="button" class="chip-btn" data-reclane="' + esc(l) + '" aria-pressed="' + (l === 'All') + '">' + label + '</button>';
+        }).join('');
+        recLaneChips.addEventListener('click', function (ev) {
+          var b = ev.target.closest('[data-reclane]');
+          if (!b) return;
+          state.recLane = b.getAttribute('data-reclane');
+          recLaneChips.querySelectorAll('[data-reclane]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+          renderRecs();
+        });
+
+        // ヒーロー一覧のレーン／ロール／並び順／検索。いずれも入力のたびに一覧だけ再描画する。
+        var laneChips = $('laneChips');
+        var laneOpts = ['All'].concat(LANES);
+        laneChips.innerHTML = laneOpts.map(function (l) {
+          var label = l === 'All' ? '全レーン' : LANE_JP[l];
+          return '<button type="button" class="chip-btn" data-lane="' + esc(l) + '" aria-pressed="' + (l === 'All') + '">' + label + '</button>';
+        }).join('');
+        laneChips.addEventListener('click', function (ev) {
+          var b = ev.target.closest('[data-lane]');
+          if (!b) return;
+          state.laneFilter = b.getAttribute('data-lane');
+          laneChips.querySelectorAll('[data-lane]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+          renderGrid();
+        });
+        var roleSel = $('roleSel');
+        roleSel.innerHTML = '<option value="All">全ロール</option>' + ROLES.map(function (r) { return '<option value="' + esc(r) + '">' + esc(r) + '</option>'; }).join('');
+        roleSel.addEventListener('change', function () { state.roleFilter = roleSel.value; renderGrid(); });
+        $('sortSel').addEventListener('change', function () { state.sort = this.value; renderGrid(); });
+        $('searchBox').addEventListener('input', function () { state.query = this.value; renderGrid(); });
+
+        // フッターの出典表示。日付は統計データ側の日付、末尾でライブ取得か内蔵データかを示す。
+        var fd = String(D.fetchedAt || '').slice(0, 10).split('-');
+        var dateJp = fd.length === 3 ? fd[0] + '年' + parseInt(fd[1], 10) + '月' + parseInt(fd[2], 10) + '日' : '';
+        $('dataNote').innerHTML = 'データ出典: mlbb.io API（/api/hero/all-heroes、/api/hero/statistics、/api/hero/detail）— ' +
+          dateJp + '取得のデータ（全' + HEROES.length + '体・' + (D.source === 'live' ? 'ライブ取得' : '内蔵データ') + '）。有利不利・相性のスコアはAPIが提供する weighted_score をもとにした目安で、実際のパッチや練度によって変わります。';
+
+        renderAll();
+      }
+
+      /* ---------- data source: GitHub (Frog-Control/mlbb-draft-data) first, embedded snapshot as fallback ---------- */
+      // データ取得と変換の担当。GitHub 上の3ファイルを並行取得して convert で内部形にし、
+      // 失敗・タイムアウト時は assets/data.js の内蔵スナップショットを同じ convert に通す。
+      // どちらでも最終的に startApp(D) を1回だけ呼ぶ。
+      (function () {
+        'use strict';
+        var GH_BASE = 'https://raw.githubusercontent.com/Frog-Control/mlbb-draft-data/main/';
+        var started = false;
+        // 起動は一度だけ（ライブ取得とタイムアウト時の内蔵起動が競合しても二重に始めない）。
+        // source はフッター表示用に D へ付け足す。
+        function start(D, source) {
+          if (started || !D) return;
+          started = true;
+          D.source = source;
+          startApp(D);
+        }
+        // embeddedAt は内蔵データの版管理用で、画面の日付表示には使わない
+        // （表示日付は statistics 側の日付から convert が作る）。
+        // 内蔵スナップショット（GitHubの各ファイルを変換せず埋め込んだもの）を
+        // ライブ取得と同じ convert に通して使う。
+        function startEmbedded() {
+          var E = window.MLBB_EMBEDDED;
+          if (!E) return;
+          try { start(convert(E.allHeroes, E.statistics, E.counters), 'embedded'); } catch (e) { /* 内蔵データも壊れている場合は何もしない */ }
+        }
+        // 変換の小道具: カンマ区切り文字列を配列にし、相性リスト {name, score} を [英名, スコア] に揃える。
+        function splitList(s) {
+          return String(s == null ? '' : s).split(',').map(function (x) { return x.trim(); }).filter(function (x) { return x.length > 0; });
+        }
+        function pairs(list) {
+          return (list || []).map(function (x) { return [x.name, x.score]; });
+        }
+        // 正規化形式の各行は [ヒーローid, ランク帯の添字, 期間の添字, 勝率, ピック率, BAN率]。
+        // ロールやレーン等のマスタ情報は allHeroes 側から補って従来の行の形に戻す。
+        // 新形式（mlbb-stats-normalized-v1）の statistics を、従来の行の形に復元する。
+        // 旧形式（配列）の場合はそのまま返す。
+        function expandStatistics(statistics, allHeroes) {
+          if (Array.isArray(statistics)) return statistics;
+          if (!statistics || statistics.format !== 'mlbb-stats-normalized-v1') return statistics;
+          var heroById = {};
+          (allHeroes || []).forEach(function (h) { heroById[h.id] = h; });
+          var ranks = statistics.ranks || [];
+          var tfs = statistics.timeframes || [];
+          var created = statistics.created_at || '';
+          return (statistics.rows || []).map(function (r) {
+            var h = heroById[r[0]] || {};
+            return {
+              hero_id: r[0],
+              hero_name: h.hero_name || '',
+              role: h.role || '',
+              lane: h.lane || '',
+              speciality: h.speciality || '',
+              img_src: h.img_src || '',
+              win_rate: r[3],
+              pick_rate: r[4],
+              ban_rate: r[5],
+              rank_name: ranks[r[1]],
+              timeframe_name: tfs[r[2]],
+              created_at: created
+            };
+          });
+        }
+        // 3ファイル（ヒーローマスタ／統計／相性・ティア）を内部形 D に変換する。
+        // ランク帯は決めた表示順に並べ、期間は日数の昇順。統計はヒーロー×ランク帯×期間の表に組み直し、
+        // 相性データは id 優先・英名フォールバックで対応付ける。
+        // 形が壊れている、または統計が揃っているヒーローが9割未満なら例外を投げ、
+        // 呼び出し側で内蔵データへのフォールバックに回す（中途半端なデータで起動しない）。
+        function convert(allHeroes, statistics, counters) {
+          statistics = expandStatistics(statistics, allHeroes);
+          if (!allHeroes || !allHeroes.length || !statistics || !statistics.length || !counters) throw new Error('bad data');
+          var RANK_ORDER = ['ALL', 'Epic', 'Legend', 'Mythic', 'Mythical Honor', 'Mythical Glory+'];
+          var rankSet = {}, tfSet = {};
+          statistics.forEach(function (row) {
+            rankSet[row.rank_name] = true;
+            var m = /(\d+)/.exec(row.timeframe_name || '');
+            if (m) tfSet[parseInt(m[1], 10)] = true;
+          });
+          var ranks = RANK_ORDER.filter(function (r) { return rankSet[r]; });
+          Object.keys(rankSet).forEach(function (r) { if (ranks.indexOf(r) < 0) ranks.push(r); });
+          var tfs = Object.keys(tfSet).map(function (k) { return parseInt(k, 10); }).sort(function (a, b) { return a - b; });
+          if (!ranks.length || !tfs.length) throw new Error('bad statistics');
+          var statById = {}, maxCreated = '';
+          statistics.forEach(function (row) {
+            var m = /(\d+)/.exec(row.timeframe_name || '');
+            if (!m) return;
+            var ti = tfs.indexOf(parseInt(m[1], 10));
+            if (ti < 0 || ranks.indexOf(row.rank_name) < 0) return;
+            var byRank = statById[row.hero_id] || (statById[row.hero_id] = {});
+            var arr = byRank[row.rank_name] || (byRank[row.rank_name] = []);
+            arr[ti] = [row.win_rate || 0, row.pick_rate || 0, row.ban_rate || 0];
+            if (row.created_at && row.created_at > maxCreated) maxCreated = row.created_at;
+          });
+          var counterById = {}, counterByName = {};
+          Object.keys(counters).forEach(function (name) {
+            var c = counters[name];
+            if (c && c.id != null) counterById[c.id] = c;
+            counterByName[name] = c;
+          });
+          // ダメージ種別は3ファイルに含まれないため、内蔵データの補完マップを流用する
+          var dmgById = (window.MLBB_EMBEDDED && window.MLBB_EMBEDDED.damageById) || {};
+          // ヒーローごとの内部形を組み立てる。統計の欠けたランク帯・期間は [0, 0, 0] で埋め、
+          // 「データなし」として表示・計算から外れる形に揃える。
+          var withStats = 0;
+          var heroes = allHeroes.map(function (h) {
+            var c = counterById[h.id] || counterByName[h.hero_name] || {};
+            var st = statById[h.id] || {};
+            if (statById[h.id]) withStats++;
+            ranks.forEach(function (r) {
+              var arr = st[r] || (st[r] = []);
+              for (var i = 0; i < tfs.length; i++) if (!arr[i]) arr[i] = [0, 0, 0];
+            });
+            // ここではAPIの生の対応（c=counters / w=weakAgainst）をそのまま保持する。
+            // counters=脅威 / weakAgainst=獲物 という解釈への入れ替えは startApp 側で一括して行う。
+            return {
+              id: h.id, n: h.hero_name,
+              r: splitList(h.role), l: splitList(h.lane), s: splitList(h.speciality),
+              t: c.tier || null, d: dmgById[h.id],
+              st: st, c: pairs(c.counters), w: pairs(c.weakAgainst), y: pairs(c.synergies)
+            };
+          });
+          if (!heroes.length || withStats < heroes.length * 0.9) throw new Error('statistics incomplete');
+          return { fetchedAt: maxCreated.slice(0, 10), ranks: ranks, tfs: tfs, heroes: heroes };
+        }
+        // ライブ取得は8秒で打ち切り、内蔵データで起動する（遅い回線で真っ白のまま待たせないため）。
+        // 取得はキャッシュを使わず最新を取りに行く。
+        var ctrl = ('AbortController' in window) ? new AbortController() : null;
+        var timer = setTimeout(function () {
+          if (ctrl) ctrl.abort();
+          startEmbedded();
+        }, 8000);
+        function fetchJson(file) {
+          var opts = { cache: 'no-cache' };
+          if (ctrl) opts.signal = ctrl.signal;
+          return fetch(GH_BASE + file, opts).then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+          });
+        }
+        // 3ファイルが揃って変換も通ればライブ起動。どれか1つでも失敗すれば内蔵データで起動する。
+        Promise.all([fetchJson('all-heroes.json'), fetchJson('statistics.json'), fetchJson('counters.json')])
+          .then(function (res) {
+            clearTimeout(timer);
+            start(convert(res[0], res[1], res[2]), 'live');
+          })
+          .catch(function () {
+            clearTimeout(timer);
+            startEmbedded();
+          });
+      })();
+    </script>
+  </body>
+</html>

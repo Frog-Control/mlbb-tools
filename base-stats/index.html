@@ -1,0 +1,730 @@
+<!doctype html>
+<!--
+  モバレ ヒーローステータス一覧
+  全ヒーローの基礎ステータス（Lv.1値とレベルごとの成長値）を一覧表示する単一ページ。
+  レベル1〜15の切替で全ステータスがそのレベルの値になり、どの列でも並べ替えできる。
+  行（スマホではカード）をタップすると Lv.1 / 成長値 / Lv.15 の内訳シートが開く
+  （中間レベルを表示中は、現在レベルの列も足される）。
+
+  データについて:
+  - 外部取得はせず、ヒーローデータは下の HEROES 配列に埋め込んである。
+  - 元データは2026年7月にゲーム内スクリーンショットをOCR取り込みし、手作業で補正したもの。
+    以後のパッチ変更は気づいた分を手動で反映している。数値の正はゲーム内表示。
+  - 他ツールの週次内蔵データ更新の対象外。更新は HEROES の手動差し替えで行い、
+    公開リンクへ反映するには再同期が必要。
+  - 和名・英名はデータ自体に内蔵（ja / en）で、別途の対応表は持たない。
+  - アイコン画像は使わず、主ロールの色＋英名の頭文字で表示する。
+-->
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>モバレ ヒーローステータス一覧</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet" />
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
+      body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+    </style>
+    <style>
+      /* 配色はCSS変数で持ち、prefers-color-scheme でライト/ダークを切り替える（手動切替なし）。 */
+      :root {
+        color-scheme: light dark;
+        --bg: #eef0f4;
+        --surface: #ffffff;
+        --surface-2: #e6e9f0;
+        --ink: #171c28;
+        --muted: #5c6577;
+        --line: #d5dae4;
+        --accent: #a87400;
+        --accent-ink: #7c5600;
+        --accent-soft: #f7ecd2;
+        --sorted-bg: #fdf6e0;
+        --bar: #2f6fb2;
+        --chip-on: #171c28;
+        --chip-on-ink: #ffffff;
+        --shadow: 0 10px 32px rgba(20, 26, 43, .16);
+        --topbar: rgba(238, 240, 244, .92);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0a0e18;
+          --surface: #131926;
+          --surface-2: #1b2334;
+          --ink: #eef1f8;
+          --muted: #98a2b8;
+          --line: #2a3349;
+          --accent: #e3b93e;
+          --accent-ink: #f0cd63;
+          --accent-soft: #2b2410;
+          --sorted-bg: #1d1a10;
+          --bar: #5b97d6;
+          --chip-on: #e3b93e;
+          --chip-on-ink: #191204;
+          --shadow: 0 12px 36px rgba(0, 0, 0, .55);
+          --topbar: rgba(10, 14, 24, .92);
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Noto Sans JP", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
+        font-size: 15px;
+        line-height: 1.55;
+      }
+      .num { font-family: "Barlow Semi Condensed", "Noto Sans JP", sans-serif; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+
+      /* ---------- header ---------- */
+      .page-head { max-width: 1180px; margin: 0 auto; padding: 22px 16px 6px; }
+      .page-head h1 { font-size: 26px; font-weight: 900; margin: 0 0 4px; letter-spacing: .02em; }
+      .page-head p { margin: 0; color: var(--muted); font-size: 13px; max-width: 46em; }
+      .page-head p b { color: var(--ink); }
+      .page-head p.head-note-mobile { display: none; }
+      .ctl-toggle { display: none; }
+
+      /* ---------- controls ---------- */
+      .controls {
+        position: sticky; top: 0; z-index: 30;
+        background: var(--topbar);
+        backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+        border-bottom: 1px solid var(--line);
+      }
+      .controls-in { max-width: 1180px; margin: 0 auto; padding: 10px 16px 12px; display: grid; gap: 10px; }
+      .ctl-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+      .search-box { flex: 1 1 220px; position: relative; }
+      .search-box input {
+        width: 100%; height: 42px; border: 1px solid var(--line); border-radius: 10px;
+        background: var(--surface); color: var(--ink); padding: 0 38px 0 14px; font-size: 16px; font-family: inherit;
+      }
+      .search-box input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+      .search-clear {
+        position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+        width: 36px; height: 36px; border: 0; background: transparent; color: var(--muted);
+        font-size: 18px; cursor: pointer; border-radius: 8px; display: none;
+      }
+      .count-label { color: var(--muted); font-size: 13px; white-space: nowrap; }
+      .count-label b { color: var(--ink); font-size: 15px; }
+
+      .level-box {
+        display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+        background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px;
+      }
+      .level-box .lv-label { font-weight: 900; font-size: 13px; white-space: nowrap; }
+      .level-box .lv-now { font-size: 24px; font-weight: 700; color: var(--accent-ink); min-width: 62px; }
+      .level-box input[type="range"] { flex: 1 1 140px; accent-color: var(--accent); height: 36px; min-height: 36px; }
+      .lv-quick { display: flex; gap: 6px; }
+      .lv-quick button, .chip, .sort-select, .sort-dir-btn {
+        border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+        border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit;
+        min-height: 36px;
+      }
+      .lv-quick button.on { background: var(--chip-on); color: var(--chip-on-ink); border-color: var(--chip-on); }
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+      .chip.on { background: var(--chip-on); color: var(--chip-on-ink); border-color: var(--chip-on); }
+      .sort-wrap { display: none; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+      .sort-select { border-radius: 10px; }
+      .sort-dir-btn { display: none; align-items: center; gap: 4px; white-space: nowrap; }
+
+      /* ---------- table (desktop) ---------- */
+      .wrap { max-width: 1180px; margin: 0 auto; padding: 14px 16px 30px; }
+      .table-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: clip; }
+      table { border-collapse: collapse; width: 100%; }
+      /* 表ヘッダーは sticky。top は操作欄（.controls）の高さ分だけ下げ、JS の syncTheadTop が
+         --thead-top に実測値を入れる。操作欄の高さが変わる条件（幅・折りたたみ）で追従させる。 */
+      thead th {
+        position: sticky; top: var(--thead-top, 0px); z-index: 5;
+        background: var(--surface-2); border-bottom: 2px solid var(--line);
+        padding: 0; text-align: right; font-size: 12.5px;
+      }
+      thead th:first-child, thead th:nth-child(2) { text-align: left; }
+      thead th button {
+        all: unset; display: flex; align-items: center; gap: 3px; justify-content: flex-end;
+        width: 100%; min-height: 44px; padding: 6px 10px; cursor: pointer; font-weight: 700; color: var(--muted);
+        box-sizing: border-box; font-size: 12.5px; white-space: nowrap;
+      }
+      thead th:first-child button, thead th:nth-child(2) button { justify-content: flex-start; }
+      thead th button:hover { color: var(--ink); }
+      thead th.sorted button { color: var(--accent-ink); }
+      thead th .arrow { font-size: 10px; width: 12px; text-align: center; }
+      tbody td {
+        padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right;
+        font-size: 16px; white-space: nowrap;
+      }
+      tbody td.hero-cell { text-align: left; }
+      tbody tr { cursor: pointer; }
+      tbody tr:hover td { background: var(--surface-2); }
+      tbody td.sorted-col { background: var(--sorted-bg); font-weight: 700; }
+      tbody tr:hover td.sorted-col { background: var(--sorted-bg); filter: brightness(.97); }
+      td.rank-cell { color: var(--muted); font-size: 13px; text-align: right; width: 44px; }
+      tr.top-rank td.rank-cell { color: var(--accent-ink); font-weight: 700; font-size: 15px; }
+      .hero-name { display: flex; align-items: center; gap: 10px; }
+      .avatar {
+        width: 38px; height: 38px; border-radius: 10px; flex: none;
+        display: flex; align-items: center; justify-content: center;
+        font-weight: 900; font-size: 15px; color: #fff;
+      }
+      .hero-name > span:last-child, .hcard-top > span:nth-child(2), .sheet-head > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+      .hero-name .ja { font-weight: 700; font-size: 15px; line-height: 1.25; }
+      .hero-name .en, .hcard-top .en { color: var(--muted); font-size: 11.5px; font-weight: 500; line-height: 1.25; }
+      .hero-name .meta, .hcard-top .meta { color: var(--muted); font-size: 11px; }
+      .hcard-top .ja { font-weight: 700; font-size: 16px; line-height: 1.25; }
+      td.zero { color: var(--muted); opacity: .55; }
+
+      /* ---------- cards (mobile) ---------- */
+      .cards { display: none; }
+      .hcard {
+        background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+        padding: 12px 14px; margin-bottom: 10px; cursor: pointer; text-align: left; width: 100%; font-family: inherit; color: var(--ink);
+      }
+      .hcard-top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+      .hcard-top .rank { margin-left: auto; color: var(--muted); font-size: 13px; font-weight: 700; }
+      .hcard-top .rank.top { color: var(--accent-ink); font-size: 16px; }
+      .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 6px; }
+      .stat-grid .sg { background: var(--surface-2); border-radius: 8px; padding: 5px 8px; }
+      .stat-grid .sg.hl { background: var(--accent-soft); outline: 1px solid var(--accent); }
+      .stat-grid .sg .k { font-size: 10.5px; color: var(--muted); font-weight: 700; }
+      .stat-grid .sg .v { font-size: 17px; font-weight: 600; line-height: 1.2; }
+      .stat-grid .sg .v.zero { color: var(--muted); opacity: .55; }
+
+      .empty { text-align: center; color: var(--muted); padding: 44px 16px; font-size: 14px; }
+      .foot-note { max-width: 1180px; margin: 0 auto; padding: 0 16px 26px; color: var(--muted); font-size: 12.5px; }
+      .foot-note p { margin: 0 0 4px; }
+
+      /* ---------- detail sheet ---------- */
+      .overlay {
+        position: fixed; inset: 0; z-index: 60; background: rgba(5, 8, 16, .55);
+        display: none; align-items: flex-end; justify-content: center;
+      }
+      .overlay.open { display: flex; }
+      .sheet {
+        background: var(--surface); color: var(--ink); width: 100%; max-width: 640px; max-height: 88vh; overflow-y: auto;
+        border-radius: 18px 18px 0 0; padding: 18px 18px calc(18px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+        box-shadow: var(--shadow);
+      }
+      @media (min-width: 700px) { .overlay { align-items: center; } .sheet { border-radius: 18px; } }
+      .sheet-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+      .sheet-head .avatar { width: 48px; height: 48px; font-size: 19px; border-radius: 12px; }
+      .sheet-head h2 { margin: 0; font-size: 21px; font-weight: 900; line-height: 1.25; }
+      .sheet-head h2 .en { color: var(--muted); font-size: 13px; font-weight: 500; }
+      .sheet-head .sub { color: var(--muted); font-size: 12.5px; }
+      .sheet-close {
+        margin-left: auto; width: 40px; height: 40px; flex: none; border-radius: 10px; border: 1px solid var(--line);
+        background: var(--surface-2); color: var(--ink); font-size: 18px; cursor: pointer;
+      }
+      .sheet .lv-note { font-size: 13px; color: var(--muted); margin: 8px 0 12px; }
+      .sheet .lv-note b { color: var(--accent-ink); font-size: 15px; }
+      .dtable { width: 100%; border-collapse: collapse; }
+      .dtable th, .dtable td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: right; font-size: 15px; }
+      .dtable th { color: var(--muted); font-size: 12px; font-weight: 700; background: var(--surface-2); position: static; }
+      .dtable th:first-child, .dtable td:first-child { text-align: left; font-weight: 700; font-size: 13.5px; }
+      .dtable td.cur { color: var(--accent-ink); font-weight: 700; }
+      .bar-row { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 12px; color: var(--muted); }
+      .bar-track { flex: 1; height: 8px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
+      .bar-fill { height: 100%; background: var(--bar); border-radius: 99px; }
+
+      /* ---------- compact controls (tablet / phone) ----------
+         検索・並び替え・条件トグル / レベル・件数 / ロール の3段に詰め、
+         固定ヘッダーが結果領域を圧迫しないようにする。
+         「条件」で2・3段目を畳むと検索行だけになる。
+         900px以下では表（.table-card）を隠してカード（.cards）を出す。render() は常に
+         両方を構築し、表示切替はCSSだけが行う（JS側に幅判定はない）。
+         検索欄まわりを詰めるのは、結果（カード）領域をできるだけ広く取る前提のため。 */
+      @media (max-width: 900px) {
+        .table-card { display: none; }
+        .cards { display: block; }
+        .page-head h1 { font-size: 22px; }
+        .controls-in {
+          display: grid; align-items: center; gap: 5px; padding: 8px 10px;
+          grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+          grid-template-areas:
+            "search search search sort dir toggle"
+            "lvnow range range lvquick count count"
+            "chips chips chips chips chips chips";
+        }
+        .ctl-row, .level-box { display: contents; }
+        .search-box { grid-area: search; min-width: 0; }
+        .search-box input { height: 38px; padding: 0 32px 0 11px; }
+        .search-box input::placeholder { font-size: 13px; }
+        .search-clear { width: 32px; height: 32px; }
+        .count-label { grid-area: count; justify-self: end; font-size: 12px; }
+        .count-label b { font-size: 13px; }
+        .level-box .lv-label { display: none; }
+        .level-box .lv-now { grid-area: lvnow; font-size: 18px; min-width: 0; white-space: nowrap; }
+        .level-box input[type="range"] { grid-area: range; width: 100%; min-width: 0; height: 34px; min-height: 34px; margin: 0; }
+        .lv-quick { grid-area: lvquick; gap: 4px; }
+        .lv-quick button { padding: 4px 7px; font-size: 11.5px; min-height: 34px; white-space: nowrap; }
+        .chips { grid-area: chips; flex-wrap: nowrap; gap: 4px; min-width: 0; }
+        .chip {
+          flex: 1 1 auto; min-width: 0; padding: 5px 2px; min-height: 34px;
+          font-size: clamp(11px, 3vw, 12.5px); white-space: nowrap;
+        }
+        .sort-wrap { grid-area: sort; display: flex; font-size: 0; gap: 0; }
+        .sort-select { width: 96px; height: 38px; min-height: 38px; padding: 4px 6px; font-size: 12.5px; }
+        .sort-dir-btn {
+          grid-area: dir; display: inline-flex; justify-content: center;
+          padding: 4px 8px; font-size: 12px; min-height: 38px;
+        }
+        .ctl-toggle {
+          grid-area: toggle; display: inline-flex; align-items: center; gap: 2px;
+          border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+          border-radius: 999px; padding: 4px 8px; font-size: 12px; font-weight: 700;
+          cursor: pointer; font-family: inherit; min-height: 38px; white-space: nowrap;
+        }
+        .controls.collapsed .controls-in { grid-template-areas: "search search search sort dir toggle"; }
+        .controls.collapsed .count-label,
+        .controls.collapsed .lv-now,
+        .controls.collapsed .level-box input[type="range"],
+        .controls.collapsed .lv-quick,
+        .controls.collapsed .chips { display: none; }
+        .wrap { padding: 10px 10px 26px; }
+        .hcard { padding: 10px 12px; margin-bottom: 8px; border-radius: 12px; }
+        .hcard-top { margin-bottom: 8px; }
+      }
+      @media (max-width: 640px) {
+        .page-head { padding: 12px 14px 2px; }
+        .page-head h1 { font-size: 19px; margin: 0; }
+        .page-head p.head-desc { display: none; }
+        .page-head p.head-note-mobile { display: block; font-size: 11.5px; margin-top: 2px; }
+      }
+      @media (max-width: 360px) {
+        .sort-select { width: 88px; }
+        .ctl-toggle-label { display: none; }
+        .count-label { font-size: 11px; }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .sheet { animation: rise .18s ease-out; }
+        @keyframes rise { from { transform: translateY(10px); opacity: .6; } to { transform: none; opacity: 1; } }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="page-head">
+      <h1>ヒーロー基礎ステータス一覧</h1>
+      <p class="head-desc">全<b id="totalHeroes"></b>の基礎ステータス。レベルを動かすと全ステータスがそのレベルの値に切り替わり、どのステータスでも並べ替えできます。行（カード）をタップすると Lv.1 / 成長値 / Lv.15 の内訳が見られます。</p>
+      <p class="head-note-mobile">カードをタップすると Lv.1 / 成長値 / Lv.15 の内訳が見られます。</p>
+    </header>
+
+    <!-- 操作欄: 検索・レベル・ロール絞り込み。sticky で上部に固定される。
+         狭い幅では「条件」ボタンでレベル/ロールの段を畳める（CSSの .collapsed）。 -->
+    <div class="controls" id="controls">
+      <div class="controls-in" id="controlsIn">
+        <div class="ctl-row">
+          <div class="search-box">
+            <input id="search" type="search" placeholder="ヒーロー名で検索（和名・英名）" autocomplete="off" />
+            <button class="search-clear" id="searchClear" aria-label="検索をクリア">×</button>
+          </div>
+          <span class="count-label"><b class="num" id="countNow"></b> / <span class="num" id="totalCount"></span> 体</span>
+          <button type="button" class="ctl-toggle" id="ctlToggle" aria-expanded="true" aria-controls="controlsIn" aria-label="レベルとロールの条件表示を切り替え"><span class="ctl-toggle-label">条件</span><span aria-hidden="true" id="ctlToggleChevron">▴</span></button>
+        </div>
+        <div class="level-box">
+          <span class="lv-label">レベル</span>
+          <span class="lv-now num" id="lvNow">Lv.15</span>
+          <input type="range" id="lvRange" min="1" max="15" step="1" value="15" aria-label="レベル" />
+          <div class="lv-quick">
+            <button type="button" data-lv="1">Lv.1</button>
+            <button type="button" data-lv="15" class="on">Lv.15</button>
+          </div>
+        </div>
+        <div class="ctl-row">
+          <div class="chips" id="roleChips"></div>
+          <label class="sort-wrap">並び替え
+            <select class="sort-select" id="sortSelect" aria-label="並び替え"></select>
+          </label>
+          <button type="button" class="sort-dir-btn" id="sortDirBtn" aria-label="昇順と降順を切り替え"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 結果領域。表とカードの両方が常に入っており、CSSの幅判定でどちらか一方だけ表示される。 -->
+    <main class="wrap">
+      <div class="table-card">
+        <table>
+          <thead id="thead"></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+        <div class="empty" id="emptyTable" hidden>条件に合うヒーローがいません。</div>
+      </div>
+      <div class="cards" id="cards"></div>
+      <div class="empty" id="emptyCards" hidden>条件に合うヒーローがいません。</div>
+    </main>
+
+    <footer class="foot-note">
+      <p>データ基準：2026年7月のゲーム内スクショ（OCR取り込み）が元データ。以後、気づいた変更は手動で反映しています。ルーカス（Lukas）はパッチ 2.2.23 の基礎HP・物理防御の変更を反映済みです。</p>
+      <p>各レベルの値は「Lv.1 ＋ 成長値 ×（レベル − 1）」で計算しています。エックス（X.Borg）の HP はバリア分を含むゲーム内表示の値です。</p>
+    </footer>
+
+    <!-- 詳細シート。行/カードのタップで開き、背景クリック・Esc・×で閉じる。中身は openDetail が組み立てる。 -->
+    <div class="overlay" id="overlay" role="dialog" aria-modal="true">
+      <div class="sheet" id="sheet"></div>
+    </div>
+
+    <script>
+      /* ============================================================
+         埋め込みデータ HEROES（ここから配列の終わりまでがデータ本体）
+         1件 = 1ヒーロー。フィールド:
+           no    … ヒーロー番号（並び順・同値時の安定ソート・詳細表示のキー）
+           ja/en … 和名 / 英名（検索対象。対応表は別に持たない）
+           role  … 英名ロール。複数はカンマ区切りで、先頭が主ロール（色・一覧表示に使う）
+           lane  … 英名レーン。複数はカンマ区切り
+           base  … Lv.1 の値 / growth … 1レベルあたりの成長値（キーは下の STATS と対応）
+         配列の内部にはコメントを入れない（差し替え・生成をしやすくするため）。
+         ============================================================ */
+      /* 新ヒーローはこの配列に1件追加するだけでよい（件数表示は自動で追従）。
+         Lv.15 の値は base + growth × 14 で計算するので、"lv15" フィールドは不要（あっても使わない）。 */
+      var HEROES = [{"no":1,"ja":"マイヤ","en":"Miya","role":"Marksman","lane":"Gold Lane","base":{"hp":2320,"mp":500,"patk":115,"matk":0,"pdef":17,"mdef":15,"aspd":1.06,"hpreg":6,"mpreg":4,"ms":250,"range":4.8},"growth":{"hp":150,"mp":100,"patk":8,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.015,"hpreg":0.2143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4420,"mp":1900,"patk":227,"matk":0,"pdef":73,"mdef":50,"aspd":1.27,"hpreg":9,"mpreg":6.8,"ms":250,"range":4.8}},{"no":2,"ja":"バルモンド","en":"Balmond","role":"Fighter","lane":"Jungle, Exp Lane","base":{"hp":2558,"mp":0,"patk":119,"matk":0,"pdef":25,"mdef":15,"aspd":1.06,"hpreg":9.4,"mpreg":0,"ms":260,"range":1.8},"growth":{"hp":261,"mp":0,"patk":8.4286,"matk":0,"pdef":4.6429,"mdef":2.5,"aspd":0.02,"hpreg":0.6,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":6212,"mp":0,"patk":237,"matk":0,"pdef":90,"mdef":50,"aspd":1.34,"hpreg":17.8,"mpreg":0,"ms":260,"range":1.8}},{"no":3,"ja":"セイバー","en":"Saber","role":"Assassin","lane":"Jungle, Roam","base":{"hp":2500,"mp":500,"patk":118,"matk":0,"pdef":20,"mdef":15,"aspd":1.08,"hpreg":7,"mpreg":4,"ms":260,"range":1.8},"growth":{"hp":195,"mp":100,"patk":9.7143,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.02,"hpreg":0.4429,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5230,"mp":1900,"patk":254,"matk":0,"pdef":83,"mdef":50,"aspd":1.36,"hpreg":13.2,"mpreg":6.8,"ms":260,"range":1.8}},{"no":4,"ja":"アリス","en":"Alice","role":"Tank, Mage","lane":"Exp Lane, Jungle","base":{"hp":2452,"mp":0,"patk":114,"matk":0,"pdef":25,"mdef":15,"aspd":1,"hpreg":7.2,"mpreg":0,"ms":240,"range":3},"growth":{"hp":182,"mp":0,"patk":5.5,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.025,"hpreg":0.3,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5000,"mp":0,"patk":191,"matk":0,"pdef":81,"mdef":50,"aspd":1.35,"hpreg":11.4,"mpreg":0,"ms":240,"range":3}},{"no":5,"ja":"ナナ","en":"Nana","role":"Mage","lane":"Mid Lane","base":{"hp":2380,"mp":500,"patk":115,"matk":0,"pdef":17,"mdef":15,"aspd":1.08,"hpreg":6.8,"mpreg":4,"ms":250,"range":4.7},"growth":{"hp":155,"mp":100,"patk":7.2857,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.025,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4550,"mp":1900,"patk":217,"matk":0,"pdef":73,"mdef":50,"aspd":1.43,"hpreg":11,"mpreg":6.8,"ms":250,"range":4.7}},{"no":6,"ja":"ティグラル","en":"Tigreal","role":"Tank","lane":"Roam","base":{"hp":2700,"mp":500,"patk":112,"matk":0,"pdef":25,"mdef":15,"aspd":1.03,"hpreg":8.4,"mpreg":4,"ms":260,"range":1.8},"growth":{"hp":290,"mp":100,"patk":6.7857,"matk":0,"pdef":7,"mdef":4,"aspd":0.02,"hpreg":0.6,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":6760,"mp":1900,"patk":207,"matk":0,"pdef":123,"mdef":71,"aspd":1.31,"hpreg":16.8,"mpreg":6.8,"ms":260,"range":1.8}},{"no":7,"ja":"アルカード","en":"Alucard","role":"Fighter, Assassin","lane":"Jungle","base":{"hp":2443,"mp":0,"patk":123,"matk":0,"pdef":21,"mdef":15,"aspd":1.12,"hpreg":7.8,"mpreg":0,"ms":260,"range":1.8},"growth":{"hp":225,"mp":0,"patk":8.6429,"matk":0,"pdef":4.5714,"mdef":2.5,"aspd":0.03,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5593,"mp":0,"patk":244,"matk":0,"pdef":85,"mdef":50,"aspd":1.54,"hpreg":14,"mpreg":0,"ms":260,"range":1.8}},{"no":8,"ja":"カリナ","en":"Karina","role":"Assassin","lane":"Jungle","base":{"hp":2474,"mp":500,"patk":121,"matk":0,"pdef":20,"mdef":15,"aspd":1.12,"hpreg":7.8,"mpreg":4,"ms":260,"range":1.8},"growth":{"hp":202.7857,"mp":100,"patk":8.2143,"matk":0,"pdef":4.5714,"mdef":2.5,"aspd":0.03,"hpreg":0.4429,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5313,"mp":1900,"patk":236,"matk":0,"pdef":84,"mdef":50,"aspd":1.54,"hpreg":14,"mpreg":6.8,"ms":260,"range":1.8}},{"no":9,"ja":"ガイ","en":"Akai","role":"Tank","lane":"Roam","base":{"hp":2660,"mp":500,"patk":115,"matk":0,"pdef":24,"mdef":15,"aspd":1.06,"hpreg":8.4,"mpreg":4,"ms":260,"range":2.1},"growth":{"hp":240,"mp":100,"patk":5.6429,"matk":0,"pdef":6.5,"mdef":4,"aspd":0.02,"hpreg":0.6,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":6020,"mp":1900,"patk":194,"matk":0,"pdef":115,"mdef":71,"aspd":1.34,"hpreg":16.8,"mpreg":6.8,"ms":260,"range":2.1}},{"no":10,"ja":"フランコ","en":"Franco","role":"Tank","lane":"Roam","base":{"hp":2600,"mp":500,"patk":116,"matk":0,"pdef":25,"mdef":15,"aspd":1.03,"hpreg":9.2,"mpreg":4,"ms":260,"range":1.8},"growth":{"hp":280,"mp":100,"patk":7.2143,"matk":0,"pdef":7.5,"mdef":4,"aspd":0.015,"hpreg":0.6714,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":6520,"mp":1900,"patk":217,"matk":0,"pdef":130,"mdef":71,"aspd":1.24,"hpreg":18.6,"mpreg":6.8,"ms":260,"range":1.8}},{"no":11,"ja":"ベイン","en":"Bane","role":"Fighter, Mage","lane":"Jungle, Exp Lane","base":{"hp":2381,"mp":500,"patk":117,"matk":0,"pdef":23,"mdef":15,"aspd":1.06,"hpreg":8.4,"mpreg":4,"ms":260,"range":1.8},"growth":{"hp":245,"mp":100,"patk":10.8571,"matk":0,"pdef":4.3571,"mdef":2.5,"aspd":0.02,"hpreg":0.6,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5811,"mp":1900,"patk":269,"matk":0,"pdef":84,"mdef":50,"aspd":1.34,"hpreg":16.8,"mpreg":6.8,"ms":260,"range":1.8}},{"no":12,"ja":"ブルーノ","en":"Bruno","role":"Marksman","lane":"Gold Lane","base":{"hp":2320,"mp":500,"patk":145,"matk":0,"pdef":17,"mdef":15,"aspd":1.01,"hpreg":6,"mpreg":4,"ms":245,"range":4.8},"growth":{"hp":150,"mp":100,"patk":14.5,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.02,"hpreg":0.2143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4420,"mp":1900,"patk":348,"matk":0,"pdef":73,"mdef":50,"aspd":1.29,"hpreg":9,"mpreg":6.8,"ms":245,"range":4.8}},{"no":13,"ja":"クリント","en":"Clint","role":"Marksman","lane":"Gold Lane","base":{"hp":2260,"mp":500,"patk":120,"matk":0,"pdef":16,"mdef":15,"aspd":1.05,"hpreg":7.2,"mpreg":4,"ms":245,"range":4.8},"growth":{"hp":160,"mp":100,"patk":12,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.025,"hpreg":0.2143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4500,"mp":1900,"patk":288,"matk":0,"pdef":72,"mdef":50,"aspd":1.4,"hpreg":10.2,"mpreg":6.8,"ms":245,"range":4.8}},{"no":14,"ja":"ラファエル","en":"Rafaela","role":"Support","lane":"Roam","base":{"hp":2320,"mp":500,"patk":117,"matk":0,"pdef":15,"mdef":15,"aspd":0.99,"hpreg":7.2,"mpreg":4,"ms":245,"range":4.5},"growth":{"hp":143,"mp":100,"patk":7.2143,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4322,"mp":1900,"patk":218,"matk":0,"pdef":71,"mdef":50,"aspd":1.13,"hpreg":11.4,"mpreg":6.8,"ms":245,"range":4.5}},{"no":15,"ja":"エウドラ","en":"Eudora","role":"Mage","lane":"Mid Lane","base":{"hp":2440,"mp":500,"patk":112,"matk":0,"pdef":18,"mdef":15,"aspd":1,"hpreg":7.6,"mpreg":4,"ms":250,"range":4.7},"growth":{"hp":175,"mp":100,"patk":5.7857,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4890,"mp":1900,"patk":193,"matk":0,"pdef":74,"mdef":50,"aspd":1.14,"hpreg":12,"mpreg":6.8,"ms":250,"range":4.7}},{"no":16,"ja":"子龍","en":"Zilong","role":"Fighter, Assassin","lane":"Exp Lane","base":{"hp":2511,"mp":500,"patk":123,"matk":0,"pdef":25,"mdef":15,"aspd":1.05,"hpreg":7,"mpreg":4,"ms":265,"range":1.8},"growth":{"hp":217,"mp":100,"patk":9,"matk":0,"pdef":4.6429,"mdef":2.5,"aspd":0.02,"hpreg":0.4,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5549,"mp":1900,"patk":249,"matk":0,"pdef":90,"mdef":50,"aspd":1.33,"hpreg":12.6,"mpreg":6.8,"ms":265,"range":1.8}},{"no":17,"ja":"ファニー","en":"Fanny","role":"Assassin","lane":"Jungle","base":{"hp":2267,"mp":100,"patk":126,"matk":0,"pdef":16,"mdef":15,"aspd":1.11,"hpreg":6.6,"mpreg":4,"ms":265,"range":1.8},"growth":{"hp":156,"mp":0,"patk":10.2143,"matk":0,"pdef":3.7857,"mdef":2.5,"aspd":0.02,"hpreg":0.4143,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":4451,"mp":100,"patk":269,"matk":0,"pdef":69,"mdef":50,"aspd":1.39,"hpreg":12.4,"mpreg":4,"ms":265,"range":1.8}},{"no":18,"ja":"ライラ","en":"Layla","role":"Marksman","lane":"Gold Lane","base":{"hp":2320,"mp":500,"patk":133,"matk":0,"pdef":17,"mdef":15,"aspd":1.06,"hpreg":5.4,"mpreg":4,"ms":250,"range":4.3},"growth":{"hp":150,"mp":100,"patk":9,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.02,"hpreg":0.2,"mpreg":0.2,"ms":0.0,"range":0.1286},"lv15":{"hp":4420,"mp":1900,"patk":259,"matk":0,"pdef":73,"mdef":50,"aspd":1.34,"hpreg":8.2,"mpreg":6.8,"ms":250,"range":6.1}},{"no":19,"ja":"ミノタウル","en":"Minotaur","role":"Tank, Support","lane":"Roam","base":{"hp":2750,"mp":0,"patk":123,"matk":0,"pdef":23,"mdef":15,"aspd":0.91,"hpreg":8.8,"mpreg":0,"ms":260,"range":1.8},"growth":{"hp":264,"mp":0,"patk":5.1429,"matk":0,"pdef":6.5,"mdef":4,"aspd":0.02,"hpreg":0.6,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":6446,"mp":0,"patk":195,"matk":0,"pdef":114,"mdef":71,"aspd":1.19,"hpreg":17.2,"mpreg":0,"ms":260,"range":1.8}},{"no":20,"ja":"ロイン","en":"Lolita","role":"Support, Tank","lane":"Roam","base":{"hp":2342,"mp":500,"patk":115,"matk":0,"pdef":20,"mdef":15,"aspd":0.98,"hpreg":9.6,"mpreg":4,"ms":260,"range":1.8},"growth":{"hp":183,"mp":100,"patk":6.8571,"matk":0,"pdef":6.5,"mdef":4,"aspd":0.015,"hpreg":0.6,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4904,"mp":1900,"patk":211,"matk":0,"pdef":111,"mdef":71,"aspd":1.19,"hpreg":18,"mpreg":6.8,"ms":260,"range":1.8}},{"no":21,"ja":"隼","en":"Hayabusa","role":"Assassin","lane":"Jungle","base":{"hp":2270,"mp":100,"patk":117,"matk":0,"pdef":17,"mdef":15,"aspd":1.06,"hpreg":7.4,"mpreg":4,"ms":260,"range":1.8},"growth":{"hp":171.5,"mp":0,"patk":9.5714,"matk":0,"pdef":4.1429,"mdef":2.5,"aspd":0.015,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":4671,"mp":100,"patk":251,"matk":0,"pdef":75,"mdef":50,"aspd":1.27,"hpreg":13.6,"mpreg":4,"ms":260,"range":1.8}},{"no":22,"ja":"フレイヤ","en":"Freya","role":"Fighter","lane":"Exp Lane, Jungle","base":{"hp":2550,"mp":0,"patk":120,"matk":0,"pdef":22,"mdef":15,"aspd":1,"hpreg":9.8,"mpreg":0,"ms":260,"range":1.5},"growth":{"hp":215,"mp":0,"patk":8.7143,"matk":0,"pdef":4.3571,"mdef":2.5,"aspd":0.02,"hpreg":0.4571,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5560,"mp":0,"patk":242,"matk":0,"pdef":83,"mdef":50,"aspd":1.28,"hpreg":16.2,"mpreg":0,"ms":260,"range":1.5}},{"no":23,"ja":"グールド","en":"Gord","role":"Mage","lane":"Mid Lane","base":{"hp":2380,"mp":500,"patk":110,"matk":0,"pdef":17,"mdef":15,"aspd":0.96,"hpreg":6.4,"mpreg":4,"ms":250,"range":4.5},"growth":{"hp":145,"mp":100,"patk":6.1429,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4410,"mp":1900,"patk":196,"matk":0,"pdef":73,"mdef":50,"aspd":1.1,"hpreg":10.6,"mpreg":6.8,"ms":250,"range":4.5}},{"no":24,"ja":"ナタリア","en":"Natalia","role":"Assassin","lane":"Jungle, Roam","base":{"hp":2480,"mp":0,"patk":121,"matk":0,"pdef":18,"mdef":15,"aspd":1.1,"hpreg":7,"mpreg":0,"ms":260,"range":2},"growth":{"hp":179,"mp":0,"patk":8.7143,"matk":0,"pdef":4.0714,"mdef":2.5,"aspd":0.015,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":4986,"mp":0,"patk":243,"matk":0,"pdef":75,"mdef":50,"aspd":1.31,"hpreg":13.2,"mpreg":0,"ms":260,"range":2}},{"no":25,"ja":"カグラ","en":"Kagura","role":"Mage","lane":"Mid Lane","base":{"hp":2380,"mp":500,"patk":118,"matk":0,"pdef":17,"mdef":15,"aspd":1.02,"hpreg":7,"mpreg":4,"ms":240,"range":4.5},"growth":{"hp":145,"mp":100,"patk":8,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.4143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4410,"mp":1900,"patk":230,"matk":0,"pdef":73,"mdef":50,"aspd":1.16,"hpreg":12.8,"mpreg":6.8,"ms":240,"range":4.5}},{"no":26,"ja":"シュウ","en":"Chou","role":"Fighter","lane":"Exp Lane, Roam","base":{"hp":2530,"mp":0,"patk":121,"matk":0,"pdef":23,"mdef":15,"aspd":1.1,"hpreg":7.8,"mpreg":0,"ms":260,"range":1.6},"growth":{"hp":217,"mp":0,"patk":10.0714,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.025,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5568,"mp":0,"patk":262,"matk":0,"pdef":86,"mdef":50,"aspd":1.45,"hpreg":14,"mpreg":0,"ms":260,"range":1.6}},{"no":27,"ja":"悟空","en":"Sun","role":"Fighter","lane":"Exp Lane, Jungle","base":{"hp":2600,"mp":500,"patk":121,"matk":0,"pdef":23,"mdef":15,"aspd":1.14,"hpreg":8.2,"mpreg":4,"ms":260,"range":1.8},"growth":{"hp":180,"mp":100,"patk":5.5,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.02,"hpreg":0.5429,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5120,"mp":1900,"patk":198,"matk":0,"pdef":86,"mdef":50,"aspd":1.42,"hpreg":15.8,"mpreg":6.8,"ms":260,"range":1.8}},{"no":28,"ja":"アルファ","en":"Alpha","role":"Fighter","lane":"Jungle, Exp Lane","base":{"hp":2468,"mp":500,"patk":121,"matk":0,"pdef":25,"mdef":15,"aspd":1.14,"hpreg":7.8,"mpreg":6,"ms":260,"range":1.8},"growth":{"hp":234,"mp":100,"patk":8.3571,"matk":0,"pdef":4.3571,"mdef":2.5,"aspd":0.03,"hpreg":0.5143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5744,"mp":1900,"patk":238,"matk":0,"pdef":86,"mdef":50,"aspd":1.56,"hpreg":15,"mpreg":8.8,"ms":260,"range":1.8}},{"no":29,"ja":"ルビー","en":"Ruby","role":"Fighter","lane":"Exp Lane","base":{"hp":2331,"mp":500,"patk":129,"matk":0,"pdef":18,"mdef":10,"aspd":1.07,"hpreg":6,"mpreg":6,"ms":260,"range":2},"growth":{"hp":185,"mp":100,"patk":6.9286,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.02,"hpreg":0.5714,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4921,"mp":1900,"patk":226,"matk":0,"pdef":74,"mdef":45,"aspd":1.35,"hpreg":14,"mpreg":8.8,"ms":260,"range":2}},{"no":30,"ja":"イスンシン","en":"Yi Sun-shin","role":"Assassin, Marksman","lane":"Jungle","base":{"hp":2320,"mp":500,"patk":110,"matk":0,"pdef":22,"mdef":10,"aspd":1.03,"hpreg":7.2,"mpreg":4,"ms":250,"range":4.5},"growth":{"hp":150,"mp":100,"patk":8,"matk":0,"pdef":4.2857,"mdef":2.5,"aspd":0.01,"hpreg":0.2286,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4420,"mp":1900,"patk":222,"matk":0,"pdef":82,"mdef":45,"aspd":1.17,"hpreg":10.4,"mpreg":6.8,"ms":250,"range":4.5}},{"no":31,"ja":"モスコブ","en":"Moskov","role":"Marksman","lane":"Gold Lane","base":{"hp":2380,"mp":500,"patk":125,"matk":0,"pdef":18,"mdef":15,"aspd":1.01,"hpreg":6.4,"mpreg":4,"ms":240,"range":4.5},"growth":{"hp":140,"mp":100,"patk":10,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.005,"hpreg":0.2143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4340,"mp":1900,"patk":265,"matk":0,"pdef":74,"mdef":50,"aspd":1.08,"hpreg":9.4,"mpreg":6.8,"ms":240,"range":4.5}},{"no":32,"ja":"ジェイソン","en":"Johnson","role":"Tank, Support","lane":"Roam","base":{"hp":2700,"mp":0,"patk":120,"matk":0,"pdef":30,"mdef":15,"aspd":1.03,"hpreg":8.4,"mpreg":0,"ms":255,"range":1.4},"growth":{"hp":250,"mp":0,"patk":6.3571,"matk":0,"pdef":8,"mdef":4,"aspd":0.015,"hpreg":0.6,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":6200,"mp":0,"patk":209,"matk":0,"pdef":142,"mdef":71,"aspd":1.24,"hpreg":16.8,"mpreg":0,"ms":255,"range":1.4}},{"no":33,"ja":"サイクロプス","en":"Cyclops","role":"Mage","lane":"Mid Lane","base":{"hp":2440,"mp":500,"patk":112,"matk":0,"pdef":18,"mdef":15,"aspd":1,"hpreg":7.6,"mpreg":4,"ms":240,"range":4.7},"growth":{"hp":175,"mp":100,"patk":5.7857,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4890,"mp":1900,"patk":193,"matk":0,"pdef":74,"mdef":50,"aspd":1.14,"hpreg":12,"mpreg":6.8,"ms":240,"range":4.7}},{"no":34,"ja":"エスタス","en":"Estes","role":"Support","lane":"Roam","base":{"hp":2260,"mp":500,"patk":120,"matk":0,"pdef":30,"mdef":15,"aspd":1,"hpreg":7.2,"mpreg":4,"ms":240,"range":4.7},"growth":{"hp":135,"mp":100,"patk":7.2143,"matk":0,"pdef":2.7857,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4150,"mp":1900,"patk":221,"matk":0,"pdef":69,"mdef":50,"aspd":1.14,"hpreg":11.4,"mpreg":6.8,"ms":240,"range":4.7}},{"no":35,"ja":"ヒルダ","en":"Hilda","role":"Fighter, Tank","lane":"Roam, Exp Lane","base":{"hp":2600,"mp":0,"patk":123,"matk":0,"pdef":24,"mdef":15,"aspd":1.05,"hpreg":8.4,"mpreg":0,"ms":260,"range":1.8},"growth":{"hp":255,"mp":0,"patk":6.7857,"matk":0,"pdef":7,"mdef":4,"aspd":0.02,"hpreg":0.6286,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":6170,"mp":0,"patk":218,"matk":0,"pdef":122,"mdef":71,"aspd":1.33,"hpreg":17.2,"mpreg":0,"ms":260,"range":1.8}},{"no":36,"ja":"オーロラ","en":"Aurora","role":"Mage","lane":"Mid Lane","base":{"hp":2380,"mp":500,"patk":110,"matk":0,"pdef":17,"mdef":15,"aspd":1,"hpreg":6.8,"mpreg":4,"ms":250,"range":4.7},"growth":{"hp":155,"mp":100,"patk":8.2143,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.015,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4550,"mp":1900,"patk":225,"matk":0,"pdef":73,"mdef":50,"aspd":1.21,"hpreg":11,"mpreg":6.8,"ms":250,"range":4.7}},{"no":37,"ja":"ラプラプ","en":"Lapu-Lapu","role":"Fighter","lane":"Exp Lane","base":{"hp":2450,"mp":0,"patk":119,"matk":0,"pdef":21,"mdef":15,"aspd":1.12,"hpreg":7,"mpreg":0,"ms":260,"range":1.8},"growth":{"hp":228.2857,"mp":0,"patk":8.2143,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.02,"hpreg":0.4,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5646,"mp":0,"patk":234,"matk":0,"pdef":84,"mdef":50,"aspd":1.4,"hpreg":12.6,"mpreg":0,"ms":260,"range":1.8}},{"no":38,"ja":"サナ","en":"Vexana","role":"Mage","lane":"Mid Lane","base":{"hp":2380,"mp":500,"patk":112,"matk":0,"pdef":17,"mdef":15,"aspd":1,"hpreg":7.6,"mpreg":4,"ms":250,"range":4.8},"growth":{"hp":155,"mp":100,"patk":5.7857,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4550,"mp":1900,"patk":193,"matk":0,"pdef":73,"mdef":50,"aspd":1.14,"hpreg":11.8,"mpreg":6.8,"ms":250,"range":4.8}},{"no":39,"ja":"ロジャー","en":"Roger","role":"Fighter, Marksman","lane":"Jungle","base":{"hp":2530,"mp":500,"patk":128,"matk":0,"pdef":22,"mdef":15,"aspd":1.05,"hpreg":7.2,"mpreg":4,"ms":240,"range":4.1},"growth":{"hp":168.5,"mp":100,"patk":13.5,"matk":0,"pdef":4.2857,"mdef":2.5,"aspd":0.015,"hpreg":0.2143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4889,"mp":1900,"patk":317,"matk":0,"pdef":82,"mdef":50,"aspd":1.26,"hpreg":10.2,"mpreg":6.8,"ms":240,"range":4.1}},{"no":40,"ja":"キャリー","en":"Karrie","role":"Marksman","lane":"Gold Lane","base":{"hp":2320,"mp":500,"patk":120,"matk":0,"pdef":17,"mdef":15,"aspd":1.04,"hpreg":8,"mpreg":4,"ms":240,"range":4.4},"growth":{"hp":160,"mp":100,"patk":12.5,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.02,"hpreg":0.2143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4560,"mp":1900,"patk":295,"matk":0,"pdef":73,"mdef":50,"aspd":1.32,"hpreg":11,"mpreg":6.8,"ms":240,"range":4.4}},{"no":41,"ja":"ガトートカチャ","en":"Gatotkaca","role":"Tank, Fighter","lane":"Roam, Exp Lane","base":{"hp":2600,"mp":0,"patk":128,"matk":0,"pdef":15,"mdef":15,"aspd":1.02,"hpreg":8.4,"mpreg":0,"ms":260,"range":1.4},"growth":{"hp":225,"mp":0,"patk":7.1429,"matk":0,"pdef":6.5,"mdef":4,"aspd":0.015,"hpreg":0.6,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5750,"mp":0,"patk":228,"matk":0,"pdef":106,"mdef":71,"aspd":1.23,"hpreg":16.8,"mpreg":0,"ms":260,"range":1.4}},{"no":42,"ja":"ハーリー","en":"Harley","role":"Assassin, Mage","lane":"Jungle, Mid Lane","base":{"hp":2380,"mp":500,"patk":114,"matk":0,"pdef":19,"mdef":15,"aspd":1.06,"hpreg":7.2,"mpreg":4,"ms":240,"range":4.5},"growth":{"hp":145,"mp":100,"patk":6.2143,"matk":0,"pdef":3.7857,"mdef":2.5,"aspd":0.015,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4410,"mp":1900,"patk":201,"matk":0,"pdef":72,"mdef":50,"aspd":1.27,"hpreg":11.4,"mpreg":6.8,"ms":240,"range":4.5}},{"no":43,"ja":"エレシル","en":"Irithel","role":"Marksman","lane":"Gold Lane","base":{"hp":2260,"mp":0,"patk":125,"matk":0,"pdef":16,"mdef":15,"aspd":1.03,"hpreg":7,"mpreg":0,"ms":260,"range":4.9},"growth":{"hp":140,"mp":0,"patk":10,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.015,"hpreg":0.2286,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":4220,"mp":0,"patk":265,"matk":0,"pdef":72,"mdef":50,"aspd":1.24,"hpreg":10.2,"mpreg":0,"ms":260,"range":4.9}},{"no":44,"ja":"ガレック","en":"Grock","role":"Tank, Fighter","lane":"Roam","base":{"hp":2700,"mp":0,"patk":135,"matk":0,"pdef":21,"mdef":15,"aspd":1.01,"hpreg":8.4,"mpreg":0,"ms":260,"range":2.3},"growth":{"hp":240,"mp":0,"patk":8.2143,"matk":0,"pdef":6,"mdef":4,"aspd":0.01,"hpreg":0.6,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":6060,"mp":0,"patk":250,"matk":0,"pdef":105,"mdef":71,"aspd":1.15,"hpreg":16.8,"mpreg":0,"ms":260,"range":2.3}},{"no":45,"ja":"アルゴス","en":"Argus","role":"Fighter","lane":"Exp Lane","base":{"hp":2600,"mp":0,"patk":120,"matk":0,"pdef":21,"mdef":15,"aspd":1.09,"hpreg":8,"mpreg":0,"ms":260,"range":1.9},"growth":{"hp":198,"mp":0,"patk":8,"matk":0,"pdef":4.0714,"mdef":2.5,"aspd":0.01,"hpreg":0.4,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5372,"mp":0,"patk":232,"matk":0,"pdef":78,"mdef":50,"aspd":1.23,"hpreg":13.6,"mpreg":0,"ms":260,"range":1.9}},{"no":46,"ja":"オデット","en":"Odette","role":"Mage","lane":"Mid Lane","base":{"hp":2440,"mp":500,"patk":105,"matk":0,"pdef":18,"mdef":15,"aspd":1,"hpreg":6.8,"mpreg":4,"ms":250,"range":4.7},"growth":{"hp":175,"mp":100,"patk":5.2143,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.015,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4890,"mp":1900,"patk":178,"matk":0,"pdef":74,"mdef":50,"aspd":1.21,"hpreg":11,"mpreg":6.8,"ms":250,"range":4.7}},{"no":47,"ja":"ランスロット","en":"Lancelot","role":"Assassin","lane":"Jungle","base":{"hp":2390,"mp":500,"patk":124,"matk":0,"pdef":16,"mdef":15,"aspd":1.08,"hpreg":7,"mpreg":4,"ms":260,"range":1.7},"growth":{"hp":162,"mp":100,"patk":11.7857,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.015,"hpreg":0.4429,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4658,"mp":1900,"patk":289,"matk":0,"pdef":72,"mdef":50,"aspd":1.29,"hpreg":13.2,"mpreg":6.8,"ms":260,"range":1.7}},{"no":48,"ja":"ディガー","en":"Diggie","role":"Support","lane":"Roam","base":{"hp":2320,"mp":500,"patk":115,"matk":0,"pdef":15,"mdef":15,"aspd":1,"hpreg":7.2,"mpreg":4,"ms":250,"range":4.5},"growth":{"hp":140,"mp":100,"patk":7.2143,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4280,"mp":1900,"patk":216,"matk":0,"pdef":71,"mdef":50,"aspd":1.14,"hpreg":11.4,"mpreg":6.8,"ms":250,"range":4.5}},{"no":49,"ja":"ヒロス","en":"Hylos","role":"Tank","lane":"Roam","base":{"hp":2700,"mp":500,"patk":105,"matk":0,"pdef":22,"mdef":15,"aspd":1.03,"hpreg":18.4,"mpreg":4,"ms":260,"range":2},"growth":{"hp":300,"mp":100,"patk":6.6429,"matk":0,"pdef":5.5,"mdef":4,"aspd":0.02,"hpreg":1.6,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":6900,"mp":1900,"patk":198,"matk":0,"pdef":99,"mdef":71,"aspd":1.31,"hpreg":40.8,"mpreg":6.8,"ms":260,"range":2}},{"no":50,"ja":"ザスク","en":"Zhask","role":"Mage","lane":"Mid Lane","base":{"hp":2380,"mp":500,"patk":107,"matk":0,"pdef":17,"mdef":15,"aspd":1,"hpreg":6.8,"mpreg":4,"ms":250,"range":4.5},"growth":{"hp":145,"mp":100,"patk":7.2143,"matk":0,"pdef":4,"mdef":2.5,"aspd":0,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4410,"mp":1900,"patk":208,"matk":0,"pdef":73,"mdef":50,"aspd":1,"hpreg":11,"mpreg":6.8,"ms":250,"range":4.5}},{"no":51,"ja":"ハカート","en":"Helcurt","role":"Assassin","lane":"Jungle, Roam","base":{"hp":2440,"mp":0,"patk":121,"matk":0,"pdef":17,"mdef":15,"aspd":1.16,"hpreg":7,"mpreg":0,"ms":255,"range":1.8},"growth":{"hp":176,"mp":0,"patk":8,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.02,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":4904,"mp":0,"patk":233,"matk":0,"pdef":73,"mdef":50,"aspd":1.44,"hpreg":13.2,"mpreg":0,"ms":255,"range":1.8}},{"no":52,"ja":"ファーサ","en":"Pharsa","role":"Mage","lane":"Mid Lane","base":{"hp":2320,"mp":500,"patk":109,"matk":0,"pdef":16,"mdef":15,"aspd":0.98,"hpreg":6.8,"mpreg":4,"ms":240,"range":4.7},"growth":{"hp":145,"mp":100,"patk":6.4286,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4350,"mp":1900,"patk":199,"matk":0,"pdef":72,"mdef":50,"aspd":1.12,"hpreg":11,"mpreg":6.8,"ms":240,"range":4.7}},{"no":53,"ja":"ラズリー","en":"Lesley","role":"Marksman, Assassin","lane":"Gold Lane","base":{"hp":2260,"mp":100,"patk":145,"matk":0,"pdef":15,"mdef":15,"aspd":1.04,"hpreg":7.2,"mpreg":3,"ms":240,"range":4.9},"growth":{"hp":140,"mp":0,"patk":7,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.015,"hpreg":0.2286,"mpreg":0.0,"ms":0.0,"range":0.0786},"lv15":{"hp":4220,"mp":100,"patk":243,"matk":0,"pdef":71,"mdef":50,"aspd":1.25,"hpreg":10.4,"mpreg":3,"ms":240,"range":6}},{"no":54,"ja":"メタルヘッド","en":"Jawhead","role":"Fighter","lane":"Exp Lane, Roam","base":{"hp":2480,"mp":500,"patk":119,"matk":0,"pdef":24,"mdef":15,"aspd":1.12,"hpreg":7.8,"mpreg":4,"ms":255,"range":1.5},"growth":{"hp":238,"mp":100,"patk":8.2143,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.02,"hpreg":0.5143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5812,"mp":1900,"patk":234,"matk":0,"pdef":87,"mdef":50,"aspd":1.4,"hpreg":15,"mpreg":6.8,"ms":255,"range":1.5}},{"no":55,"ja":"アンジェラ","en":"Angela","role":"Support","lane":"Roam","base":{"hp":2300,"mp":500,"patk":115,"matk":0,"pdef":15,"mdef":15,"aspd":0.99,"hpreg":6.8,"mpreg":4,"ms":240,"range":4.9},"growth":{"hp":140,"mp":100,"patk":7.2143,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4260,"mp":1900,"patk":216,"matk":0,"pdef":71,"mdef":50,"aspd":1.13,"hpreg":11,"mpreg":6.8,"ms":240,"range":4.9}},{"no":56,"ja":"ゴセン","en":"Gusion","role":"Assassin","lane":"Jungle, Mid Lane","base":{"hp":2419,"mp":500,"patk":119,"matk":0,"pdef":18,"mdef":15,"aspd":1.11,"hpreg":7.8,"mpreg":4,"ms":260,"range":1.7},"growth":{"hp":180,"mp":100,"patk":8.2143,"matk":0,"pdef":4.3571,"mdef":2.5,"aspd":0.025,"hpreg":0.4429,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4939,"mp":1900,"patk":234,"matk":0,"pdef":79,"mdef":50,"aspd":1.46,"hpreg":14,"mpreg":6.8,"ms":260,"range":1.7}},{"no":57,"ja":"ヴァリル","en":"Valir","role":"Mage","lane":"Mid Lane","base":{"hp":2380,"mp":500,"patk":105,"matk":0,"pdef":17,"mdef":15,"aspd":1,"hpreg":6.8,"mpreg":4,"ms":250,"range":4.7},"growth":{"hp":155,"mp":100,"patk":4.7143,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4550,"mp":1900,"patk":171,"matk":0,"pdef":73,"mdef":50,"aspd":1.14,"hpreg":11,"mpreg":6.8,"ms":250,"range":4.7}},{"no":58,"ja":"マーティス","en":"Martis","role":"Fighter","lane":"Jungle, Exp Lane","base":{"hp":2560,"mp":0,"patk":128,"matk":0,"pdef":25,"mdef":15,"aspd":1.08,"hpreg":7,"mpreg":0,"ms":260,"range":1.8},"growth":{"hp":219,"mp":0,"patk":8.7143,"matk":0,"pdef":4.5714,"mdef":2.5,"aspd":0.025,"hpreg":0.4,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5626,"mp":0,"patk":250,"matk":0,"pdef":89,"mdef":50,"aspd":1.43,"hpreg":12.6,"mpreg":0,"ms":260,"range":1.8}},{"no":59,"ja":"ウラノス","en":"Uranus","role":"Tank","lane":"Exp Lane","base":{"hp":2380,"mp":500,"patk":115,"matk":0,"pdef":19,"mdef":15,"aspd":1.04,"hpreg":6.4,"mpreg":4,"ms":260,"range":1.5},"growth":{"hp":195,"mp":100,"patk":7.2857,"matk":0,"pdef":6.1429,"mdef":2.5,"aspd":0.02,"hpreg":0.5714,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5110,"mp":1900,"patk":217,"matk":0,"pdef":105,"mdef":50,"aspd":1.32,"hpreg":14.4,"mpreg":6.8,"ms":260,"range":1.5}},{"no":60,"ja":"ハナビ","en":"Hanabi","role":"Marksman","lane":"Gold Lane","base":{"hp":2260,"mp":500,"patk":111,"matk":0,"pdef":17,"mdef":15,"aspd":1.06,"hpreg":6,"mpreg":4,"ms":245,"range":4.8},"growth":{"hp":130,"mp":100,"patk":10,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.025,"hpreg":0.2143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4080,"mp":1900,"patk":251,"matk":0,"pdef":73,"mdef":50,"aspd":1.41,"hpreg":9,"mpreg":6.8,"ms":245,"range":4.8}},{"no":61,"ja":"嫦娥","en":"Chang'e","role":"Mage","lane":"Mid Lane","base":{"hp":2320,"mp":500,"patk":115,"matk":0,"pdef":17,"mdef":15,"aspd":1.01,"hpreg":6.8,"mpreg":4,"ms":240,"range":4.7},"growth":{"hp":145,"mp":100,"patk":7.6429,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4350,"mp":1900,"patk":222,"matk":0,"pdef":73,"mdef":50,"aspd":1.15,"hpreg":11,"mpreg":6.8,"ms":240,"range":4.7}},{"no":62,"ja":"カチャ","en":"Kaja","role":"Support","lane":"Roam","base":{"hp":2440,"mp":0,"patk":120,"matk":0,"pdef":22,"mdef":15,"aspd":1.05,"hpreg":10.4,"mpreg":0,"ms":240,"range":2.8},"growth":{"hp":220,"mp":0,"patk":7,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.01,"hpreg":0.6,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5520,"mp":0,"patk":218,"matk":0,"pdef":85,"mdef":50,"aspd":1.19,"hpreg":18.8,"mpreg":0,"ms":240,"range":2.8}},{"no":63,"ja":"セリナ","en":"Selena","role":"Assassin, Mage","lane":"Mid Lane","base":{"hp":2280,"mp":500,"patk":110,"matk":5,"pdef":15,"mdef":15,"aspd":1,"hpreg":6.8,"mpreg":4,"ms":240,"range":4.3},"growth":{"hp":197,"mp":100,"patk":6.7143,"matk":1.0714,"pdef":4.0714,"mdef":2.5,"aspd":0.015,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5038,"mp":1900,"patk":204,"matk":20,"pdef":72,"mdef":50,"aspd":1.21,"hpreg":11,"mpreg":6.8,"ms":240,"range":4.3}},{"no":64,"ja":"アルダス","en":"Aldous","role":"Fighter","lane":"Exp Lane","base":{"hp":2490,"mp":500,"patk":129,"matk":0,"pdef":21,"mdef":15,"aspd":1.04,"hpreg":9.8,"mpreg":4,"ms":260,"range":1.4},"growth":{"hp":205,"mp":100,"patk":10.7143,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.01,"hpreg":0.4857,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5360,"mp":1900,"patk":279,"matk":0,"pdef":84,"mdef":50,"aspd":1.18,"hpreg":16.6,"mpreg":6.8,"ms":260,"range":1.4}},{"no":65,"ja":"クラウド","en":"Claude","role":"Marksman","lane":"Gold Lane","base":{"hp":2380,"mp":500,"patk":100,"matk":0,"pdef":18,"mdef":15,"aspd":1.03,"hpreg":8,"mpreg":4,"ms":240,"range":4.2},"growth":{"hp":130,"mp":100,"patk":7,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.015,"hpreg":0.2286,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4200,"mp":1900,"patk":198,"matk":0,"pdef":74,"mdef":50,"aspd":1.24,"hpreg":11.2,"mpreg":6.8,"ms":240,"range":4.2}},{"no":66,"ja":"ヴェル","en":"Vale","role":"Mage","lane":"Mid Lane","base":{"hp":2380,"mp":500,"patk":115,"matk":0,"pdef":17,"mdef":15,"aspd":1,"hpreg":6.8,"mpreg":4,"ms":250,"range":4.7},"growth":{"hp":145,"mp":100,"patk":7.1429,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4410,"mp":1900,"patk":215,"matk":0,"pdef":73,"mdef":50,"aspd":1.14,"hpreg":11,"mpreg":6.8,"ms":250,"range":4.7}},{"no":67,"ja":"レオモルド","en":"Leomord","role":"Fighter","lane":"Jungle","base":{"hp":2560,"mp":0,"patk":126,"matk":0,"pdef":21,"mdef":15,"aspd":1.05,"hpreg":7,"mpreg":0,"ms":240,"range":1.6},"growth":{"hp":230,"mp":0,"patk":10.2143,"matk":0,"pdef":4.5714,"mdef":2.5,"aspd":0.015,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5780,"mp":0,"patk":269,"matk":0,"pdef":85,"mdef":50,"aspd":1.26,"hpreg":13.2,"mpreg":0,"ms":240,"range":1.6}},{"no":68,"ja":"星夢","en":"Lunox","role":"Mage","lane":"Mid Lane","base":{"hp":2440,"mp":500,"patk":115,"matk":0,"pdef":18,"mdef":15,"aspd":1.01,"hpreg":6.8,"mpreg":4,"ms":240,"range":5},"growth":{"hp":165,"mp":100,"patk":6.2143,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4750,"mp":1900,"patk":202,"matk":0,"pdef":74,"mdef":50,"aspd":1.15,"hpreg":11,"mpreg":6.8,"ms":240,"range":5}},{"no":69,"ja":"半蔵","en":"Hanzo","role":"Assassin","lane":"Jungle","base":{"hp":2440,"mp":0,"patk":108,"matk":0,"pdef":17,"mdef":15,"aspd":1.08,"hpreg":7,"mpreg":0,"ms":260,"range":1.8},"growth":{"hp":145,"mp":0,"patk":8,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":4470,"mp":0,"patk":220,"matk":0,"pdef":73,"mdef":50,"aspd":1.22,"hpreg":13.2,"mpreg":0,"ms":260,"range":1.8}},{"no":70,"ja":"ベレリック","en":"Belerick","role":"Tank","lane":"Roam","base":{"hp":2600,"mp":500,"patk":110,"matk":0,"pdef":20,"mdef":15,"aspd":1.01,"hpreg":8.4,"mpreg":4,"ms":250,"range":1.8},"growth":{"hp":240,"mp":100,"patk":7,"matk":0,"pdef":6.5,"mdef":4,"aspd":0.01,"hpreg":0.6,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5960,"mp":1900,"patk":208,"matk":0,"pdef":111,"mdef":71,"aspd":1.15,"hpreg":16.8,"mpreg":6.8,"ms":250,"range":1.8}},{"no":71,"ja":"ジミー","en":"Kimmy","role":"Marksman, Mage","lane":"Mid Lane, Gold Lane","base":{"hp":2380,"mp":100,"patk":100,"matk":0,"pdef":17,"mdef":15,"aspd":1,"hpreg":8,"mpreg":0,"ms":245,"range":5.3},"growth":{"hp":145,"mp":0,"patk":10,"matk":0,"pdef":4,"mdef":2.5,"aspd":0,"hpreg":0.2286,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":4410,"mp":100,"patk":240,"matk":0,"pdef":73,"mdef":50,"aspd":1,"hpreg":11.2,"mpreg":0,"ms":245,"range":5.3}},{"no":72,"ja":"デームス","en":"Thamuz","role":"Fighter","lane":"Exp Lane, Jungle","base":{"hp":2580,"mp":0,"patk":107,"matk":0,"pdef":17,"mdef":15,"aspd":1.05,"hpreg":7.4,"mpreg":0,"ms":250,"range":1.8},"growth":{"hp":228,"mp":0,"patk":8.2143,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.015,"hpreg":0.4,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5772,"mp":0,"patk":222,"matk":0,"pdef":80,"mdef":50,"aspd":1.26,"hpreg":13,"mpreg":0,"ms":250,"range":1.8}},{"no":73,"ja":"ハリス","en":"Harith","role":"Mage","lane":"Gold Lane","base":{"hp":2260,"mp":500,"patk":115,"matk":0,"pdef":17,"mdef":15,"aspd":1.05,"hpreg":7.2,"mpreg":4,"ms":240,"range":4.3},"growth":{"hp":160,"mp":100,"patk":5,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.015,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4500,"mp":1900,"patk":185,"matk":0,"pdef":80,"mdef":50,"aspd":1.26,"hpreg":11.4,"mpreg":6.8,"ms":240,"range":4.3}},{"no":74,"ja":"マイシータール","en":"Minsitthar","role":"Fighter","lane":"Exp Lane","base":{"hp":2520,"mp":500,"patk":121,"matk":0,"pdef":23,"mdef":15,"aspd":1.06,"hpreg":7.4,"mpreg":4,"ms":260,"range":1.8},"growth":{"hp":213,"mp":100,"patk":9.2143,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.03,"hpreg":0.4143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5502,"mp":1900,"patk":250,"matk":0,"pdef":86,"mdef":50,"aspd":1.48,"hpreg":13.2,"mpreg":6.8,"ms":260,"range":1.8}},{"no":75,"ja":"カティタ","en":"Kadita","role":"Mage, Assassin","lane":"Mid Lane","base":{"hp":2440,"mp":500,"patk":105,"matk":0,"pdef":18,"mdef":15,"aspd":1,"hpreg":7.2,"mpreg":4,"ms":240,"range":4.5},"growth":{"hp":165,"mp":100,"patk":5.2143,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.015,"hpreg":0.3143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4750,"mp":1900,"patk":178,"matk":0,"pdef":74,"mdef":50,"aspd":1.21,"hpreg":11.6,"mpreg":6.8,"ms":240,"range":4.5}},{"no":76,"ja":"ファラミス","en":"Faramis","role":"Support, Mage","lane":"Mid Lane, Roam","base":{"hp":2500,"mp":500,"patk":118,"matk":0,"pdef":20,"mdef":15,"aspd":0.98,"hpreg":6.8,"mpreg":4,"ms":240,"range":3.8},"growth":{"hp":185,"mp":100,"patk":7,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.01,"hpreg":0.2857,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5090,"mp":1900,"patk":216,"matk":0,"pdef":83,"mdef":50,"aspd":1.12,"hpreg":10.8,"mpreg":6.8,"ms":240,"range":3.8}},{"no":77,"ja":"バターン","en":"Badang","role":"Fighter","lane":"Roam, Exp Lane","base":{"hp":2530,"mp":0,"patk":111,"matk":0,"pdef":23,"mdef":15,"aspd":1.13,"hpreg":8,"mpreg":0,"ms":255,"range":1.8},"growth":{"hp":235,"mp":0,"patk":9.5,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.03,"hpreg":0.4143,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5820,"mp":0,"patk":244,"matk":0,"pdef":86,"mdef":50,"aspd":1.55,"hpreg":13.8,"mpreg":0,"ms":255,"range":1.8}},{"no":78,"ja":"クッフラー","en":"Khufra","role":"Tank","lane":"Roam","base":{"hp":2670,"mp":500,"patk":117,"matk":0,"pdef":19,"mdef":15,"aspd":0.98,"hpreg":9.4,"mpreg":4,"ms":255,"range":2},"growth":{"hp":255,"mp":100,"patk":6.2143,"matk":0,"pdef":7,"mdef":4,"aspd":0.015,"hpreg":0.6286,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":6240,"mp":1900,"patk":204,"matk":0,"pdef":117,"mdef":71,"aspd":1.19,"hpreg":18.2,"mpreg":6.8,"ms":255,"range":2}},{"no":79,"ja":"グレンジャー","en":"Granger","role":"Marksman","lane":"Gold Lane","base":{"hp":2260,"mp":800,"patk":116,"matk":0,"pdef":15,"mdef":15,"aspd":1.02,"hpreg":5.4,"mpreg":0,"ms":240,"range":4.5},"growth":{"hp":140,"mp":0,"patk":15,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.015,"hpreg":0.2,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":4220,"mp":800,"patk":326,"matk":0,"pdef":71,"mdef":50,"aspd":1.23,"hpreg":8.2,"mpreg":0,"ms":240,"range":4.5}},{"no":80,"ja":"グィネヴィア","en":"Guinevere","role":"Fighter","lane":"Exp Lane","base":{"hp":2350,"mp":0,"patk":126,"matk":0,"pdef":18,"mdef":15,"aspd":1.14,"hpreg":7.8,"mpreg":0,"ms":260,"range":1.8},"growth":{"hp":212,"mp":0,"patk":9.2143,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.03,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5318,"mp":0,"patk":255,"matk":0,"pdef":81,"mdef":50,"aspd":1.56,"hpreg":14,"mpreg":0,"ms":260,"range":1.8}},{"no":81,"ja":"エスメラルダ","en":"Esmeralda","role":"Tank, Mage","lane":"Exp Lane","base":{"hp":2660,"mp":500,"patk":114,"matk":0,"pdef":25,"mdef":15,"aspd":1,"hpreg":7.2,"mpreg":4,"ms":240,"range":2.5},"growth":{"hp":206.5,"mp":100,"patk":5.5,"matk":0,"pdef":6.2857,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5551,"mp":1900,"patk":191,"matk":0,"pdef":113,"mdef":50,"aspd":1.14,"hpreg":11.4,"mpreg":6.8,"ms":240,"range":2.5}},{"no":82,"ja":"ディスラー","en":"Terizla","role":"Fighter, Tank","lane":"Exp Lane","base":{"hp":2619,"mp":0,"patk":129,"matk":0,"pdef":19,"mdef":15,"aspd":1,"hpreg":10.8,"mpreg":0,"ms":255,"range":2},"growth":{"hp":230,"mp":0,"patk":12.7143,"matk":0,"pdef":7.3571,"mdef":4,"aspd":0,"hpreg":0.4857,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5839,"mp":0,"patk":307,"matk":0,"pdef":122,"mdef":71,"aspd":1,"hpreg":17.6,"mpreg":0,"ms":255,"range":2}},{"no":83,"ja":"エックス","en":"X.Borg","role":"Fighter","lane":"Exp Lane","base":{"hp":917,"mp":1967,"patk":117,"matk":0,"pdef":25,"mdef":15,"aspd":1.08,"hpreg":7.8,"mpreg":3,"ms":260,"range":1.8},"growth":{"hp":116.5,"mp":116.5,"patk":8.2143,"matk":0,"pdef":4.6429,"mdef":2.5,"aspd":0.01,"hpreg":0.4143,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":2548,"mp":3598,"patk":232,"matk":0,"pdef":90,"mdef":50,"aspd":1.22,"hpreg":13.6,"mpreg":3,"ms":260,"range":1.8}},{"no":84,"ja":"リン","en":"Ling","role":"Assassin","lane":"Jungle","base":{"hp":2369,"mp":100,"patk":125,"matk":0,"pdef":18,"mdef":15,"aspd":1.15,"hpreg":7.8,"mpreg":4,"ms":260,"range":1.8},"growth":{"hp":150,"mp":0,"patk":6,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.02,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":4469,"mp":100,"patk":209,"matk":0,"pdef":81,"mdef":50,"aspd":1.43,"hpreg":14,"mpreg":4,"ms":260,"range":1.8}},{"no":85,"ja":"ディアス","en":"Dyrroth","role":"Fighter","lane":"Exp Lane, Jungle","base":{"hp":2580,"mp":0,"patk":117,"matk":0,"pdef":22,"mdef":15,"aspd":1.14,"hpreg":8.2,"mpreg":0,"ms":265,"range":1.7},"growth":{"hp":230,"mp":0,"patk":10.6429,"matk":0,"pdef":4.6429,"mdef":2.5,"aspd":0.03,"hpreg":0.4857,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5800,"mp":0,"patk":266,"matk":0,"pdef":87,"mdef":50,"aspd":1.56,"hpreg":15,"mpreg":0,"ms":265,"range":1.7}},{"no":86,"ja":"リリア","en":"Lylia","role":"Mage","lane":"Mid Lane","base":{"hp":2380,"mp":500,"patk":113,"matk":0,"pdef":17,"mdef":15,"aspd":1.01,"hpreg":6.8,"mpreg":4,"ms":245,"range":4.5},"growth":{"hp":145,"mp":100,"patk":6.7143,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4410,"mp":1900,"patk":207,"matk":0,"pdef":73,"mdef":50,"aspd":1.15,"hpreg":11,"mpreg":6.8,"ms":245,"range":4.5}},{"no":87,"ja":"玄覇","en":"Baxia","role":"Tank","lane":"Jungle, Roam","base":{"hp":2660,"mp":500,"patk":125,"matk":0,"pdef":23,"mdef":15,"aspd":1,"hpreg":8.4,"mpreg":4,"ms":240,"range":2},"growth":{"hp":208,"mp":100,"patk":5.6429,"matk":0,"pdef":6,"mdef":2.5,"aspd":0.02,"hpreg":0.6,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5572,"mp":1900,"patk":204,"matk":0,"pdef":107,"mdef":50,"aspd":1.28,"hpreg":16.8,"mpreg":6.8,"ms":240,"range":2}},{"no":88,"ja":"マーシャ","en":"Masha","role":"Fighter, Tank","lane":"Exp Lane","base":{"hp":1100,"mp":0,"patk":110,"matk":0,"pdef":15,"mdef":15,"aspd":1,"hpreg":3.8,"mpreg":0,"ms":250,"range":1.6},"growth":{"hp":120,"mp":0,"patk":9.7143,"matk":0,"pdef":3.7857,"mdef":2.5,"aspd":0.01,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":2780,"mp":0,"patk":246,"matk":0,"pdef":68,"mdef":50,"aspd":1.14,"hpreg":10,"mpreg":0,"ms":250,"range":1.6}},{"no":89,"ja":"琥珀","en":"Wanwan","role":"Marksman","lane":"Gold Lane","base":{"hp":2320,"mp":500,"patk":110,"matk":0,"pdef":17,"mdef":15,"aspd":1.08,"hpreg":5.4,"mpreg":4,"ms":240,"range":4.4},"growth":{"hp":150,"mp":100,"patk":7,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.02,"hpreg":0.2,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4420,"mp":1900,"patk":208,"matk":0,"pdef":73,"mdef":50,"aspd":1.36,"hpreg":8.2,"mpreg":6.8,"ms":240,"range":4.4}},{"no":90,"ja":"シルバンナ","en":"Silvanna","role":"Fighter","lane":"Exp Lane","base":{"hp":2650,"mp":500,"patk":126,"matk":0,"pdef":22,"mdef":15,"aspd":1.14,"hpreg":7.8,"mpreg":4,"ms":255,"range":1.8},"growth":{"hp":212,"mp":100,"patk":9.2143,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.03,"hpreg":0.4429,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5618,"mp":1900,"patk":255,"matk":0,"pdef":85,"mdef":50,"aspd":1.56,"hpreg":14,"mpreg":6.8,"ms":255,"range":1.8}},{"no":91,"ja":"セシリオン","en":"Cecilion","role":"Mage","lane":"Mid Lane","base":{"hp":2380,"mp":700,"patk":105,"matk":0,"pdef":17,"mdef":15,"aspd":1,"hpreg":6.8,"mpreg":5.6,"ms":250,"range":5},"growth":{"hp":155,"mp":140,"patk":4.7143,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2714,"ms":0.0,"range":0.0},"lv15":{"hp":4550,"mp":2660,"patk":171,"matk":0,"pdef":73,"mdef":50,"aspd":1.14,"hpreg":11,"mpreg":9.4,"ms":250,"range":5}},{"no":92,"ja":"カーミラ","en":"Carmilla","role":"Support, Tank","lane":"Roam","base":{"hp":2419,"mp":500,"patk":126,"matk":0,"pdef":25,"mdef":15,"aspd":1.14,"hpreg":7.8,"mpreg":4,"ms":255,"range":1.6},"growth":{"hp":242,"mp":100,"patk":9.2143,"matk":0,"pdef":7.5,"mdef":4,"aspd":0.03,"hpreg":0.4429,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5807,"mp":1900,"patk":255,"matk":0,"pdef":130,"mdef":71,"aspd":1.56,"hpreg":14,"mpreg":6.8,"ms":255,"range":1.6}},{"no":93,"ja":"アテラス","en":"Atlas","role":"Tank","lane":"Roam","base":{"hp":2800,"mp":500,"patk":135,"matk":0,"pdef":25,"mdef":15,"aspd":0.98,"hpreg":8.4,"mpreg":4,"ms":240,"range":2},"growth":{"hp":280,"mp":100,"patk":8.2143,"matk":0,"pdef":7,"mdef":4,"aspd":0.01,"hpreg":0.6,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":6720,"mp":1900,"patk":250,"matk":0,"pdef":123,"mdef":71,"aspd":1.12,"hpreg":16.8,"mpreg":6.8,"ms":240,"range":2}},{"no":94,"ja":"ボボル＆クバ","en":"Popol and Kupa","role":"Marksman","lane":"Jungle, Gold Lane","base":{"hp":2260,"mp":500,"patk":100,"matk":0,"pdef":16,"mdef":15,"aspd":1,"hpreg":6,"mpreg":4,"ms":250,"range":4.5},"growth":{"hp":140,"mp":100,"patk":7,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.2143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4220,"mp":1900,"patk":198,"matk":0,"pdef":72,"mdef":50,"aspd":1.14,"hpreg":9,"mpreg":6.8,"ms":250,"range":4.5}},{"no":95,"ja":"ゾン","en":"Yu Zhong","role":"Fighter","lane":"Exp Lane","base":{"hp":2520,"mp":0,"patk":129,"matk":0,"pdef":21,"mdef":15,"aspd":1,"hpreg":11.8,"mpreg":0,"ms":245,"range":1.8},"growth":{"hp":210,"mp":0,"patk":11.7143,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.01,"hpreg":0.4857,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5460,"mp":0,"patk":293,"matk":0,"pdef":84,"mdef":50,"aspd":1.14,"hpreg":18.6,"mpreg":0,"ms":245,"range":1.8}},{"no":96,"ja":"ローイー","en":"Luo Yi","role":"Mage","lane":"Mid Lane","base":{"hp":2440,"mp":500,"patk":107,"matk":0,"pdef":18,"mdef":15,"aspd":0.99,"hpreg":7.2,"mpreg":4,"ms":250,"range":4.7},"growth":{"hp":175,"mp":100,"patk":6.1429,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4890,"mp":1900,"patk":193,"matk":0,"pdef":74,"mdef":50,"aspd":1.13,"hpreg":11.4,"mpreg":6.8,"ms":250,"range":4.7}},{"no":97,"ja":"ベラ","en":"Benedetta","role":"Assassin, Fighter","lane":"Exp Lane","base":{"hp":2410,"mp":500,"patk":113,"matk":0,"pdef":18,"mdef":15,"aspd":1.1,"hpreg":6.6,"mpreg":4,"ms":255,"range":1.9},"growth":{"hp":178,"mp":100,"patk":10.2143,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.02,"hpreg":0.4429,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4902,"mp":1900,"patk":256,"matk":0,"pdef":74,"mdef":50,"aspd":1.38,"hpreg":12.8,"mpreg":6.8,"ms":255,"range":1.9}},{"no":98,"ja":"カレード","en":"Khaleed","role":"Fighter","lane":"Roam, Exp Lane","base":{"hp":2600,"mp":0,"patk":109,"matk":0,"pdef":23,"mdef":15,"aspd":1.05,"hpreg":7,"mpreg":0,"ms":250,"range":2},"growth":{"hp":225,"mp":0,"patk":9.5,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.015,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5750,"mp":0,"patk":242,"matk":0,"pdef":86,"mdef":50,"aspd":1.26,"hpreg":13.2,"mpreg":0,"ms":250,"range":2}},{"no":99,"ja":"バラッツ","en":"Barats","role":"Tank, Fighter","lane":"Exp Lane","base":{"hp":2450,"mp":500,"patk":135,"matk":0,"pdef":23,"mdef":15,"aspd":1.01,"hpreg":8.8,"mpreg":4,"ms":268,"range":1.7},"growth":{"hp":244,"mp":100,"patk":5.1429,"matk":0,"pdef":6,"mdef":2.5,"aspd":0.01,"hpreg":0.6,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5866,"mp":1900,"patk":207,"matk":0,"pdef":107,"mdef":50,"aspd":1.15,"hpreg":17.2,"mpreg":6.8,"ms":268,"range":1.7}},{"no":100,"ja":"ブロディ","en":"Brody","role":"Marksman","lane":"Gold Lane","base":{"hp":2260,"mp":500,"patk":105,"matk":0,"pdef":16,"mdef":15,"aspd":1.2,"hpreg":7.2,"mpreg":4,"ms":250,"range":4.9},"growth":{"hp":160,"mp":100,"patk":14,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.05,"hpreg":0.2286,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4500,"mp":1900,"patk":301,"matk":0,"pdef":72,"mdef":50,"aspd":1.9,"hpreg":10.4,"mpreg":6.8,"ms":250,"range":4.9}},{"no":101,"ja":"イヴ","en":"Yve","role":"Mage","lane":"Mid Lane","base":{"hp":2320,"mp":500,"patk":115,"matk":0,"pdef":16,"mdef":15,"aspd":0.98,"hpreg":7.2,"mpreg":4,"ms":245,"range":4.7},"growth":{"hp":145,"mp":100,"patk":6.4286,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4350,"mp":1900,"patk":205,"matk":0,"pdef":72,"mdef":50,"aspd":1.12,"hpreg":11.4,"mpreg":6.8,"ms":245,"range":4.7}},{"no":102,"ja":"マチルダ","en":"Mathilda","role":"Support, Assassin","lane":"Roam","base":{"hp":2530,"mp":500,"patk":120,"matk":0,"pdef":22,"mdef":15,"aspd":1,"hpreg":6.8,"mpreg":4,"ms":252,"range":4.1},"growth":{"hp":201,"mp":100,"patk":6.7143,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.005,"hpreg":0.2857,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5344,"mp":1900,"patk":214,"matk":0,"pdef":85,"mdef":50,"aspd":1.07,"hpreg":10.8,"mpreg":6.8,"ms":252,"range":4.1}},{"no":103,"ja":"パキート","en":"Paquito","role":"Fighter, Assassin","lane":"Exp Lane, Jungle","base":{"hp":2620,"mp":0,"patk":121,"matk":0,"pdef":22,"mdef":15,"aspd":1.22,"hpreg":9.8,"mpreg":0,"ms":260,"range":1.6},"growth":{"hp":205,"mp":0,"patk":10.0714,"matk":0,"pdef":4.5714,"mdef":2.5,"aspd":0.025,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5490,"mp":0,"patk":262,"matk":0,"pdef":86,"mdef":50,"aspd":1.57,"hpreg":16,"mpreg":0,"ms":260,"range":1.6}},{"no":104,"ja":"グルー","en":"Gloo","role":"Tank","lane":"Roam, Exp Lane","base":{"hp":2710,"mp":500,"patk":120,"matk":0,"pdef":18,"mdef":15,"aspd":0.98,"hpreg":12.4,"mpreg":4,"ms":245,"range":2},"growth":{"hp":255,"mp":100,"patk":6.4286,"matk":0,"pdef":7,"mdef":4,"aspd":0.01,"hpreg":0.6,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":6280,"mp":1900,"patk":210,"matk":0,"pdef":116,"mdef":71,"aspd":1.12,"hpreg":20.8,"mpreg":6.8,"ms":245,"range":2}},{"no":105,"ja":"ビアトリクス","en":"Beatrix","role":"Marksman","lane":"Gold Lane","base":{"hp":2380,"mp":0,"patk":115,"matk":0,"pdef":18,"mdef":15,"aspd":1.07,"hpreg":7.2,"mpreg":0,"ms":245,"range":4.3},"growth":{"hp":160,"mp":0,"patk":11,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.025,"hpreg":0.2,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":4620,"mp":0,"patk":269,"matk":0,"pdef":74,"mdef":50,"aspd":1.42,"hpreg":10,"mpreg":0,"ms":245,"range":4.3}},{"no":106,"ja":"フォヴィウス","en":"Phoveus","role":"Fighter","lane":"Exp Lane","base":{"hp":2550,"mp":0,"patk":120,"matk":0,"pdef":22,"mdef":15,"aspd":1.02,"hpreg":10.8,"mpreg":0,"ms":252,"range":2.3},"growth":{"hp":220,"mp":0,"patk":7.7143,"matk":0,"pdef":4.4286,"mdef":2.5,"aspd":0.01,"hpreg":0.4857,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5630,"mp":0,"patk":228,"matk":0,"pdef":84,"mdef":50,"aspd":1.16,"hpreg":17.6,"mpreg":0,"ms":252,"range":2.3}},{"no":107,"ja":"ニュート","en":"Natan","role":"Marksman","lane":"Gold Lane","base":{"hp":2260,"mp":500,"patk":107,"matk":0,"pdef":16,"mdef":15,"aspd":0.87,"hpreg":6,"mpreg":4,"ms":245,"range":4.6},"growth":{"hp":150,"mp":100,"patk":12,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.2143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4360,"mp":1900,"patk":275,"matk":0,"pdef":72,"mdef":50,"aspd":1.01,"hpreg":9,"mpreg":6.8,"ms":245,"range":4.6}},{"no":108,"ja":"アウルス","en":"Aulus","role":"Fighter","lane":"Jungle, Exp Lane","base":{"hp":2500,"mp":0,"patk":90,"matk":0,"pdef":20,"mdef":15,"aspd":1,"hpreg":10.2,"mpreg":0,"ms":250,"range":1.9},"growth":{"hp":210,"mp":0,"patk":8,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.02,"hpreg":0.4571,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5440,"mp":0,"patk":202,"matk":0,"pdef":83,"mdef":50,"aspd":1.28,"hpreg":16.6,"mpreg":0,"ms":250,"range":1.9}},{"no":109,"ja":"アモン","en":"Aamon","role":"Assassin","lane":"Jungle","base":{"hp":2455,"mp":500,"patk":115,"matk":0,"pdef":19,"mdef":15,"aspd":1.09,"hpreg":8,"mpreg":4,"ms":250,"range":2},"growth":{"hp":167,"mp":100,"patk":10,"matk":0,"pdef":4.2857,"mdef":2.5,"aspd":0.015,"hpreg":0.4429,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4793,"mp":1900,"patk":255,"matk":0,"pdef":79,"mdef":50,"aspd":1.3,"hpreg":14.2,"mpreg":6.8,"ms":250,"range":2}},{"no":110,"ja":"バレンティナ","en":"Valentina","role":"Mage","lane":"Mid Lane","base":{"hp":2500,"mp":500,"patk":115,"matk":0,"pdef":20,"mdef":15,"aspd":0.98,"hpreg":7.2,"mpreg":4,"ms":240,"range":4.5},"growth":{"hp":185,"mp":100,"patk":6.4286,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5090,"mp":1900,"patk":205,"matk":0,"pdef":83,"mdef":50,"aspd":1.12,"hpreg":11.4,"mpreg":6.8,"ms":240,"range":4.5}},{"no":111,"ja":"イーディス","en":"Edith","role":"Tank, Marksman","lane":"Exp Lane","base":{"hp":2440,"mp":0,"patk":110,"matk":0,"pdef":17,"mdef":15,"aspd":0.94,"hpreg":9,"mpreg":0,"ms":255,"range":1.8},"growth":{"hp":225,"mp":0,"patk":5.7143,"matk":0,"pdef":6.7857,"mdef":4,"aspd":0,"hpreg":0.6,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5590,"mp":0,"patk":190,"matk":0,"pdef":112,"mdef":71,"aspd":0.94,"hpreg":17.4,"mpreg":0,"ms":255,"range":1.8}},{"no":112,"ja":"フローラ","en":"Floryn","role":"Support","lane":"Roam","base":{"hp":2280,"mp":500,"patk":119,"matk":0,"pdef":28,"mdef":15,"aspd":0.97,"hpreg":7.6,"mpreg":4,"ms":240,"range":4.5},"growth":{"hp":145,"mp":100,"patk":7.3571,"matk":0,"pdef":2.8571,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4310,"mp":1900,"patk":222,"matk":0,"pdef":68,"mdef":50,"aspd":1.11,"hpreg":11.8,"mpreg":6.8,"ms":240,"range":4.5}},{"no":113,"ja":"イン","en":"Yin","role":"Fighter, Assassin","lane":"Jungle, Exp Lane","base":{"hp":2400,"mp":0,"patk":109,"matk":0,"pdef":21,"mdef":15,"aspd":1.07,"hpreg":9.8,"mpreg":0,"ms":252,"range":1.6},"growth":{"hp":205,"mp":0,"patk":7.2143,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.025,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5270,"mp":0,"patk":210,"matk":0,"pdef":84,"mdef":50,"aspd":1.42,"hpreg":16,"mpreg":0,"ms":252,"range":1.6}},{"no":114,"ja":"メリッサ","en":"Melissa","role":"Marksman","lane":"Gold Lane","base":{"hp":2320,"mp":500,"patk":123,"matk":0,"pdef":17,"mdef":15,"aspd":0.94,"hpreg":6.6,"mpreg":4,"ms":240,"range":4.6},"growth":{"hp":155,"mp":100,"patk":7,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.2143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4490,"mp":1900,"patk":221,"matk":0,"pdef":73,"mdef":50,"aspd":1.08,"hpreg":9.6,"mpreg":6.8,"ms":240,"range":4.6}},{"no":115,"ja":"ザビエル","en":"Xavier","role":"Mage","lane":"Mid Lane","base":{"hp":2380,"mp":500,"patk":111,"matk":0,"pdef":17,"mdef":15,"aspd":1,"hpreg":6.8,"mpreg":4,"ms":250,"range":4.6},"growth":{"hp":155,"mp":100,"patk":6.2143,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4550,"mp":1900,"patk":198,"matk":0,"pdef":73,"mdef":50,"aspd":1.14,"hpreg":11,"mpreg":6.8,"ms":250,"range":4.6}},{"no":116,"ja":"ジュリアン","en":"Julian","role":"Assassin, Fighter","lane":"Jungle, Exp Lane","base":{"hp":2700,"mp":500,"patk":128,"matk":0,"pdef":24,"mdef":15,"aspd":1.1,"hpreg":7.8,"mpreg":4,"ms":262,"range":2.8},"growth":{"hp":230,"mp":100,"patk":9.2143,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.025,"hpreg":0.4571,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5920,"mp":1900,"patk":257,"matk":0,"pdef":87,"mdef":50,"aspd":1.45,"hpreg":14.2,"mpreg":6.8,"ms":262,"range":2.8}},{"no":117,"ja":"フレッドリン","en":"Fredrinn","role":"Fighter, Tank","lane":"Jungle","base":{"hp":2500,"mp":0,"patk":125,"matk":0,"pdef":20,"mdef":15,"aspd":1.06,"hpreg":6.4,"mpreg":0,"ms":260,"range":2},"growth":{"hp":255,"mp":0,"patk":8.2143,"matk":0,"pdef":5.7857,"mdef":2.5,"aspd":0.02,"hpreg":0.6,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":6070,"mp":0,"patk":240,"matk":0,"pdef":101,"mdef":50,"aspd":1.34,"hpreg":14.8,"mpreg":0,"ms":260,"range":2}},{"no":118,"ja":"ジョイ","en":"Joy","role":"Assassin","lane":"Jungle","base":{"hp":2519,"mp":0,"patk":119,"matk":0,"pdef":20,"mdef":15,"aspd":1.12,"hpreg":7.8,"mpreg":0,"ms":260,"range":1.8},"growth":{"hp":210,"mp":0,"patk":9.7143,"matk":0,"pdef":4.5,"mdef":2.5,"aspd":0.02,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5459,"mp":0,"patk":255,"matk":0,"pdef":83,"mdef":50,"aspd":1.4,"hpreg":14,"mpreg":0,"ms":260,"range":1.8}},{"no":119,"ja":"ノヴァリア","en":"Novaria","role":"Mage","lane":"Mid Lane","base":{"hp":2260,"mp":500,"patk":115,"matk":0,"pdef":15,"mdef":15,"aspd":1.01,"hpreg":6.8,"mpreg":4,"ms":240,"range":5},"growth":{"hp":135,"mp":100,"patk":6.2143,"matk":0,"pdef":3.5,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4150,"mp":1900,"patk":202,"matk":0,"pdef":64,"mdef":50,"aspd":1.15,"hpreg":11,"mpreg":6.8,"ms":240,"range":5}},{"no":120,"ja":"アーロット","en":"Arlott","role":"Fighter, Assassin","lane":"Exp Lane","base":{"hp":2450,"mp":0,"patk":120,"matk":0,"pdef":21,"mdef":15,"aspd":1.09,"hpreg":8,"mpreg":0,"ms":260,"range":2},"growth":{"hp":215,"mp":0,"patk":10,"matk":0,"pdef":4.3571,"mdef":2.5,"aspd":0.01,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5460,"mp":0,"patk":260,"matk":0,"pdef":82,"mdef":50,"aspd":1.23,"hpreg":14.2,"mpreg":0,"ms":260,"range":2}},{"no":121,"ja":"イクシア","en":"Ixia","role":"Marksman","lane":"Gold Lane","base":{"hp":2260,"mp":500,"patk":100,"matk":0,"pdef":16,"mdef":15,"aspd":1.04,"hpreg":8,"mpreg":4,"ms":250,"range":4.8},"growth":{"hp":155,"mp":100,"patk":8.5,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.02,"hpreg":0.2143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4430,"mp":1900,"patk":219,"matk":0,"pdef":72,"mdef":50,"aspd":1.32,"hpreg":11,"mpreg":6.8,"ms":250,"range":4.8}},{"no":122,"ja":"ノーラン","en":"Nolan","role":"Assassin","lane":"Jungle","base":{"hp":2390,"mp":100,"patk":124,"matk":0,"pdef":16,"mdef":15,"aspd":1.08,"hpreg":7,"mpreg":5,"ms":260,"range":2},"growth":{"hp":162,"mp":0,"patk":11.7857,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.02,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.1071},"lv15":{"hp":4658,"mp":100,"patk":289,"matk":0,"pdef":72,"mdef":50,"aspd":1.36,"hpreg":13.2,"mpreg":5,"ms":260,"range":3.5}},{"no":123,"ja":"シーシー","en":"Cici","role":"Fighter","lane":"Exp Lane","base":{"hp":2431,"mp":0,"patk":129,"matk":0,"pdef":23,"mdef":15,"aspd":1.07,"hpreg":6,"mpreg":0,"ms":250,"range":3.8},"growth":{"hp":195,"mp":0,"patk":6.9286,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.02,"hpreg":0.5714,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5161,"mp":0,"patk":226,"matk":0,"pdef":79,"mdef":50,"aspd":1.35,"hpreg":14,"mpreg":0,"ms":250,"range":3.8}},{"no":124,"ja":"チップ","en":"Chip","role":"Support, Tank","lane":"Roam","base":{"hp":2600,"mp":500,"patk":112,"matk":0,"pdef":20,"mdef":15,"aspd":1.03,"hpreg":8.4,"mpreg":4,"ms":260,"range":1.8},"growth":{"hp":225,"mp":100,"patk":6.7857,"matk":0,"pdef":6,"mdef":4,"aspd":0.02,"hpreg":0.6,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5750,"mp":1900,"patk":207,"matk":0,"pdef":104,"mdef":71,"aspd":1.31,"hpreg":16.8,"mpreg":6.8,"ms":260,"range":1.8}},{"no":125,"ja":"燭心","en":"Zhuxin","role":"Mage","lane":"Mid Lane","base":{"hp":2440,"mp":1200,"patk":115,"matk":0,"pdef":18,"mdef":15,"aspd":0.98,"hpreg":7.2,"mpreg":9.6,"ms":245,"range":4.7},"growth":{"hp":165,"mp":0,"patk":6.4286,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":4750,"mp":1200,"patk":205,"matk":0,"pdef":74,"mdef":50,"aspd":1.12,"hpreg":11.4,"mpreg":9.6,"ms":245,"range":4.7}},{"no":126,"ja":"粛遊","en":"Suyou","role":"Assassin, Fighter","lane":"Jungle","base":{"hp":2390,"mp":0,"patk":124,"matk":0,"pdef":16,"mdef":15,"aspd":1.08,"hpreg":7,"mpreg":0,"ms":225,"range":1.7},"growth":{"hp":162,"mp":0,"patk":11.7857,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.02,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":4658,"mp":0,"patk":289,"matk":0,"pdef":72,"mdef":50,"aspd":1.36,"hpreg":13.2,"mpreg":0,"ms":225,"range":1.7}},{"no":127,"ja":"ルーカス","en":"Lukas","role":"Fighter","lane":"Exp Lane, Jungle","base":{"hp":2620,"mp":0,"patk":119,"matk":0,"pdef":23,"mdef":15,"aspd":1,"hpreg":8,"mpreg":0,"ms":260,"range":1.8},"growth":{"hp":202,"mp":0,"patk":9.2143,"matk":0,"pdef":4.4286,"mdef":2.5,"aspd":0.01,"hpreg":0.4429,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5448,"mp":0,"patk":248,"matk":0,"pdef":85,"mdef":50,"aspd":1.14,"hpreg":14.2,"mpreg":0,"ms":260,"range":1.8}},{"no":128,"ja":"カレア","en":"Kalea","role":"Support, Fighter","lane":"Roam","base":{"hp":2500,"mp":0,"patk":126,"matk":0,"pdef":18,"mdef":15,"aspd":1.14,"hpreg":7.8,"mpreg":0,"ms":260,"range":1.4},"growth":{"hp":240,"mp":0,"patk":9.2143,"matk":0,"pdef":5.5,"mdef":4,"aspd":0.02,"hpreg":0.6,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5860,"mp":0,"patk":255,"matk":0,"pdef":95,"mdef":71,"aspd":1.42,"hpreg":16.2,"mpreg":0,"ms":260,"range":1.4}},{"no":129,"ja":"則天","en":"Zetian","role":"Mage","lane":"Mid Lane","base":{"hp":2380,"mp":500,"patk":95,"matk":0,"pdef":17,"mdef":15,"aspd":0.9,"hpreg":6.8,"mpreg":4,"ms":240,"range":5},"growth":{"hp":155,"mp":100,"patk":5,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4550,"mp":1900,"patk":165,"matk":0,"pdef":73,"mdef":50,"aspd":1.04,"hpreg":11,"mpreg":6.8,"ms":240,"range":5}},{"no":130,"ja":"アイーダ","en":"Obsidia","role":"Marksman","lane":"Gold Lane","base":{"hp":2320,"mp":500,"patk":112,"matk":0,"pdef":17,"mdef":15,"aspd":1,"hpreg":6,"mpreg":4,"ms":240,"range":4.6},"growth":{"hp":150,"mp":100,"patk":5,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.015,"hpreg":0.2143,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4420,"mp":1900,"patk":182,"matk":0,"pdef":73,"mdef":50,"aspd":1.21,"hpreg":9,"mpreg":6.8,"ms":240,"range":4.6}},{"no":131,"ja":"ソラ","en":"Sora","role":"Fighter, Assassin","lane":"Exp Lane","base":{"hp":2800,"mp":0,"patk":132,"matk":0,"pdef":25,"mdef":15,"aspd":1.02,"hpreg":10.8,"mpreg":0,"ms":252,"range":1.4},"growth":{"hp":220,"mp":0,"patk":7.7143,"matk":0,"pdef":4.4286,"mdef":2.5,"aspd":0.01,"hpreg":0.4857,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":5880,"mp":0,"patk":240,"matk":0,"pdef":87,"mdef":50,"aspd":1.16,"hpreg":17.6,"mpreg":0,"ms":252,"range":1.4}},{"no":132,"ja":"マルセル","en":"Marcel","role":"Support","lane":"Roam","base":{"hp":2950,"mp":500,"patk":115,"matk":0,"pdef":30,"mdef":20,"aspd":1,"hpreg":22.4,"mpreg":4,"ms":260,"range":2},"growth":{"hp":160,"mp":100,"patk":7.2143,"matk":0,"pdef":1.5,"mdef":0.5,"aspd":0.02,"hpreg":0.7,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":5190,"mp":1900,"patk":216,"matk":0,"pdef":51,"mdef":27,"aspd":1.28,"hpreg":32.2,"mpreg":6.8,"ms":260,"range":2}},{"no":133,"ja":"ヒララ","en":"Hirara","role":"Assassin","lane":"Jungle","base":{"hp":2440,"mp":0,"patk":125,"matk":0,"pdef":18,"mdef":15,"aspd":1,"hpreg":6.6,"mpreg":0,"ms":260,"range":1.8},"growth":{"hp":165,"mp":0,"patk":10,"matk":0,"pdef":4,"mdef":2.5,"aspd":0.01,"hpreg":0.4143,"mpreg":0.0,"ms":0.0,"range":0.0},"lv15":{"hp":4750,"mp":0,"patk":265,"matk":0,"pdef":74,"mdef":50,"aspd":1.14,"hpreg":12.4,"mpreg":0,"ms":260,"range":1.8}},{"no":134,"ja":"ドリー","en":"Dori","role":"Mage","lane":"Mid Lane","base":{"hp":2360,"mp":500,"patk":112,"matk":0,"pdef":17,"mdef":15,"aspd":1,"hpreg":7.6,"mpreg":4,"ms":245,"range":4.8},"growth":{"hp":150,"mp":100,"patk":5.7857,"matk":0,"pdef":4.1429,"mdef":2.5,"aspd":0.01,"hpreg":0.3,"mpreg":0.2,"ms":0.0,"range":0.0},"lv15":{"hp":4460,"mp":1900,"patk":193,"matk":0,"pdef":75,"mdef":50,"aspd":1.14,"hpreg":11.8,"mpreg":6.8,"ms":245,"range":4.8}}];
+      /* ↑ 埋め込みデータ HEROES ここまで */
+
+      /* 表示するステータス列の定義。並び順がそのまま表・カード・詳細シートの表示順になる。
+         key は HEROES の base / growth のキーと一致させること。
+         fmt は表示形式: "int" = 整数に丸める / "dec1" = 小数第1位 / "aspd" = 小数第2位（攻速）。
+         列を増やすときはここへの追加と、全ヒーローの base / growth へのキー追加の両方が必要。 */
+      var STATS = [
+        { key: "hp",    label: "HP",     fmt: "int"  },
+        { key: "mp",    label: "MP",     fmt: "int"  },
+        { key: "patk",  label: "物攻",   fmt: "int"  },
+        { key: "matk",  label: "魔攻",   fmt: "int"  },
+        { key: "pdef",  label: "物防",   fmt: "int"  },
+        { key: "mdef",  label: "魔防",   fmt: "int"  },
+        { key: "aspd",  label: "攻速",   fmt: "aspd" },
+        { key: "hpreg", label: "HP回復", fmt: "dec1" },
+        { key: "mpreg", label: "MP回復", fmt: "dec1" },
+        { key: "ms",    label: "移速",   fmt: "int"  },
+        { key: "range", label: "範囲",   fmt: "dec1" }
+      ];
+      /* ロール・レーンの日本語表示と、主ロールごとの色（アイコン画像の代わりに使う）。
+         ここに無い値は原文のまま表示される（未知のロールが来ても壊れない）。 */
+      var ROLE_JA = { Tank: "タンク", Fighter: "ファイター", Assassin: "アサシン", Mage: "メイジ", Marksman: "ハンター", Support: "サポート" };
+      var LANE_JA = { "Exp Lane": "EXP", "Gold Lane": "ゴールド", "Mid Lane": "ミッド", "Jungle": "ジャングル", "Roam": "ローム" };
+      var ROLE_COLORS = { Tank: "#b0612d", Fighter: "#a03d3d", Assassin: "#6d4fa1", Mage: "#3d5fa8", Marksman: "#2e7d5b", Support: "#b0871c" };
+
+      /* 主ロール = role の先頭。一覧の色とロール表示は主ロールのみ、詳細シートでは全ロールを出す。 */
+      function primaryRole(h) { return (h.role || "").split(",")[0].trim(); }
+      function roleJa(h) { return ROLE_JA[primaryRole(h)] || primaryRole(h); }
+      function rolesJa(h) {
+        return (h.role || "").split(",").map(function (s) { s = s.trim(); return ROLE_JA[s] || s; }).join(" / ");
+      }
+      function laneJa(h) {
+        return (h.lane || "").split(",").map(function (s) { return LANE_JA[s.trim()] || s.trim(); }).join(" / ");
+      }
+      function avatarColor(h) { return ROLE_COLORS[primaryRole(h)] || "#555f73"; }
+      function initial(h) { return (h.en || "?").charAt(0); }
+
+      /* 指定レベルでの値 = Lv.1値 + 成長値 ×（レベル − 1）の線形補間。
+         中間レベル（2〜14）はこの計算値で、ゲーム内表示と僅かにずれる場合がある。 */
+      function valueAt(h, key, lv) { return h.base[key] + h.growth[key] * (lv - 1); }
+      /* 表示用の丸め。並び替えは丸める前の生値で行い、順位の同値判定はこの表示値で行う（render参照）。 */
+      function fmtVal(v, fmt) {
+        if (fmt === "aspd") return v.toFixed(2);
+        if (fmt === "dec1") return (Math.round(v * 10) / 10).toFixed(1);
+        return String(Math.round(v));
+      }
+      /* 成長値は丸めずに表示する（データは小数第4位まで）。
+         例: Lukas 物防 23 + 4.4286 × 14 = 85.0004 → Lv.15 は 85 と検算が合う。 */
+      function fmtGrowth(v) {
+        return "+" + String(Math.round(v * 10000) / 10000);
+      }
+      /* innerHTML に文字列を埋め込むためのエスケープ。データ由来の文字列は必ず通す。 */
+      function esc(s) {
+        return String(s).replace(/[&<>"']/g, function (c) {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+      }
+
+      /* 検索の表記ゆれ正規化: 全角英数→半角、ひらがな→カタカナ、小さいカナ→大きいカナ、
+         長音符と記号・空白を除去（xborg / change のような記号省略でも当たる）。 */
+      var SEARCH_ALIASES = { Lolita: ["ロリータ"] }; /* 検索用の別名（和名の表記ゆれ対策）。キーは英名。 */
+      function normalizeSearch(s) {
+        var small = { "ァ": "ア", "ィ": "イ", "ゥ": "ウ", "ェ": "エ", "ォ": "オ", "ッ": "ツ", "ャ": "ヤ", "ュ": "ユ", "ョ": "ヨ", "ヮ": "ワ", "ヵ": "カ", "ヶ": "ケ" };
+        return String(s)
+          .replace(/[！-～]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+          .toLowerCase()
+          .replace(/[ぁ-ゖ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 0x60); })
+          .replace(/[ァィゥェォッャュョヮヵヶ]/g, function (c) { return small[c]; })
+          .replace(/ー/g, "")
+          .replace(/[\s・･.\-_'’&]/g, "");
+      }
+      /* 検索対象（和名・英名・別名）を正規化して事前に持たせておく（入力のたびに正規化しない）。 */
+      HEROES.forEach(function (h) {
+        h._q = [h.ja, h.en].concat(SEARCH_ALIASES[h.en] || []).map(normalizeSearch);
+      });
+
+      /* 画面の状態。初期値は Lv.15・検索なし・ロールすべて・No.順（昇順）。
+         操作のたびに state を更新して render() を呼び直す（部分更新はしない）。 */
+      var state = { lv: 15, q: "", role: "ALL", sortKey: "no", sortDir: 1 };
+
+      var $ = function (id) { return document.getElementById(id); };
+      var searchEl = $("search"), lvRange = $("lvRange"), lvNow = $("lvNow");
+
+      /* role chips（ロール絞り込み）
+         複数ロール持ちは、どれか1つに一致すれば表示される（判定は filtered）。 */
+      var ROLES = ["ALL", "Tank", "Fighter", "Assassin", "Mage", "Marksman", "Support"];
+      var chipsEl = $("roleChips");
+      ROLES.forEach(function (r) {
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "chip" + (r === "ALL" ? " on" : "");
+        b.textContent = r === "ALL" ? "すべて" : ROLE_JA[r];
+        b.addEventListener("click", function () {
+          state.role = r;
+          chipsEl.querySelectorAll(".chip").forEach(function (c) { c.classList.remove("on"); });
+          b.classList.add("on");
+          render();
+        });
+        chipsEl.appendChild(b);
+      });
+
+      /* sort select (mobile)
+         スマホのカード表示には表ヘッダーが無いため、並び替えはこのセレクト＋方向ボタンで行う。
+         項目を変えた直後の向きは、No.順・名前順が昇順、ステータス順が降順（大きい順）から始まる。 */
+      var sortSelect = $("sortSelect");
+      (function () {
+        var opts = [["no", "No.順"], ["name", "名前順"]];
+        STATS.forEach(function (s) { opts.push([s.key, s.label + "順"]); });
+        opts.forEach(function (o) {
+          var op = document.createElement("option");
+          op.value = o[0]; op.textContent = o[1];
+          sortSelect.appendChild(op);
+        });
+        sortSelect.value = "no";
+        sortSelect.addEventListener("change", function () {
+          if (state.sortKey !== sortSelect.value) {
+            state.sortKey = sortSelect.value;
+            state.sortDir = state.sortKey === "no" || state.sortKey === "name" ? 1 : -1;
+          }
+          render();
+        });
+      })();
+      /* 昇順/降順の向き表示と切替（モバイル。同じ項目の選び直しでは change が発火しないため専用ボタン） */
+      var sortDirBtn = $("sortDirBtn");
+      sortDirBtn.addEventListener("click", function () {
+        state.sortDir *= -1;
+        render();
+      });
+
+      /* table head（表ヘッダー。列クリックで並び替え）
+         同じ列をもう一度押すと昇順/降順が反転する。初期の向きの決め方はモバイルのセレクトと共通。
+         ヘッダーは render のたびに作り直す（矢印・強調の付け替えを単純にするため）。 */
+      function buildHead() {
+        var tr = document.createElement("tr");
+        var cols = [{ key: "no", label: "順位" }, { key: "name", label: "ヒーロー" }].concat(STATS);
+        cols.forEach(function (c) {
+          var th = document.createElement("th");
+          if (state.sortKey === c.key) th.className = "sorted";
+          var btn = document.createElement("button");
+          btn.type = "button";
+          var arrow = state.sortKey === c.key ? (state.sortDir === 1 ? "▲" : "▼") : "";
+          btn.innerHTML = esc(c.label) + ' <span class="arrow">' + arrow + "</span>";
+          btn.addEventListener("click", function () {
+            if (state.sortKey === c.key) { state.sortDir *= -1; }
+            else { state.sortKey = c.key; state.sortDir = (c.key === "no" || c.key === "name") ? 1 : -1; }
+            sortSelect.value = state.sortKey;
+            render();
+          });
+          th.appendChild(btn);
+          tr.appendChild(th);
+        });
+        var thead = $("thead");
+        thead.innerHTML = "";
+        thead.appendChild(tr);
+      }
+
+      /* 絞り込み: ロール一致 かつ 検索語すべてに部分一致（スペース区切りはAND）。
+         検索語も対象側と同じ正規化を通すので、ひらがな・全角・記号省略でも当たる。 */
+      function filtered() {
+        var tokens = state.q.split(/[\s　]+/).map(normalizeSearch).filter(function (t) { return t; });
+        return HEROES.filter(function (h) {
+          if (state.role !== "ALL" && (h.role || "").split(",").map(function (s) { return s.trim(); }).indexOf(state.role) === -1) return false;
+          return tokens.every(function (t) {
+            return h._q.some(function (target) { return target.indexOf(t) !== -1; });
+          });
+        });
+      }
+      /* 並び替え: ステータスは現在レベルの生値（丸める前）で比較し、同値は No.順で安定させる。
+         名前順は英名（en）での比較。 */
+      function sortedList(list) {
+        var k = state.sortKey, d = state.sortDir, lv = state.lv;
+        return list.slice().sort(function (a, b) {
+          var va, vb;
+          if (k === "no") { va = a.no; vb = b.no; }
+          else if (k === "name") { va = a.en; vb = b.en; if (va < vb) return -1 * d; if (va > vb) return 1 * d; return a.no - b.no; }
+          else { va = valueAt(a, k, lv); vb = valueAt(b, k, lv); }
+          if (va !== vb) return (va - vb) * d;
+          return a.no - b.no;
+        });
+      }
+
+      /* 一覧のヒーロー名セル（主ロール色の頭文字＋和名・英名・No./主ロール/レーン）。 */
+      function heroNameHTML(h) {
+        return '<div class="hero-name"><span class="avatar" style="background:' + avatarColor(h) + '">' + esc(initial(h)) + "</span>" +
+          '<span><span class="ja">' + esc(h.ja) + '</span> <span class="en">（' + esc(h.en) + '）</span><br>' +
+          '<span class="meta">No.' + h.no + " · " + esc(roleJa(h)) + (h.lane ? " · " + esc(laneJa(h)) : "") + "</span></span></div>";
+      }
+
+      /* 全再描画。レベル表示・件数・表・カードを state から作り直し、
+         Lv.1/Lv.15クイックボタンの選択状態もここで合わせる。
+         表とカードは両方構築し、どちらを見せるかはCSSの幅判定（900px）に任せる。
+         並び替え中の列は強調し、値0のセルは薄く表示する。行/カードのクリックで詳細を開く。 */
+      function render() {
+        lvNow.textContent = "Lv." + state.lv;
+        sortDirBtn.textContent = state.sortDir === 1 ? "▲ 昇順" : "▼ 降順";
+        document.querySelectorAll(".lv-quick button").forEach(function (b) {
+          b.classList.toggle("on", Number(b.getAttribute("data-lv")) === state.lv);
+        });
+        buildHead();
+        var list = sortedList(filtered());
+        $("countNow").textContent = list.length;
+        var lv = state.lv, sk = state.sortKey;
+
+        /* 順位: 表示値が同値のヒーローは同順位（1, 1, 3 方式）。
+           上位の強調とモバイルの「○位」表示は、ステータス降順のときだけ。 */
+        var sortStat = null;
+        STATS.forEach(function (s) { if (s.key === sk) sortStat = s; });
+        var showRank = !!sortStat && state.sortDir === -1;
+        var ranks = [], prevKey = null, prevRank = 0;
+        list.forEach(function (h, i) {
+          var key = sortStat ? fmtVal(valueAt(h, sk, lv), sortStat.fmt) : (sk === "name" ? h.en : h.no);
+          var rank = (i > 0 && key === prevKey) ? prevRank : i + 1;
+          ranks.push(rank);
+          prevKey = key; prevRank = rank;
+        });
+
+        /* table（広い幅で表示される表） */
+        var tb = $("tbody");
+        var html = "";
+        list.forEach(function (h, i) {
+          html += '<tr data-no="' + h.no + '"' + (showRank && ranks[i] <= 3 ? ' class="top-rank"' : "") + ">" +
+            '<td class="rank-cell num">' + ranks[i] + "</td>" +
+            '<td class="hero-cell">' + heroNameHTML(h) + "</td>";
+          STATS.forEach(function (s) {
+            var v = valueAt(h, s.key, lv);
+            var cls = (sk === s.key ? "sorted-col " : "") + (v === 0 ? "zero" : "");
+            html += '<td class="num ' + cls + '">' + fmtVal(v, s.fmt) + "</td>";
+          });
+          html += "</tr>";
+        });
+        tb.innerHTML = html;
+        $("emptyTable").hidden = list.length > 0;
+        tb.querySelectorAll("tr").forEach(function (tr) {
+          tr.addEventListener("click", function () { openDetail(Number(tr.getAttribute("data-no"))); });
+        });
+
+        /* cards（狭い幅で表示されるカード。表と同じ内容・同じ順位） */
+        var ch = "";
+        list.forEach(function (h, i) {
+          ch += '<button type="button" class="hcard" data-no="' + h.no + '"><span class="hcard-top">' +
+            '<span class="avatar" style="background:' + avatarColor(h) + '">' + esc(initial(h)) + "</span>" +
+            '<span><span class="ja">' + esc(h.ja) + '</span> <span class="en">（' + esc(h.en) + '）</span><br>' +
+            '<span class="meta">No.' + h.no + " · " + esc(roleJa(h)) + (h.lane ? " · " + esc(laneJa(h)) : "") + "</span></span>" +
+            (showRank ? '<span class="rank num' + (ranks[i] <= 3 ? " top" : "") + '">' + ranks[i] + "位</span>" : "") + "</span>" +
+            '<span class="stat-grid">';
+          STATS.forEach(function (s) {
+            var v = valueAt(h, s.key, lv);
+            ch += '<span class="sg' + (sk === s.key ? " hl" : "") + '"><span class="k">' + s.label + '</span><br>' +
+              '<span class="v num' + (v === 0 ? " zero" : "") + '">' + fmtVal(v, s.fmt) + "</span></span>";
+          });
+          ch += "</span></button>";
+        });
+        var cards = $("cards");
+        cards.innerHTML = ch;
+        $("emptyCards").hidden = list.length > 0;
+        cards.querySelectorAll(".hcard").forEach(function (c) {
+          c.addEventListener("click", function () { openDetail(Number(c.getAttribute("data-no"))); });
+        });
+      }
+
+      /* detail sheet（詳細シート）: 行/カードのタップで開く内訳表示。成長値0は「—」で出す。 */
+      var overlay = $("overlay"), sheet = $("sheet");
+      function openDetail(no) {
+        var h = null;
+        HEROES.forEach(function (x) { if (x.no === no) h = x; });
+        if (!h) return;
+        var lv = state.lv;
+        /* Lv.15 は保存値ではなく計算値（Lv.1 + 成長値 × 14）。
+           現在レベルが 1 / 15 のときは重複する列を出さず、該当列に（現在）を付ける。 */
+        var showCur = lv !== 1 && lv !== 15;
+        var rows = "";
+        STATS.forEach(function (s) {
+          rows += "<tr><td>" + s.label + '</td><td class="num' + (lv === 1 ? " cur" : "") + '">' + fmtVal(h.base[s.key], s.fmt) + "</td>" +
+            '<td class="num">' + (h.growth[s.key] === 0 ? "—" : fmtGrowth(h.growth[s.key])) + "</td>" +
+            (showCur ? '<td class="num cur">' + fmtVal(valueAt(h, s.key, lv), s.fmt) + "</td>" : "") +
+            '<td class="num' + (lv === 15 ? " cur" : "") + '">' + fmtVal(valueAt(h, s.key, 15), s.fmt) + "</td></tr>";
+        });
+        /* HPバー: 現在レベルのHPが全ヒーロー中の最大値の何%か（絞り込み条件とは無関係に全件が基準）。 */
+        var maxHp = 0;
+        HEROES.forEach(function (x) { var v = valueAt(x, "hp", lv); if (v > maxHp) maxHp = v; });
+        var hpPct = Math.round(valueAt(h, "hp", lv) / maxHp * 100);
+        sheet.innerHTML =
+          '<div class="sheet-head"><span class="avatar" style="background:' + avatarColor(h) + '">' + esc(initial(h)) + "</span>" +
+          "<span><h2>" + esc(h.ja) + ' <span class="en">（' + esc(h.en) + '）</span></h2><span class="sub">No.' + h.no + " · " + esc(rolesJa(h)) + (h.lane ? " · " + esc(laneJa(h)) : "") + "</span></span>" +
+          '<button class="sheet-close" id="sheetClose" aria-label="閉じる">×</button></div>' +
+          '<p class="lv-note">現在の表示レベル <b>Lv.' + lv + "</b> の値を太字で表示しています。</p>" +
+          '<table class="dtable"><thead><tr><th>ステータス</th><th>Lv.1' + (lv === 1 ? "（現在）" : "") + "</th><th>成長 / Lv</th>" +
+          (showCur ? "<th>Lv." + lv + "（現在）</th>" : "") +
+          "<th>Lv.15" + (lv === 15 ? "（現在）" : "") + "</th></tr></thead><tbody>" + rows + "</tbody></table>" +
+          '<p class="lv-note">成長値は丸めずに表示しています。Lv.15 ＝ Lv.1 ＋ 成長値 × 14（表示値は四捨五入）。</p>' +
+          '<div class="bar-row"><span>HP（全ヒーロー最大比）</span><span class="bar-track"><span class="bar-fill" style="display:block;width:' + hpPct + '%"></span></span><span class="num">' + hpPct + "%</span></div>";
+        overlay.classList.add("open");
+        $("sheetClose").addEventListener("click", closeDetail);
+        sheet.scrollTop = 0;
+      }
+      function closeDetail() { overlay.classList.remove("open"); }
+      /* 閉じ方: 背景クリックとEsc（×ボタンは openDetail 内で配線）。 */
+      overlay.addEventListener("click", function (e) { if (e.target === overlay) closeDetail(); });
+      document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeDetail(); });
+
+      /* controls wiring（操作欄の配線）
+         レベルスライダー・Lv.1/Lv.15クイックボタン・検索入力は、変更のたびに即 render する。
+         検索の×ボタンは入力があるときだけ出す。 */
+      lvRange.addEventListener("input", function () { state.lv = Number(lvRange.value); render(); });
+      document.querySelectorAll(".lv-quick button").forEach(function (b) {
+        b.addEventListener("click", function () {
+          state.lv = Number(b.getAttribute("data-lv"));
+          lvRange.value = state.lv;
+          render();
+        });
+      });
+      searchEl.addEventListener("input", function () {
+        state.q = searchEl.value;
+        $("searchClear").style.display = state.q ? "block" : "none";
+        render();
+      });
+      $("searchClear").addEventListener("click", function () {
+        searchEl.value = ""; state.q = ""; $("searchClear").style.display = "none"; render(); searchEl.focus();
+      });
+
+      /* スマホ幅ではレベル・ロールの行を畳んで結果領域を広げられる */
+      var ctlToggle = $("ctlToggle");
+      ctlToggle.addEventListener("click", function () {
+        var collapsed = $("controls").classList.toggle("collapsed");
+        ctlToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        $("ctlToggleChevron").textContent = collapsed ? "▾" : "▴";
+        syncTheadTop();
+      });
+
+      /* keep table header below the sticky controls
+         操作欄の高さを測って --thead-top に入れ、表ヘッダーをその下に固定する。
+         幅変更・折りたたみ・フォント読み込み等で高さが変わるため、resize と ResizeObserver の両方で追従する。 */
+      function syncTheadTop() {
+        document.documentElement.style.setProperty("--thead-top", $("controls").offsetHeight + "px");
+      }
+      /* 狭い幅では検索欄のプレースホルダを短くして、検索欄自体の幅を稼ぐ。 */
+      function syncPlaceholder() {
+        searchEl.placeholder = window.innerWidth <= 640 ? "名前で検索" : "ヒーロー名で検索（和名・英名）";
+      }
+      window.addEventListener("resize", function () { syncTheadTop(); syncPlaceholder(); });
+      if (window.ResizeObserver) new ResizeObserver(syncTheadTop).observe($("controls"));
+      syncPlaceholder();
+
+      /* 初期化: 総数を埋め込み、初回描画してからヘッダー位置を合わせる。 */
+      $("totalHeroes").textContent = HEROES.length + "体";
+      $("totalCount").textContent = HEROES.length;
+      render();
+      syncTheadTop();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,597 @@
+<!doctype html>
+<!--
+  モバレ 調整回数ランキング
+
+  概要: 公式パッチ履歴から、ヒーローごとにバフ／ナーフ／調整を受けた回数を集計して並べるページ。
+        集計期間（全期間／直近3年／直近1年）、並び替え（合計／バフ／ナーフ／調整／差分／放置期間、
+        昇順・降順の切替）、ヒーロー名検索（和名・英名・カタカナ・ひらがな）で絞り込める。
+  数える対象: patches.json の buffs / nerfs / adjustments の3種のみ。それ以外の項目は数えない。
+  データ源: GitHub の patches.json（スクリプト冒頭の DATA_URL）を開くたびにライブ取得する。
+  内蔵データ: ライブ取得に失敗したときは EMBEDDED_* の内蔵スナップショットで表示する。
+              公開リンク（共有ページ）では外部取得が遮断されるため、そちらでは常に内蔵データ表示になる。
+  週次更新: 差し替えるのは EMBEDDED_UPDATED_AT / EMBEDDED_PATCH_DATES / EMBEDDED_ENTRIES の3定数だけ。
+            内蔵データは集計に使う項目だけの抽出形式で、EMBEDDED_ENTRIES の各要素は
+            [日付, 種別(b=バフ / n=ナーフ / a=調整), ヒーロー名]。
+            JP_NAMES / KANA（和名・読み対応表）と集計・描画ロジックは保持対象で、差し替えに巻き込まないこと。
+  構成: style＝見た目 / body＝静的な枠（中身はJSが描画） / script＝対応表→内蔵データ→集計→描画→読み込み。
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>モバレ 調整回数ランキング</title>
+<style>
+  /* ===== 見た目（ライト／ダーク両対応。バフ=緑・ナーフ=赤・調整=橙で色を統一） ===== */
+  :root{
+    color-scheme: light dark;
+    --bg:#eef1f8; --surface:#ffffff; --surface2:#f4f6fc;
+    --ink:#17203a; --sub:#5b6580; --line:#dde3f0;
+    --accent:#2f4bd7; --accent-ink:#ffffff;
+    --buff:#15803d; --buff-bg:#e3f5e9;
+    --nerf:#c81e1e; --nerf-bg:#fdeaea;
+    --adj:#b45309;  --adj-bg:#fdf0dd;
+    --gold:#b8860b;
+    --chip:#e7ebf7;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0c1120; --surface:#151c30; --surface2:#1a2340;
+      --ink:#e8ecf8; --sub:#9aa6c4; --line:#273356;
+      --accent:#7d97ff; --accent-ink:#0c1120;
+      --buff:#4ade80; --buff-bg:#123524;
+      --nerf:#f87171; --nerf-bg:#3d1a1a;
+      --adj:#fbbf24;  --adj-bg:#3a2c10;
+      --gold:#e3b341;
+      --chip:#1e2a4a;
+    }
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+    font-variant-numeric:tabular-nums;
+    -webkit-text-size-adjust:100%;
+    padding-bottom:max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+  }
+  .wrap{max-width:960px;margin:0 auto;padding:16px 14px 48px}
+  h1{font-size:20px;margin:2px 0 4px;letter-spacing:.02em}
+  .lead{color:var(--sub);font-size:13px;margin:0 0 14px;line-height:1.6}
+
+  .overview{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:12px}
+  .ov-grid{display:flex;flex-wrap:wrap;gap:8px 28px}
+  .ov-item .v{font-size:22px;font-weight:700;line-height:1.15}
+  .ov-item .k{font-size:11px;color:var(--sub)}
+  .years{margin-top:14px}
+  .years .cap{font-size:11px;color:var(--sub);margin-bottom:6px}
+  .year-bars{display:flex;align-items:flex-end;gap:6px;height:64px}
+  .yb{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0}
+  .yb .n{font-size:11px;font-weight:600;margin-bottom:3px}
+  .yb .bar{width:100%;max-width:44px;background:var(--accent);border-radius:4px 4px 0 0;opacity:.85;min-height:2px}
+  .yb .y{font-size:11px;color:var(--sub);margin-top:4px}
+
+  .controls{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:10px}
+  .ctl-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+  .ctl-label{font-size:12px;color:var(--sub);width:64px;flex:none}
+  .seg{display:inline-flex;background:var(--chip);border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
+  .seg button{
+    border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;
+    padding:7px 13px;border-radius:8px;cursor:pointer;min-height:36px;
+  }
+  .seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);font-weight:700}
+  .dir-btn{
+    border:1px solid var(--line);background:var(--surface2);color:var(--ink);font:inherit;font-size:13px;
+    padding:7px 13px;border-radius:10px;cursor:pointer;min-height:40px;
+  }
+  .search{flex:1;min-width:160px}
+  .search input{
+    width:100%;font:inherit;font-size:15px;padding:9px 12px;border-radius:10px;
+    border:1px solid var(--line);background:var(--surface2);color:var(--ink);min-height:42px;
+  }
+  .count-note{font-size:12px;color:var(--sub)}
+
+  .table{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  /* 一覧の列: 順位 / ヒーロー / 内訳バー / バフ / ナーフ / 調整 / 合計 / 差分 / 最後の変更（見出しと行で共通） */
+  .thead,.row{
+    display:grid;align-items:center;gap:8px;padding:9px 14px;
+    grid-template-columns:38px minmax(130px,190px) 1fr 46px 46px 46px 52px 58px 118px;
+  }
+  .thead{font-size:11px;color:var(--sub);background:var(--surface2);border-bottom:1px solid var(--line);padding-top:8px;padding-bottom:8px}
+  .thead .num,.row .num{text-align:right}
+  .row{border-bottom:1px solid var(--line)}
+  .row:last-child{border-bottom:0}
+  .rank{font-weight:700;font-size:15px;text-align:center}
+  .rank.top{color:var(--gold)}
+  .hero{min-width:0}
+  .hero .jp{font-weight:700;font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+  .hero .en-sub{font-size:11px;font-weight:400;color:var(--sub);overflow-wrap:anywhere}
+  .stack{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--chip)}
+  .stack i{display:block;height:100%}
+  .stack .b{background:var(--buff)} .stack .n{background:var(--nerf)} .stack .a{background:var(--adj)}
+  .num{font-size:15px}
+  .num.buff{color:var(--buff)} .num.nerf{color:var(--nerf)} .num.adj{color:var(--adj)}
+  .num.total{font-weight:800;font-size:17px}
+  .diff{display:inline-block;min-width:44px;text-align:center;font-weight:700;font-size:13px;padding:2px 6px;border-radius:999px}
+  .diff.pos{color:var(--buff);background:var(--buff-bg)}
+  .diff.neg{color:var(--nerf);background:var(--nerf-bg)}
+  .diff.zero{color:var(--sub);background:var(--chip)}
+  .diff-wrap{text-align:right}
+  .last{text-align:right;font-size:13px;line-height:1.35}
+  .last .ago{display:block;font-size:11px;color:var(--sub)}
+  .last.stale{color:var(--nerf);font-weight:700}
+  .counts{display:none}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--sub);margin:10px 2px 0}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+  .note{font-size:12px;color:var(--sub);line-height:1.7;margin:12px 2px 0}
+
+  .state{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:36px 20px;text-align:center;color:var(--sub);font-size:14px;line-height:1.8}
+  .state .err{color:var(--nerf);font-weight:700}
+  .state button{
+    margin-top:12px;border:0;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:700;
+    padding:10px 22px;border-radius:10px;cursor:pointer;min-height:44px;
+  }
+  .hidden{display:none}
+
+  /* スマホ幅: 見出し行を隠し、1行を3段（名前と合計・差分／内訳バー／内訳数と最後の変更）に組み替える */
+  @media (max-width:680px){
+    .thead{display:none}
+    .row{
+      grid-template-columns:34px 1fr auto auto;
+      grid-template-areas:
+        "rank hero total diff"
+        "rank stack stack stack"
+        "rank counts counts last";
+      row-gap:5px;padding:10px 12px;
+    }
+    .rank{grid-area:rank;align-self:start;padding-top:2px}
+    .hero{grid-area:hero}
+    .num.total{grid-area:total;align-self:center}
+    .diff-wrap{grid-area:diff;align-self:center}
+    .stack{grid-area:stack}
+    .counts{grid-area:counts;font-size:13px;display:flex;gap:12px;align-items:center}
+    .last{grid-area:last}
+    .num.buff,.num.nerf,.num.adj{display:none}
+    .ov-item .v{font-size:19px}
+    .ctl-label{width:100%}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>モバレ 調整回数ランキング</h1>
+  <p class="lead">公式パッチで各ヒーローがバフ・ナーフ・調整を受けた回数の集計です。データは開くたびに最新の patches.json を読み込み、取得できない場合は内蔵データ（2026/12/16時点）を表示します。</p>
+
+  <div id="loading" class="state">データを読み込んでいます…</div>
+
+  <main id="main" class="hidden">
+    <!-- 全体の概要（数値と年別バーはJSが埋める） -->
+    <section class="overview" aria-label="全体の概要">
+      <div class="ov-grid">
+        <div class="ov-item"><div class="v" id="ov-patches">–</div><div class="k">パッチ数</div></div>
+        <div class="ov-item"><div class="v" id="ov-changes">–</div><div class="k">変更総数</div></div>
+        <div class="ov-item"><div class="v" id="ov-heroes">–</div><div class="k">対象ヒーロー</div></div>
+        <div class="ov-item"><div class="v" id="ov-period" style="font-size:16px;padding-top:4px">–</div><div class="k">対象期間</div></div>
+      </div>
+      <div class="years">
+        <div class="cap">年別の変更件数</div>
+        <div class="year-bars" id="year-bars"></div>
+      </div>
+    </section>
+
+    <!-- 絞り込み・並び替え・検索（選択状態はJSの state が保持する） -->
+    <section class="controls" aria-label="絞り込みと並び替え">
+      <div class="ctl-row">
+        <span class="ctl-label">集計期間</span>
+        <div class="seg" id="period-seg" role="group" aria-label="集計期間">
+          <button type="button" data-period="all" aria-pressed="true">全期間</button>
+          <button type="button" data-period="3y" aria-pressed="false">直近3年</button>
+          <button type="button" data-period="1y" aria-pressed="false">直近1年</button>
+        </div>
+      </div>
+      <div class="ctl-row">
+        <span class="ctl-label">並び替え</span>
+        <div class="seg" id="sort-seg" role="group" aria-label="並び替え">
+          <button type="button" data-sort="total" aria-pressed="true">合計</button>
+          <button type="button" data-sort="buff" aria-pressed="false">バフ</button>
+          <button type="button" data-sort="nerf" aria-pressed="false">ナーフ</button>
+          <button type="button" data-sort="adj" aria-pressed="false">調整</button>
+          <button type="button" data-sort="diff" aria-pressed="false">差分</button>
+          <button type="button" data-sort="stale" aria-pressed="false">放置期間</button>
+        </div>
+        <button type="button" class="dir-btn" id="dir-btn" aria-label="昇順・降順を切り替え">降順 ↓</button>
+      </div>
+      <div class="ctl-row">
+        <span class="ctl-label">検索</span>
+        <div class="search"><input id="search" type="search" placeholder="ヒーロー名（和名・英語・カタカナ・ひらがな）" autocomplete="off"></div>
+        <span class="count-note" id="count-note"></span>
+      </div>
+    </section>
+
+    <!-- ランキング本体（行はJSが #rows に描画する） -->
+    <section class="table" aria-label="ヒーロー別調整回数">
+      <div class="thead">
+        <div style="text-align:center">順位</div><div>ヒーロー</div><div>内訳</div>
+        <div class="num">バフ</div><div class="num">ナーフ</div><div class="num">調整</div>
+        <div class="num">合計</div><div class="num">差分</div><div class="num">最後の変更</div>
+      </div>
+      <div id="rows"></div>
+      <div id="empty" class="state hidden" style="border:0;border-radius:0">該当するヒーローがいません</div>
+    </section>
+
+    <div class="legend">
+      <span><i style="background:var(--buff)"></i>バフ</span>
+      <span><i style="background:var(--nerf)"></i>ナーフ</span>
+      <span><i style="background:var(--adj)"></i>調整</span>
+      <span>差分 = バフ − ナーフ</span>
+    </div>
+    <p class="note" id="foot-note"></p>
+  </main>
+</div>
+
+<!-- ここからロジック: 対応表 → 内蔵データ → 集計 → 描画 → データ読み込み -->
+<script>
+"use strict";
+// ===== データ取得先・対応表 =====
+// ライブ取得先は GitHub 上のパッチ履歴。取得できない場合は下の EMBEDDED_* に切り替える。
+var DATA_URL = "https://raw.githubusercontent.com/Frog-Control/mlbb-draft-data/main/patches.json";
+
+// 和名対応表（英名→和名、表示・検索用）。内蔵スナップショットとは別の定数なので、
+// 週1の内蔵データ更新（EMBEDDED_* の差し替え）では消さないこと。
+// 対応表に無い名前（Classic表記等）は元の表記のまま表示する。
+var JP_NAMES = {
+"Aamon":"アモン","Akai":"ガイ","Aldous":"アルダス","Alice":"アリス",
+"Alpha":"アルファ","Alucard":"アルカード","Angela":"アンジェラ","Argus":"アルゴス",
+"Arlott":"アーロット","Atlas":"アテラス","Aulus":"アウルス","Aurora":"オーロラ",
+"Badang":"バターン","Balmond":"バルモンド","Bane":"ベイン","Barats":"バラッツ",
+"Baxia":"玄覇","Beatrix":"ビアトリクス","Belerick":"ベレリック","Benedetta":"ベラ",
+"Brody":"ブロディ","Bruno":"ブルーノ","Carmilla":"カーミラ","Cecilion":"セシリオン",
+"Chang'e":"嫦娥","Chip":"チップ","Chou":"シュウ","Cici":"シーシー",
+"Claude":"クラウド","Clint":"クリント","Cyclops":"サイクロプス","Diggie":"ディガー",
+"Dori":"ドリー","Dyrroth":"ディアス","Edith":"イーディス","Esmeralda":"エスメラルダ",
+"Estes":"エスタス","Eudora":"エウドラ","Fanny":"ファニー","Faramis":"ファラミス",
+"Floryn":"フローラ","Franco":"フランコ","Fredrinn":"フレッドリン","Freya":"フレイヤ",
+"Gatotkaca":"ガトートカチャ","Gloo":"グルー","Gord":"グールド","Granger":"グレンジャー",
+"Grock":"ガレック","Guinevere":"グィネヴィア","Gusion":"ゴセン","Hanabi":"ハナビ",
+"Hanzo":"半蔵","Harith":"ハリス","Harley":"ハーリー","Hayabusa":"隼",
+"Helcurt":"ハカート","Hilda":"ヒルダ","Hirara":"ヒララ","Hylos":"ヒロス",
+"Irithel":"エレシル","Ixia":"イクシア","Jawhead":"メタルヘッド","Johnson":"ジェイソン",
+"Joy":"ジョイ","Julian":"ジュリアン","Kadita":"カティタ","Kagura":"カグラ",
+"Kaja":"カチャ","Kalea":"カレア","Karina":"カリナ","Karrie":"キャリー",
+"Khaleed":"カレード","Khufra":"クッフラー","Kimmy":"ジミー","Lancelot":"ランスロット",
+"Lapu-Lapu":"ラプラプ","Layla":"ライラ","Leomord":"レオモルド","Lesley":"ラズリー",
+"Ling":"リン","Lolita":"ロイン","Lukas":"ルーカス","Lunox":"星夢",
+"Luo Yi":"ローイー","Lylia":"リリア","Marcel":"マルセル","Martis":"マーティス",
+"Masha":"マーシャ","Mathilda":"マチルダ","Melissa":"メリッサ","Minotaur":"ミノタウル",
+"Minsitthar":"マイシータール","Miya":"マイヤ","Moskov":"モスコブ","Nana":"ナナ",
+"Natalia":"ナタリア","Natan":"ニュート","Nolan":"ノーラン","Novaria":"ノヴァリア",
+"Obsidia":"アイーダ","Odette":"オデット","Paquito":"パキート","Pharsa":"ファーサ",
+"Phoveus":"フォヴィウス","Popol and Kupa":"ボボル＆クバ","Rafaela":"ラファエル","Roger":"ロジャー",
+"Ruby":"ルビー","Saber":"セイバー","Selena":"セリナ","Silvanna":"シルバンナ",
+"Sora":"ソラ","Sun":"悟空","Suyou":"粛遊","Terizla":"ディスラー",
+"Thamuz":"デームス","Tigreal":"ティグラル","Uranus":"ウラノス","Vale":"ヴェル",
+"Valentina":"バレンティナ","Valir":"ヴァリル","Vexana":"サナ","Wanwan":"琥珀",
+"X.Borg":"エックス","Xavier":"ザビエル","Yi Sun-shin":"イスンシン","Yin":"イン",
+"Yu Zhong":"ゾン","Yve":"イヴ","Zetian":"則天","Zhask":"ザスク",
+"Zhuxin":"燭心","Zilong":"子龍"
+};
+
+// 英名の読み（検索用のみ。表示は JP_NAMES の和名を主、英名を補助とする）
+var KANA = {
+"Aamon":"アーモン","Akai":"アカイ","Aldous":"アルドウス","Alice":"アリス","Alpha":"アルファ",
+"Alucard":"アルカード","Angela":"アンジェラ","Argus":"アーガス","Arlott":"アーロット","Atlas":"アトラス",
+"Aulus":"アウラス","Aurora":"オーロラ","Badang":"バダン","Balmond":"バルモンド","Bane":"ベイン",
+"Barats":"バラッツ","Baxia":"バクシア","Beatrix":"ベアトリクス","Belerick":"ベレリック","Benedetta":"ベネデッタ",
+"Brody":"ブロディ","Bruno":"ブルーノ","Carmilla":"カーミラ","Cecilion":"セシリオン","Chang'e":"チャンイー",
+"Chip":"チップ","Chou":"チョウ","Cici":"シシ","Claude":"クロード","Clint":"クリント",
+"Cyclops":"サイクロプス","Diggie":"ディギー","Dyrroth":"ディロス","Edith":"エディス","Esmeralda":"エスメラルダ",
+"Estes":"エステス","Eudora":"ユードラ","Fanny":"ファニー","Faramis":"ファラミス","Floryn":"フローリン",
+"Franco":"フランコ","Fredrinn":"フレドリン","Freya":"フレイヤ","Gatotkaca":"ガトートカチャ","Gloo":"グルー",
+"Gord":"ゴード","Granger":"グレンジャー","Grock":"グロック","Guinevere":"ギネヴィア","Gusion":"グシオン",
+"Hanabi":"ハナビ","Hanzo":"ハンゾウ","Harith":"ハリス","Harley":"ハーレイ","Hayabusa":"ハヤブサ",
+"Helcurt":"ヘルカート","Hilda":"ヒルダ","Hirara":"ヒララ","Hylos":"ヒーロス","Irithel":"イリテル",
+"Ixia":"イクシア","Jawhead":"ジョーヘッド","Johnson":"ジョンソン","Joy":"ジョイ","Julian":"ジュリアン",
+"Kadita":"カディータ","Kagura":"カグラ","Kaja":"カージャ","Kalea":"カレア","Karina":"カリナ",
+"Karrie":"キャリー","Khaleed":"カリード","Khufra":"クフラ","Kimmy":"キミー","Lancelot":"ランスロット",
+"Lapu-Lapu":"ラプラプ","Layla":"レイラ","Leomord":"レオモルド","Lesley":"レスリー","Ling":"リン",
+"Lolita":"ロリータ","Lukas":"ルーカス","Lunox":"ルノックス","Luo Yi":"ルオイー","Lylia":"リリア",
+"Marcel":"マルセル","Martis":"マルティス","Masha":"マーシャ","Mathilda":"マチルダ","Melissa":"メリッサ",
+"Minotaur":"ミノタウロス","Minsitthar":"ミンシター","Miya":"ミーヤ","Moskov":"モスコフ","Nana":"ナナ",
+"Natalia":"ナタリア","Natan":"ナタン","Nolan":"ノーラン","Novaria":"ノヴァリア","Obsidia":"オブシディア",
+"Odette":"オデット","Paquito":"パキート","Pharsa":"ファーサ","Phoveus":"フォヴェウス","Popol and Kupa":"ポポルとクパ",
+"Rafaela":"ラファエラ","Roger":"ロジャー","Ruby":"ルビー","Saber":"セイバー","Selena":"セレナ",
+"Silvanna":"シルヴァンナ","Sora":"ソラ","Sun":"スン","Suyou":"スーヨウ","Terizla":"テリズラ",
+"Thamuz":"タムズ","Tigreal":"ティグリアル","Uranus":"ウラヌス","Vale":"ヴァレ","Valentina":"ヴァレンティーナ",
+"Valir":"ヴァリール","Vexana":"ヴェクサナ","Wanwan":"ワンワン","X.Borg":"エックスボルグ","Xavier":"ザビエル",
+"Yi Sun-shin":"イスンシン","Yin":"イン","Yu Zhong":"ユージョン","Yve":"イヴ","Zetian":"ゼティアン",
+"Zhask":"ザスク","Zhuxin":"ジューシン","Zilong":"ジーロン"
+};
+
+// ===== 名前まわりの補助関数 =====
+// 検索用の読み（カタカナ）を引く。対応表に無い名前は括弧書きと「Classic 」接頭辞を外して再検索し、
+// それでも無ければ空文字を返す（その場合も和名・英名では検索できる）。
+function kanaOf(name){
+  if (KANA[name]) return KANA[name];
+  var base = name.replace(/（.*?）/g, "").replace(/^Classic\s+/, "").trim();
+  return KANA[base] || "";
+}
+// 「Classic」付きの名前は変換しないので、本体とは別枠で数える。
+function canonicalHeroName(name){
+  // 「（神話栄誉限定）」付きは別枠にせず、本体ヒーローに合算する
+  return String(name).replace(/[（(][^）)]*(?:神話栄誉|Mythical Honor|Honor)[^）)]*[）)]\s*$/i, "").trim();
+}
+// ヒーロー名をHTMLに埋める前のエスケープ（名前中の記号で表示が壊れないように）。
+function esc(s){
+  return String(s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+// 検索照合用の正規化: ひらがなをカタカナに寄せ、小文字化し、空白・記号・長音「ー」を落とす。
+// これで「らいら」「ライラ」「Layla」のような表記ゆれを同じ土俵で部分一致できる。
+function normalize(s){
+  s = String(s).replace(/[ぁ-ゖ]/g, function(c){
+    return String.fromCharCode(c.charCodeAt(0) + 0x60);
+  });
+  return s.toLowerCase().replace(/[\s\-'.・ー＆&]/g, "");
+}
+
+// ===== 内蔵スナップショット（週次差し替え対象はこの3定数のみ） =====
+// 内蔵スナップショット: GitHub patches.json（2026-12-16更新、全121パッチ）から
+// 集計に使う項目（パッチ日付・変更種別・ヒーロー名）だけを損失なく抜き出したもの。
+// EMBEDDED_ENTRIES の各要素は [日付, 種別(b=バフ/n=ナーフ/a=調整), ヒーロー名]。
+var EMBEDDED_UPDATED_AT = "2026-12-16";
+var EMBEDDED_PATCH_DATES = ["2026-12-16","2026-12-02","2026-11-11","2026-10-14","2026-09-16","2026-09-09","2026-08-25","2026-08-04","2026-07-02","2026-06-17","2026-05-14","2026-04-22","2026-03-11","2026-01-28","2025-12-31","2025-12-18","2025-11-27","2025-11-04","2025-10-24","2025-09-29","2025-09-17","2025-08-26","2025-08-05","2025-07-02","2025-06-18","2025-05-14","2025-04-22","2025-03-18","2025-02-13","2025-02-07","2025-02-01","2025-01-01","2024-12-18","2024-11-12","2024-11-05","2024-10-10","2024-09-25","2024-09-18","2024-08-08","2024-08-05","2024-07-31","2024-07-22","2024-06-26","2024-06-19","2024-05-27","2024-04-30","2024-04-23","2024-03-28","2024-03-13","2024-02-26","2024-01-31","2024-01-10","2023-12-27","2023-12-20","2023-11-14","2023-11-07","2023-10-19","2023-10-18","2023-09-19","2023-08-08","2023-06-26","2023-06-04","2023-05-16","2023-03-22","2023-02-14","2022-12-28","2022-12-23","2022-12-20","2022-11-30","2022-11-11","2022-11-07","2022-10-24","2022-09-20","2022-08-09","2022-07-12","2022-06-28","2022-05-23","2022-04-11","2022-03-29","2022-03-21","2022-02-21","2022-01-27","2022-01-17","2021-12-21","2021-11-25","2021-11-01","2021-10-26","2021-09-27","2021-09-21","2021-08-23","2021-07-19","2021-07-09","2021-06-14","2021-05-10","2021-04-12","2021-03-24","2021-03-15","2021-02-01","2021-01-12","2021-01-04","2020-12-15","2020-11-24","2020-11-05","2020-10-25","2020-10-11","2020-09-20","2020-08-25","2020-07-30","2020-07-14","2020-06-16","2020-05-12","2020-04-21","2020-03-18","2020-02-11","2020-01-14","2019-12-17","2019-11-19","2019-10-15","2019-08-20","2019-07-23","2019-06-27"];
+var EMBEDDED_ENTRIES = [["2026-12-16","b","Ruby"],["2026-12-16","b","Argus"],["2026-12-16","b","Uranus"],["2026-12-16","b","Lukas"],["2026-12-16","b","Aldous"],["2026-12-16","b","X.Borg"],["2026-12-16","b","Silvanna"],["2026-12-16","b","Yu Zhong"],["2026-12-16","b","Phoveus"],["2026-12-16","b","Edith"],["2026-12-16","b","Arlott"],["2026-12-16","b","Sora"],["2026-12-16","b","Alice"],["2026-12-16","b","Zilong"],["2026-12-16","b","Chou"],["2026-12-16","b","Lapu-Lapu"],["2026-12-16","b","Jawhead"],["2026-12-16","b","Thamuz"],["2026-12-16","b","Minsitthar"],["2026-12-16","b","Guinevere"],["2026-12-16","b","Esmeralda"],["2026-12-16","b","Terizla"],["2026-12-16","b","Benedetta"],["2026-12-16","b","Lancelot"],["2026-12-16","b","Melissa"],["2026-12-16","b","Wanwan"],["2026-12-16","b","Natan"],["2026-12-16","n","Masha"],["2026-12-16","n","Barats"],["2026-12-16","n","Paquito"],["2026-12-16","n","Cici"],["2026-12-16","n","Nolan"],["2026-12-16","n","Obsidia"],["2026-12-16","n","Kalea"],["2026-12-16","a","Freya"],["2026-12-16","a","Dyrroth"],["2026-12-16","a","Sun"],["2026-12-16","a","Fredrinn"],["2026-12-16","a","Angela"],["2026-12-16","a","Khufra"],["2026-12-02","b","Franco"],["2026-12-02","b","Freya"],["2026-12-02","b","Joy"],["2026-12-02","b","Mathilda"],["2026-12-02","b","Popol and Kupa"],["2026-12-02","a","Karrie"],["2026-11-11","b","Xavier"],["2026-11-11","b","Lunox"],["2026-11-11","b","Freya"],["2026-11-11","b","Aldous"],["2026-11-11","b","Kaja"],["2026-11-11","b","Melissa"],["2026-11-11","n","Gloo"],["2026-11-11","n","Masha"],["2026-11-11","n","Atlas"],["2026-11-11","a","Lukas"],["2026-11-11","a","Karrie"],["2026-11-11","a","Kagura"],["2026-11-11","a","Uranus"],["2026-10-14","b","Kalea"],["2026-10-14","n","Aulus"],["2026-10-14","n","Hirara"],["2026-10-14","n","Eudora"],["2026-10-14","n","Rafaela"],["2026-10-14","a","Khufra"],["2026-09-16","b","Aulus"],["2026-09-16","b","Argus"],["2026-09-16","b","Aldous"],["2026-09-16","b","Lukas"],["2026-09-16","b","Classic Akai"],["2026-09-16","b","Kalea"],["2026-09-16","b","Cici"],["2026-09-16","b","Alpha"],["2026-09-16","b","Kagura"],["2026-09-16","b","Edith"],["2026-09-16","b","Karina"],["2026-09-16","b","Kaja"],["2026-09-16","n","Classic Zilong"],["2026-09-16","n","Melissa"],["2026-09-16","n","Miya"],["2026-09-16","n","Hanabi"],["2026-09-16","n","Yi Sun-shin"],["2026-09-16","n","Paquito"],["2026-09-16","a","Odette"],["2026-09-16","a","Sun"],["2026-09-16","a","Marcel"],["2026-09-16","a","Kadita"],["2026-09-16","a","Hylos"],["2026-08-25","b","Hayabusa"],["2026-08-25","b","Obsidia"],["2026-08-25","n","Atlas"],["2026-08-25","a","Hanzo"],["2026-08-04","b","Novaria"],["2026-08-04","n","Gord"],["2026-07-02","b","Argus"],["2026-07-02","b","Aulus"],["2026-07-02","b","Esmeralda"],["2026-07-02","b","Eudora"],["2026-07-02","b","Melissa"],["2026-07-02","b","Minsitthar"],["2026-07-02","b","Nolan"],["2026-07-02","n","Akai"],["2026-07-02","n","Baxia"],["2026-07-02","n","Fredrinn"],["2026-07-02","n","Zhuxin"],["2026-06-17","b","Akai"],["2026-06-17","b","Angela"],["2026-06-17","b","Atlas"],["2026-06-17","b","Aulus"],["2026-06-17","b","Aurora"],["2026-06-17","b","Carmilla"],["2026-06-17","b","Chip"],["2026-06-17","b","Cici"],["2026-06-17","b","Edith"],["2026-06-17","b","Estes"],["2026-06-17","b","Eudora"],["2026-06-17","b","Floryn"],["2026-06-17","b","Gatotkaca"],["2026-06-17","b","Hylos"],["2026-06-17","b","Johnson"],["2026-06-17","b","Khufra"],["2026-06-17","b","Ling"],["2026-06-17","b","Mathilda"],["2026-06-17","b","Minotaur"],["2026-06-17","b","Rafaela"],["2026-06-17","b","Yin"],["2026-06-17","b","Alpha（神話栄誉限定）"],["2026-06-17","b","Cecilion（神話栄誉限定）"],["2026-06-17","b","Dyrroth（神話栄誉限定）"],["2026-06-17","b","Melissa（神話栄誉限定）"],["2026-06-17","n","Claude"],["2026-06-17","n","Freya"],["2026-06-17","n","Gloo"],["2026-06-17","n","Harley"],["2026-06-17","n","Leomord"],["2026-06-17","n","Paquito"],["2026-06-17","n","Phoveus"],["2026-06-17","n","Suyou"],["2026-06-17","a","Argus"],["2026-06-17","a","Balmond"],["2026-06-17","a","Diggie"],["2026-06-17","a","Grock"],["2026-06-17","a","Hanzo"],["2026-06-17","a","Hilda"],["2026-06-17","a","Kalea"],["2026-06-17","a","Khaleed"],["2026-06-17","a","Marcel"],["2026-06-17","a","Ruby"],["2026-06-17","a","Saber"],["2026-06-17","a","Tigreal"],["2026-06-17","a","Zhuxin"],["2026-06-17","a","Layla"],["2026-05-14","b","Belerick"],["2026-05-14","b","Aulus"],["2026-05-14","b","Paquito"],["2026-05-14","b","Chou"],["2026-05-14","n","Harley"],["2026-04-22","b","Bruno"],["2026-04-22","b","Dyrroth"],["2026-04-22","b","Harith"],["2026-04-22","b","Melissa"],["2026-04-22","b","Terizla"],["2026-04-22","b","Wanwan"],["2026-04-22","n","Claude"],["2026-04-22","n","Hanabi"],["2026-04-22","n","Karrie"],["2026-04-22","n","Natan"],["2026-04-22","n","Sora"],["2026-04-22","a","Bane"],["2026-04-22","a","Beatrix"],["2026-04-22","a","Brody"],["2026-04-22","a","Cici"],["2026-04-22","a","Clint"],["2026-04-22","a","Irithel"],["2026-04-22","a","Ixia"],["2026-04-22","a","Layla"],["2026-04-22","a","Lesley"],["2026-04-22","a","Marcel"],["2026-04-22","a","Miya"],["2026-04-22","a","Moskov"],["2026-04-22","a","Obsidia"],["2026-04-22","a","Popol and Kupa"],["2026-03-11","b","Aurora"],["2026-03-11","b","Eudora"],["2026-03-11","b","Gord"],["2026-03-11","b","Hilda"],["2026-03-11","b","Kagura"],["2026-03-11","b","Luo Yi"],["2026-03-11","b","Lylia"],["2026-03-11","b","Nana"],["2026-03-11","b","Novaria"],["2026-03-11","b","Phoveus"],["2026-03-11","b","Vale"],["2026-03-11","b","Valir"],["2026-03-11","b","Zhask"],["2026-03-11","n","Freya"],["2026-03-11","n","Gloo"],["2026-03-11","n","Ixia"],["2026-03-11","n","Pharsa"],["2026-03-11","n","Selena"],["2026-03-11","n","Yve"],["2026-03-11","a","Cecilion"],["2026-03-11","a","Chang'e"],["2026-03-11","a","Claude"],["2026-03-11","a","Cyclops"],["2026-03-11","a","Faramis"],["2026-03-11","a","Kadita"],["2026-03-11","a","Kimmy"],["2026-03-11","a","Lunox"],["2026-03-11","a","Obsidia"],["2026-03-11","a","Odette"],["2026-03-11","a","Saber"],["2026-03-11","a","Valentina"],["2026-03-11","a","Vexana"],["2026-03-11","a","Xavier"],["2026-03-11","a","Yi Sun-shin"],["2026-03-11","a","Zetian"],["2026-03-11","a","Zhuxin"],["2026-01-28","b","Floryn"],["2026-01-28","b","Hanzo"],["2026-01-28","b","Lukas"],["2026-01-28","b","Miya"],["2026-01-28","b","Suyou"],["2026-01-28","n","Aamon"],["2026-01-28","n","Leomord"],["2026-01-28","n","Sora"],["2026-01-28","n","Yu Zhong"],["2026-01-28","a","Eudora"],["2025-12-31","b","Akai"],["2025-12-31","b","Barats"],["2025-12-31","b","Ling"],["2025-12-31","b","Minsitthar"],["2025-12-31","n","Baxia"],["2025-12-31","n","Kalea"],["2025-12-31","n","Lancelot"],["2025-12-31","n","Lapu-Lapu"],["2025-12-31","n","Yve"],["2025-12-18","b","Atlas"],["2025-12-18","b","Aurora"],["2025-12-18","b","Barats"],["2025-12-18","b","Estes"],["2025-12-18","b","Freya"],["2025-12-18","b","Johnson"],["2025-12-18","b","Khufra"],["2025-12-18","b","Leomord"],["2025-12-18","b","Lolita"],["2025-12-18","b","Lukas"],["2025-12-18","b","Lylia"],["2025-12-18","b","Miya"],["2025-12-18","b","Paquito"],["2025-12-18","b","Rafaela"],["2025-12-18","b","Tigreal"],["2025-12-18","b","Zetian"],["2025-12-18","b","Zilong"],["2025-12-18","n","Gatotkaca"],["2025-12-18","n","Granger"],["2025-12-18","n","Grock"],["2025-12-18","n","Harith"],["2025-12-18","n","Hayabusa"],["2025-12-18","a","Sora"],["2025-12-18","a","Angela"],["2025-12-18","a","Nana"],["2025-12-18","a","Zhuxin"],["2025-11-27","b","Cecilion"],["2025-11-27","b","Clint"],["2025-11-27","b","Freya"],["2025-11-27","b","Hilda"],["2025-11-27","b","Julian"],["2025-11-27","b","Nolan"],["2025-11-27","b","Suyou"],["2025-11-27","n","Cici"],["2025-11-27","n","Kimmy"],["2025-11-27","n","Lancelot"],["2025-11-04","b","Hilda"],["2025-11-04","b","Xavier"],["2025-11-04","b","Minotaur"],["2025-11-04","b","Atlas"],["2025-11-04","b","Benedetta"],["2025-11-04","b","Martis"],["2025-11-04","b","Balmond"],["2025-11-04","b","Harley"],["2025-11-04","b","Faramis"],["2025-11-04","b","Thamuz"],["2025-11-04","b","Layla"],["2025-11-04","n","Alucard"],["2025-11-04","n","Yi Sun-shin"],["2025-11-04","n","Arlott"],["2025-11-04","n","Cici"],["2025-11-04","n","Natan"],["2025-11-04","n","Irithel"],["2025-11-04","n","Bane"],["2025-11-04","a","Freya"],["2025-11-04","a","Chang'e"],["2025-11-04","a","Obsidia"],["2025-10-24","b","Thamuz"],["2025-10-24","b","Layla"],["2025-10-24","a","Bane"],["2025-09-29","b","Alice"],["2025-09-17","b","Angela"],["2025-09-17","b","Bane"],["2025-09-17","b","Thamuz"],["2025-09-17","b","Silvanna"],["2025-09-17","b","Chip"],["2025-09-17","n","Floryn"],["2025-09-17","n","Kimmy"],["2025-09-17","a","Obsidia"],["2025-09-17","a","Alice"],["2025-09-17","a","Cici"],["2025-08-26","b","Grock"],["2025-08-26","b","Guinevere"],["2025-08-26","b","Vexana"],["2025-08-26","b","Yve"],["2025-08-26","b","Lylia"],["2025-08-26","n","Lancelot"],["2025-08-26","n","Yi Sun-shin"],["2025-08-05","b","Carmilla"],["2025-08-05","b","Yve"],["2025-08-05","a","Grock"],["2025-07-02","n","Kimmy"],["2025-07-02","n","Kalea"],["2025-07-02","n","Baxia"],["2025-07-02","n","Joy"],["2025-07-02","n","Granger"],["2025-07-02","n","Uranus"],["2025-07-02","n","Lapu-Lapu"],["2025-07-02","n","Wanwan"],["2025-07-02","n","Badang"],["2025-07-02","a","X.Borg"],["2025-06-18","b","Aamon"],["2025-06-18","b","Arlott"],["2025-06-18","b","Lesley"],["2025-06-18","b","Ixia"],["2025-06-18","b","Bruno"],["2025-06-18","b","Natan"],["2025-06-18","b","Lylia"],["2025-06-18","b","Kadita"],["2025-06-18","b","Kagura"],["2025-06-18","b","Odette"],["2025-06-18","b","Roger"],["2025-06-18","b","Helcurt"],["2025-06-18","b","Gusion"],["2025-06-18","b","Nolan"],["2025-06-18","b","Yu Zhong"],["2025-06-18","b","Minsitthar"],["2025-06-18","b","X.Borg"],["2025-06-18","b","Uranus"],["2025-06-18","b","Lapu-Lapu"],["2025-06-18","b","Terizla"],["2025-06-18","b","Paquito"],["2025-06-18","b","Ruby"],["2025-06-18","b","Aldous"],["2025-06-18","b","Esmeralda"],["2025-06-18","b","Ling"],["2025-06-18","b","Khufra"],["2025-06-18","b","Minotaur"],["2025-06-18","b","Atlas"],["2025-06-18","b","Guinevere"],["2025-06-18","b","Vale"],["2025-06-18","b","Alucard"],["2025-06-18","b","Sun"],["2025-06-18","b","Saber"],["2025-06-18","n","Kalea"],["2025-06-18","n","Lukas"],["2025-06-18","n","Hayabusa"],["2025-06-18","n","Kimmy"],["2025-06-18","n","Selena"],["2025-06-18","n","Zhuxin"],["2025-06-18","n","Luo Yi"],["2025-06-18","n","Chip"],["2025-06-18","n","Mathilda"],["2025-06-18","n","Angela"],["2025-06-18","n","Baxia"],["2025-06-18","n","Hanzo"],["2025-06-18","n","Freya"],["2025-06-18","n","Alpha"],["2025-06-18","n","Jawhead"],["2025-06-18","n","Julian"],["2025-06-18","a","Zetian"],["2025-06-18","a","Rafaela"],["2025-06-18","a","Lunox"],["2025-06-18","a","Fanny"],["2025-06-18","a","Estes"],["2025-06-18","a","Floryn"],["2025-06-18","a","Barats"],["2025-05-14","b","Gord"],["2025-05-14","b","Yi Sun-shin"],["2025-05-14","b","Diggie"],["2025-05-14","n","Joy"],["2025-05-14","a","Kimmy"],["2025-05-14","a","Chang'e"],["2025-04-22","b","Yi Sun-shin"],["2025-04-22","b","Valir"],["2025-04-22","b","Leomord"],["2025-04-22","b","Gord"],["2025-04-22","b","Natan"],["2025-04-22","b","Clint"],["2025-04-22","b","Fredrinn"],["2025-04-22","b","Jawhead"],["2025-04-22","b","Novaria"],["2025-04-22","b","Kaja"],["2025-04-22","b","X.Borg"],["2025-04-22","b","Balmond"],["2025-04-22","n","Fanny"],["2025-04-22","n","Harith"],["2025-04-22","n","Suyou"],["2025-04-22","n","Granger"],["2025-04-22","n","Cecilion"],["2025-04-22","a","Kimmy"],["2025-04-22","a","Gloo"],["2025-03-18","b","Pharsa"],["2025-03-18","b","Brody"],["2025-03-18","b","Johnson"],["2025-03-18","b","Akai"],["2025-03-18","b","Natalia"],["2025-03-18","b","Minotaur"],["2025-03-18","b","Argus"],["2025-03-18","b","Beatrix"],["2025-03-18","b","Eudora"],["2025-03-18","n","Hanzo"],["2025-03-18","n","Melissa"],["2025-03-18","n","Hayabusa"],["2025-03-18","n","Badang"],["2025-03-18","n","Miya"],["2025-03-18","a","Kalea"],["2025-03-18","a","Lukas"],["2025-03-18","a","Zhuxin"],["2025-03-18","a","Julian"],["2025-02-13","b","Selena"],["2025-02-13","b","Cici"],["2025-02-13","b","Karrie"],["2025-02-13","b","Novaria"],["2025-02-13","b","Esmeralda"],["2025-02-13","b","Uranus"],["2025-02-13","b","Baxia"],["2025-02-13","b","Barats"],["2025-02-13","n","Layla"],["2025-02-13","n","Granger"],["2025-02-13","n","Sun"],["2025-02-13","a","Hanzo"],["2025-02-13","a","Hanabi"],["2025-01-01","b","Karrie"],["2025-01-01","b","Cici"],["2025-01-01","n","Harith"],["2025-01-01","n","Hilda"],["2024-12-18","b","Sun"],["2024-12-18","b","Argus"],["2024-12-18","b","Aulus"],["2024-12-18","b","Zilong"],["2024-12-18","b","Badang"],["2024-12-18","b","Harith"],["2024-12-18","b","Dyrroth"],["2024-12-18","b","Cici"],["2024-12-18","b","Lancelot"],["2024-12-18","b","Karrie"],["2024-12-18","b","Irithel"],["2024-12-18","n","Bruno"],["2024-12-18","n","Fanny"],["2024-12-18","n","Cecilion"],["2024-12-18","a","Lukas"],["2024-12-18","a","Alucard"],["2024-11-12","b","Claude"],["2024-11-12","n","Suyou"],["2024-11-12","n","Miya"],["2024-11-05","b","Cyclops"],["2024-11-05","b","Joy"],["2024-11-05","b","Fanny"],["2024-11-05","b","Xavier"],["2024-11-05","b","Kadita"],["2024-11-05","b","Guinevere"],["2024-11-05","b","Lapu-Lapu"],["2024-11-05","b","Hilda"],["2024-11-05","b","Fredrinn"],["2024-11-05","b","Karina"],["2024-11-05","b","Brody"],["2024-11-05","b","Pharsa"],["2024-11-05","b","Gord"],["2024-11-05","n","Chip"],["2024-11-05","n","Khaleed"],["2024-11-05","n","Gatotkaca"],["2024-11-05","n","Vale"],["2024-11-05","n","Tigreal"],["2024-11-05","n","Vexana"],["2024-11-05","n","Grock"],["2024-11-05","n","Lesley"],["2024-11-05","n","Martis"],["2024-11-05","n","Khufra"],["2024-11-05","n","Yu Zhong"],["2024-11-05","n","Edith"],["2024-11-05","n","Ruby"],["2024-11-05","n","Ling"],["2024-11-05","n","Aurora"],["2024-11-05","n","Phoveus"],["2024-11-05","a","Granger"],["2024-11-05","a","Clint"],["2024-09-25","b","Zhuxin"],["2024-09-18","b","Nolan"],["2024-09-18","b","Balmond"],["2024-09-18","b","Arlott"],["2024-09-18","b","Natalia"],["2024-09-18","b","Grock"],["2024-09-18","b","Claude"],["2024-09-18","b","Alice"],["2024-09-18","b","Cecilion"],["2024-09-18","n","Terizla"],["2024-09-18","n","Zhask"],["2024-09-18","n","Hylos"],["2024-09-18","n","Roger"],["2024-09-18","n","Julian"],["2024-09-18","n","Hayabusa"],["2024-09-18","n","Popol and Kupa"],["2024-09-18","n","Lolita"],["2024-09-18","a","Suyou"],["2024-09-18","a","Zhuxin"],["2024-09-18","a","Chip"],["2024-09-18","a","Mathilda"],["2024-09-18","a","Edith"],["2024-07-31","b","Cici"],["2024-07-31","b","Thamuz"],["2024-07-31","b","Karrie"],["2024-07-31","b","Martis"],["2024-07-31","b","Guinevere"],["2024-07-31","n","Ling"],["2024-07-31","n","Helcurt"],["2024-07-31","a","Phoveus"],["2024-07-31","a","Zhask"],["2024-07-31","a","Masha"],["2024-07-31","a","Dyrroth"],["2024-07-22","a","Zhuxin"],["2024-06-26","b","Leomord"],["2024-06-26","b","Aurora"],["2024-06-26","n","Xavier"],["2024-06-26","n","Roger"],["2024-06-26","n","Harith"],["2024-06-26","n","Moskov"],["2024-06-26","n","Claude"],["2024-06-19","b","Zhask"],["2024-06-19","b","Chou"],["2024-06-19","b","Xavier"],["2024-06-19","b","Aulus"],["2024-06-19","b","Leomord"],["2024-06-19","b","Bane"],["2024-06-19","b","Kagura"],["2024-06-19","b","Yve"],["2024-06-19","b","Aurora"],["2024-06-19","b","Hayabusa"],["2024-06-19","b","Cecilion"],["2024-06-19","b","Alice"],["2024-06-19","b","Gloo"],["2024-06-19","b","Badang"],["2024-06-19","b","Jawhead"],["2024-06-19","b","Beatrix"],["2024-06-19","b","Wanwan"],["2024-06-19","b","Clint"],["2024-06-19","b","Atlas"],["2024-06-19","b","Rafaela"],["2024-06-19","n","Fredrinn"],["2024-06-19","n","Moskov"],["2024-06-19","n","Natan"],["2024-06-19","n","Novaria"],["2024-06-19","n","Luo Yi"],["2024-06-19","n","Esmeralda"],["2024-06-19","n","Diggie"],["2024-06-19","n","Lunox"],["2024-06-19","a","Baxia"],["2024-06-19","a","Nana"],["2024-06-19","a","Vale"],["2024-05-27","b","Aamon"],["2024-05-27","b","Gusion"],["2024-05-27","b","Joy"],["2024-05-27","b","Julian"],["2024-05-27","b","Chip"],["2024-05-27","n","Barats"],["2024-05-27","n","Fredrinn"],["2024-05-27","n","Roger"],["2024-05-27","n","Harith"],["2024-04-23","b","Chip"],["2024-04-23","b","Harith"],["2024-04-23","b","Ling"],["2024-04-23","b","Julian"],["2024-04-23","b","Hayabusa"],["2024-04-23","b","Lolita"],["2024-04-23","b","Gloo"],["2024-04-23","b","Miya"],["2024-04-23","b","Layla"],["2024-04-23","b","Lunox"],["2024-04-23","b","Yve"],["2024-04-23","b","Pharsa"],["2024-04-23","b","Khaleed"],["2024-04-23","b","Alucard"],["2024-04-23","b","Alice"],["2024-04-23","b","Karina"],["2024-04-23","b","Lancelot"],["2024-04-23","b","Roger"],["2024-04-23","b","Fanny"],["2024-04-23","b","Bane"],["2024-04-23","b","Aamon"],["2024-04-23","b","Gusion"],["2024-04-23","b","Harley"],["2024-04-23","b","Yi Sun-shin"],["2024-04-23","b","Selena"],["2024-04-23","b","Silvanna"],["2024-04-23","b","Akai"],["2024-04-23","b","Esmeralda"],["2024-04-23","b","Hylos"],["2024-04-23","b","Uranus"],["2024-04-23","b","Tigreal"],["2024-04-23","b","Johnson"],["2024-04-23","b","Franco"],["2024-04-23","b","Terizla"],["2024-04-23","b","Carmilla"],["2024-04-23","b","Hilda"],["2024-04-23","b","Grock"],["2024-04-23","b","Khufra"],["2024-04-23","b","Atlas"],["2024-04-23","b","Edith"],["2024-04-23","b","Belerick"],["2024-04-23","b","Gatotkaca"],["2024-04-23","b","Barats"],["2024-04-23","b","Fredrinn"],["2024-04-23","b","Baxia"],["2024-04-23","n","Karrie"],["2024-04-23","n","Minotaur"],["2024-04-23","n","Mathilda"],["2024-04-23","n","Joy"],["2024-04-23","a","Masha"],["2024-04-23","a","Saber"],["2024-04-23","a","Jawhead"],["2024-04-23","a","Natan"],["2024-03-28","b","Masha"],["2024-03-28","b","Miya"],["2024-03-28","n","Ruby"],["2024-03-28","n","Tigreal"],["2024-03-28","n","Melissa"],["2024-03-13","b","Masha"],["2024-03-13","b","Silvanna"],["2024-03-13","b","Paquito"],["2024-03-13","b","Hayabusa"],["2024-03-13","b","Irithel"],["2024-03-13","b","Granger"],["2024-03-13","b","Argus"],["2024-03-13","n","Natan"],["2024-03-13","n","Vexana"],["2024-03-13","n","Guinevere"],["2024-03-13","n","Diggie"],["2024-03-13","n","Karrie"],["2024-03-13","n","Brody"],["2024-03-13","a","Layla"],["2024-03-13","a","Miya"],["2024-03-13","a","Bruno"],["2024-03-13","a","Clint"],["2024-03-13","a","Lesley"],["2024-03-13","a","Hanabi"],["2024-03-13","a","Claude"],["2024-03-13","a","Wanwan"],["2024-03-13","a","Popol and Kupa"],["2024-03-13","a","Beatrix"],["2024-03-13","a","Melissa"],["2024-03-13","a","Ixia"],["2024-02-26","b","Hayabusa"],["2024-02-26","b","Fredrinn"],["2024-02-26","b","Melissa"],["2024-02-26","b","Moskov"],["2024-02-26","b","Miya"],["2024-02-26","n","Nana"],["2024-02-26","n","Aurora"],["2024-02-26","a","Edith"],["2024-01-31","b","Sun"],["2024-01-31","b","Paquito"],["2024-01-31","b","Ixia"],["2024-01-31","b","Edith"],["2024-01-31","b","Argus"],["2024-01-31","b","Minsitthar"],["2024-01-31","b","Jawhead"],["2024-01-31","n","Nolan"],["2024-01-31","n","Lunox"],["2024-01-31","n","Wanwan"],["2024-01-31","n","Karrie"],["2024-01-31","a","Hanabi"],["2024-01-31","a","Arlott"],["2024-01-10","b","Moskov"],["2024-01-10","b","Pharsa"],["2024-01-10","b","Yve"],["2024-01-10","b","Yin"],["2024-01-10","n","Alice"],["2024-01-10","n","Brody"],["2024-01-10","n","Claude"],["2024-01-10","a","Melissa"],["2024-01-10","a","Fanny"],["2023-12-27","n","Balmond"],["2023-12-27","a","Cici"],["2023-12-20","b","Balmond"],["2023-12-20","b","Nana"],["2023-12-20","b","Vexana"],["2023-12-20","b","Vale"],["2023-12-20","b","Barats"],["2023-12-20","b","Alice"],["2023-12-20","b","Lunox"],["2023-12-20","b","Selena"],["2023-12-20","b","Dyrroth"],["2023-12-20","b","Kimmy"],["2023-12-20","b","Yin"],["2023-12-20","n","Joy"],["2023-12-20","n","Bruno"],["2023-12-20","n","Guinevere"],["2023-12-20","n","Terizla"],["2023-12-20","a","Lancelot"],["2023-12-20","a","Masha"],["2023-12-20","a","Moskov"],["2023-11-14","a","Masha"],["2023-11-14","a","Khaleed"],["2023-11-14","a","Nolan"],["2023-11-07","b","Masha"],["2023-11-07","b","Argus"],["2023-11-07","b","Roger"],["2023-11-07","b","Khaleed"],["2023-11-07","b","Chang'e"],["2023-11-07","b","Tigreal"],["2023-11-07","b","Harith"],["2023-11-07","b","Minsitthar"],["2023-11-07","b","Guinevere"],["2023-11-07","b","Yve"],["2023-11-07","b","Gusion"],["2023-11-07","b","Julian"],["2023-11-07","b","Cecilion"],["2023-11-07","b","Arlott"],["2023-11-07","b","Thamuz"],["2023-11-07","b","Natan"],["2023-11-07","b","Lesley"],["2023-11-07","b","Esmeralda"],["2023-11-07","b","Ling"],["2023-11-07","n","Valentina"],["2023-11-07","n","Nolan"],["2023-11-07","n","Terizla"],["2023-11-07","n","Fanny"],["2023-11-07","n","Mathilda"],["2023-11-07","n","Angela"],["2023-11-07","n","Rafaela"],["2023-11-07","n","Irithel"],["2023-11-07","n","Baxia"],["2023-11-07","a","Moskov"],["2023-11-07","a","Joy"],["2023-11-07","a","Alucard"],["2023-10-18","a","Mathilda"],["2023-10-18","a","Rafaela"],["2023-10-18","a","Angela"],["2023-10-18","a","Ixia"],["2023-10-18","a","Wanwan"],["2023-10-18","a","Arlott"],["2023-10-18","a","Aldous"],["2023-10-18","a","Fredrinn"],["2023-10-18","a","Terizla"],["2023-10-18","a","Edith"],["2023-10-18","a","Odette"],["2023-09-19","b","Mathilda"],["2023-09-19","b","Rafaela"],["2023-09-19","b","Yu Zhong"],["2023-09-19","b","Phoveus"],["2023-09-19","b","Julian"],["2023-09-19","b","Benedetta"],["2023-09-19","b","Aamon"],["2023-09-19","b","Akai"],["2023-09-19","b","Barats"],["2023-09-19","b","Baxia"],["2023-09-19","b","Minotaur"],["2023-09-19","b","Lylia"],["2023-09-19","b","Luo Yi"],["2023-09-19","b","Cyclops"],["2023-09-19","b","Ixia"],["2023-09-19","b","Popol and Kupa"],["2023-09-19","b","Melissa"],["2023-09-19","n","Bruno"],["2023-09-19","n","Claude"],["2023-09-19","n","Lesley"],["2023-09-19","n","Fanny"],["2023-09-19","n","Paquito"],["2023-09-19","n","Kadita"],["2023-09-19","n","Valentina"],["2023-09-19","n","Yve"],["2023-09-19","a","Nolan"],["2023-09-19","a","Lolita"],["2023-09-19","a","Floryn"],["2023-09-19","a","Estes"],["2023-09-19","a","Diggie"],["2023-09-19","a","Angela"],["2023-09-19","a","Johnson"],["2023-09-19","a","Wanwan"],["2023-09-19","a","Beatrix"],["2023-09-19","a","Miya"],["2023-08-08","b","Natalia"],["2023-08-08","b","Aulus"],["2023-08-08","b","Alucard"],["2023-08-08","b","Yu Zhong"],["2023-08-08","b","Ixia"],["2023-08-08","b","Irithel"],["2023-08-08","b","Odette"],["2023-08-08","b","Lylia"],["2023-08-08","b","Zilong"],["2023-08-08","b","Leomord"],["2023-08-08","b","Ruby"],["2023-08-08","b","Xavier"],["2023-08-08","n","Ling"],["2023-08-08","n","Yve"],["2023-08-08","n","Alpha"],["2023-08-08","n","Freya"],["2023-08-08","n","Arlott"],["2023-08-08","a","Nana"],["2023-08-08","a","Vexana"],["2023-08-08","a","Aldous"],["2023-08-08","a","Alice"],["2023-08-08","a","Faramis"],["2023-06-26","a","Ixia"],["2023-06-26","a","Harley"],["2023-06-26","a","Odette"],["2023-06-26","a","Chang'e"],["2023-06-26","a","Gord"],["2023-06-26","a","Valir"],["2023-06-26","a","Aamon"],["2023-06-26","a","Benedetta"],["2023-06-26","a","Lancelot"],["2023-06-26","a","Paquito"],["2023-06-26","a","Tigreal"],["2023-06-26","a","Franco"],["2023-06-26","a","Badang"],["2023-06-26","a","Melissa"],["2023-06-26","a","Eudora"],["2023-06-26","a","Ruby"],["2023-06-26","a","Alucard"],["2023-06-26","a","Silvanna"],["2023-06-26","a","Beatrix"],["2023-06-26","a","Faramis"],["2023-06-04","a","Balmond"],["2023-06-04","a","Joy"],["2023-06-04","a","Arlott"],["2023-06-04","a","Wanwan"],["2023-06-04","a","Novaria"],["2023-06-04","a","Angela"],["2023-06-04","a","Bane"],["2023-06-04","a","Gloo"],["2023-05-16","b","Minotaur"],["2023-05-16","b","Hylos"],["2023-05-16","b","Alpha"],["2023-05-16","b","Bane"],["2023-05-16","b","Silvanna"],["2023-05-16","b","Gatotkaca"],["2023-05-16","b","Phoveus"],["2023-05-16","b","Carmilla"],["2023-05-16","b","Guinevere"],["2023-05-16","b","Uranus"],["2023-05-16","n","Arlott"],["2023-05-16","n","Joy"],["2023-05-16","n","Faramis"],["2023-05-16","n","Kimmy"],["2023-05-16","n","Lapu-Lapu"],["2023-05-16","n","Kaja"],["2023-05-16","n","Pharsa"],["2023-05-16","n","Gloo"],["2023-05-16","a","Novaria"],["2023-05-16","a","Valentina"],["2023-05-16","a","Terizla"],["2023-03-22","a","Minsitthar"],["2023-03-22","a","Joy"],["2023-03-22","a","Freya"],["2023-03-22","a","Layla"],["2023-03-22","a","Wanwan"],["2023-03-22","a","Badang"],["2023-03-22","a","Esmeralda"],["2023-03-22","a","Eudora"],["2023-03-22","a","Lesley"],["2023-03-22","a","Paquito"],["2023-03-22","a","Fredrinn"],["2023-02-14","a","Arlott"],["2023-02-14","a","Hanabi"],["2023-02-14","a","Natan"],["2023-02-14","a","Karrie"],["2023-02-14","a","Moskov"],["2023-02-14","a","Julian"],["2023-02-14","a","Edith"],["2023-02-14","a","Paquito"],["2023-02-14","a","Cyclops"],["2023-02-14","a","Esmeralda"],["2023-02-14","a","Gloo"],["2023-02-14","a","Yve"],["2023-02-14","a","Lapu-Lapu"],["2023-02-14","a","Hayabusa"],["2023-02-14","a","Fanny"],["2023-02-14","a","Yin"],["2022-12-28","b","Hanabi"],["2022-12-28","b","Claude"],["2022-12-23","n","Wanwan"],["2022-12-23","n","Xavier"],["2022-12-20","b","Natan"],["2022-12-20","b","Layla"],["2022-12-20","b","Moskov"],["2022-12-20","b","Xavier"],["2022-12-20","b","Gloo"],["2022-12-20","b","Minotaur"],["2022-12-20","b","Karrie"],["2022-12-20","b","Popol and Kupa"],["2022-12-20","b","Miya"],["2022-12-20","b","Brody"],["2022-12-20","b","Thamuz"],["2022-12-20","b","Alucard"],["2022-12-20","n","Yi Sun-shin"],["2022-12-20","n","Wanwan"],["2022-12-20","n","Beatrix"],["2022-12-20","n","Claude"],["2022-12-20","n","Kimmy"],["2022-12-20","n","Sun"],["2022-12-20","n","Valentina"],["2022-12-20","n","Leomord"],["2022-12-20","n","Carmilla"],["2022-12-20","n","Fanny"],["2022-12-20","n","Joy"],["2022-12-20","a","Hanabi"],["2022-12-20","a","Clint"],["2022-12-20","a","Zhask"],["2022-12-20","a","Silvanna"],["2022-12-20","a","Mathilda"],["2022-11-30","b","Yve"],["2022-11-30","b","Bane"],["2022-11-30","b","Hylos"],["2022-11-30","n","Kaja"],["2022-11-30","n","Martis"],["2022-11-30","n","Paquito"],["2022-11-30","n","Benedetta"],["2022-11-30","n","Akai"],["2022-11-30","n","Diggie"],["2022-11-30","n","Pharsa"],["2022-11-30","n","Lylia"],["2022-11-30","n","Lesley"],["2022-11-30","a","Alucard"],["2022-11-30","a","Hilda"],["2022-11-30","a","Belerick"],["2022-11-30","a","Alice"],["2022-11-30","a","Lapu-Lapu"],["2022-11-30","a","Khaleed"],["2022-11-11","b","Roger"],["2022-11-11","a","Aulus"],["2022-11-07","b","Lesley"],["2022-11-07","b","Fredrinn"],["2022-11-07","b","Carmilla"],["2022-11-07","b","Kaja"],["2022-11-07","b","Minotaur"],["2022-11-07","b","Floryn"],["2022-11-07","b","Aulus"],["2022-11-07","b","Khaleed"],["2022-11-07","b","Alice"],["2022-11-07","b","Odette"],["2022-11-07","b","Lapu-Lapu"],["2022-11-07","b","Luo Yi"],["2022-11-07","b","Vexana"],["2022-11-07","b","X.Borg"],["2022-11-07","b","Yin"],["2022-11-07","b","Gatotkaca"],["2022-11-07","b","Edith"],["2022-11-07","b","Baxia"],["2022-11-07","b","Belerick"],["2022-11-07","b","Granger"],["2022-11-07","n","Faramis"],["2022-11-07","n","Gusion"],["2022-11-07","n","Melissa"],["2022-11-07","n","Atlas"],["2022-11-07","a","Joy"],["2022-11-07","a","Yve"],["2022-11-07","a","Zhask"],["2022-11-07","a","Harley"],["2022-10-24","b","Leomord"],["2022-10-24","b","Martis"],["2022-10-24","b","Harith"],["2022-10-24","b","Hayabusa"],["2022-10-24","b","Terizla"],["2022-10-24","b","Barats"],["2022-10-24","b","Beatrix"],["2022-10-24","n","Balmond"],["2022-10-24","n","Valentina"],["2022-10-24","n","Esmeralda"],["2022-10-24","n","Paquito"],["2022-10-24","n","Selena"],["2022-10-24","a","Hylos"],["2022-10-24","a","Akai"],["2022-10-24","a","Julian"],["2022-09-20","b","Alice"],["2022-09-20","b","Minsitthar"],["2022-09-20","b","Pharsa"],["2022-09-20","b","Valir"],["2022-09-20","b","Bruno"],["2022-09-20","b","Fredrinn"],["2022-09-20","b","Granger"],["2022-09-20","b","Lapu-Lapu"],["2022-09-20","b","Bane"],["2022-09-20","b","Jawhead"],["2022-09-20","n","Beatrix"],["2022-09-20","n","Wanwan"],["2022-09-20","n","Natalia"],["2022-09-20","n","Valentina"],["2022-09-20","n","Yin"],["2022-09-20","n","Faramis"],["2022-09-20","n","Johnson"],["2022-09-20","n","Julian"],["2022-09-20","n","Masha"],["2022-09-20","n","Fanny"],["2022-09-20","n","Aldous"],["2022-09-20","a","Lesley"],["2022-09-20","a","Gusion"],["2022-09-20","a","Moskov"],["2022-09-20","a","Badang"],["2022-09-20","a","Kagura"],["2022-08-09","b","Vexana"],["2022-08-09","b","Badang"],["2022-08-09","b","X.Borg"],["2022-08-09","b","Gord"],["2022-08-09","b","Harith"],["2022-08-09","b","Martis"],["2022-08-09","b","Alucard"],["2022-08-09","b","Benedetta"],["2022-08-09","b","Edith"],["2022-08-09","b","Aamon"],["2022-08-09","n","Nana"],["2022-08-09","n","Julian"],["2022-08-09","n","Thamuz"],["2022-08-09","n","Karina"],["2022-08-09","n","Cecilion"],["2022-08-09","n","Franco"],["2022-08-09","n","Atlas"],["2022-08-09","n","Johnson"],["2022-08-09","n","Ling"],["2022-08-09","n","Wanwan"],["2022-08-09","a","Fredrinn"],["2022-08-09","a","Faramis"],["2022-08-09","a","Melissa"],["2022-08-09","a","Natalia"],["2022-08-09","a","Yin"],["2022-07-12","a","Vexana"],["2022-07-12","a","Faramis"],["2022-07-12","a","Julian"],["2022-07-12","a","Terizla"],["2022-07-12","a","Xavier"],["2022-07-12","a","Natan"],["2022-07-12","a","Ling"],["2022-06-28","a","Vexana"],["2022-06-28","a","Faramis"],["2022-06-28","a","Leomord"],["2022-06-28","a","Terizla"],["2022-06-28","a","Gord"],["2022-06-28","a","Xavier"],["2022-06-28","a","Nana"],["2022-06-28","a","Lunox"],["2022-06-28","a","Julian"],["2022-06-28","a","Akai"],["2022-06-28","a","Ling"],["2022-06-28","a","Irithel"],["2022-06-28","a","Luo Yi"],["2022-06-28","a","Jawhead"],["2022-06-28","a","Edith"],["2022-06-28","a","Natan"],["2022-06-28","a","Paquito"],["2022-05-23","b","Irithel"],["2022-05-23","b","Thamuz"],["2022-05-23","b","Akai"],["2022-05-23","b","Floryn"],["2022-05-23","b","Kimmy"],["2022-05-23","b","Nana"],["2022-05-23","b","Pharsa"],["2022-05-23","b","Edith"],["2022-05-23","b","Lapu-Lapu"],["2022-05-23","b","Alice"],["2022-05-23","b","Natan"],["2022-05-23","b","Bruno"],["2022-05-23","b","Aamon"],["2022-05-23","b","Saber"],["2022-05-23","n","Cecilion"],["2022-05-23","n","Beatrix"],["2022-05-23","n","Belerick"],["2022-05-23","n","Grock"],["2022-05-23","n","Baxia"],["2022-05-23","n","Wanwan"],["2022-05-23","n","Lylia"],["2022-05-23","n","Karina"],["2022-05-23","n","Valentina"],["2022-05-23","a","Julian"],["2022-05-23","a","Diggie"],["2022-04-11","b","Natan"],["2022-04-11","b","Aamon"],["2022-04-11","b","Benedetta"],["2022-04-11","b","Badang"],["2022-04-11","n","Masha"],["2022-04-11","n","Fanny"],["2022-04-11","a","Akai"],["2022-03-29","b","Hilda"],["2022-03-29","b","Melissa"],["2022-03-29","b","Martis"],["2022-03-29","n","Masha"],["2022-03-29","n","Beatrix"],["2022-03-29","a","Guinevere"],["2022-03-21","b","Melissa"],["2022-03-21","b","Masha"],["2022-03-21","b","Hilda"],["2022-03-21","b","Grock"],["2022-03-21","b","Belerick"],["2022-03-21","b","Atlas"],["2022-03-21","b","Johnson"],["2022-03-21","b","Gatotkaca"],["2022-03-21","b","Minotaur"],["2022-03-21","b","Baxia"],["2022-03-21","b","Guinevere"],["2022-03-21","b","Wanwan"],["2022-03-21","b","Ling"],["2022-03-21","b","Zhask"],["2022-03-21","b","Martis"],["2022-03-21","b","Floryn"],["2022-03-21","b","Miya"],["2022-03-21","b","Alpha"],["2022-03-21","n","Hylos"],["2022-03-21","n","Valentina"],["2022-03-21","n","Aulus"],["2022-03-21","n","Lancelot"],["2022-03-21","a","Xavier"],["2022-02-21","b","Diggie"],["2022-02-21","b","Silvanna"],["2022-02-21","b","Karrie"],["2022-02-21","b","Yin"],["2022-02-21","b","Harith"],["2022-02-21","n","Gloo"],["2022-02-21","n","Valentina"],["2022-02-21","n","Edith"],["2022-02-21","a","Melissa"],["2022-02-21","a","Nana"],["2022-01-27","n","Beatrix"],["2022-01-17","b","Minotaur"],["2022-01-17","b","Helcurt"],["2022-01-17","b","Gloo"],["2022-01-17","b","Aulus"],["2022-01-17","b","Dyrroth"],["2022-01-17","b","Fanny"],["2022-01-17","b","Claude"],["2022-01-17","b","Chang'e"],["2022-01-17","b","Natalia"],["2022-01-17","b","Wanwan"],["2022-01-17","b","Harith"],["2022-01-17","n","Karina"],["2022-01-17","n","Aamon"],["2022-01-17","n","Natan"],["2022-01-17","n","Yve"],["2022-01-17","n","Phoveus"],["2022-01-17","n","Pharsa"],["2022-01-17","a","Yin"],["2022-01-17","a","Popol and Kupa"],["2022-01-17","a","Karrie"],["2022-01-17","a","Bane"],["2022-01-17","a","Freya"],["2021-12-21","b","Lesley"],["2021-12-21","b","Franco"],["2021-12-21","b","Popol and Kupa"],["2021-12-21","b","Badang"],["2021-12-21","b","Cecilion"],["2021-12-21","n","Valentina"],["2021-12-21","n","Aamon"],["2021-12-21","n","Natan"],["2021-12-21","n","Clint"],["2021-12-21","a","Edith"],["2021-11-25","b","Floryn"],["2021-11-25","b","Aurora"],["2021-11-25","b","Roger"],["2021-11-25","b","Freya"],["2021-11-25","b","Martis"],["2021-11-25","b","Beatrix"],["2021-11-25","b","Kadita"],["2021-11-25","b","Harley"],["2021-11-25","n","Aamon"],["2021-11-25","n","Hayabusa"],["2021-11-25","n","Lancelot"],["2021-11-25","n","Yi Sun-shin"],["2021-11-25","n","Paquito"],["2021-11-25","n","Bane"],["2021-11-25","a","Valentina"],["2021-11-01","n","Ling"],["2021-11-01","n","Pharsa"],["2021-11-01","n","Selena"],["2021-11-01","n","Mathilda"],["2021-11-01","a","Lesley"],["2021-11-01","a","Nana"],["2021-10-26","b","Odette"],["2021-10-26","b","Kagura"],["2021-10-26","b","Bane"],["2021-10-26","b","Khaleed"],["2021-10-26","b","Karrie"],["2021-10-26","b","Clint"],["2021-10-26","b","Irithel"],["2021-10-26","b","Popol and Kupa"],["2021-10-26","b","Bruno"],["2021-10-26","b","Granger"],["2021-10-26","b","Brody"],["2021-10-26","b","Argus"],["2021-10-26","b","Aulus"],["2021-10-26","b","Gloo"],["2021-10-26","b","Gord"],["2021-10-26","n","Natan"],["2021-10-26","n","Jawhead"],["2021-10-26","n","Barats"],["2021-10-26","n","Hayabusa"],["2021-10-26","n","Paquito"],["2021-10-26","n","X.Borg"],["2021-10-26","n","Yve"],["2021-10-26","a","Aamon"],["2021-10-26","a","Beatrix"],["2021-10-26","a","Karina"],["2021-10-26","a","Mathilda"],["2021-10-26","a","Phoveus"],["2021-09-27","b","Odette"],["2021-09-27","b","Fanny"],["2021-09-27","b","Brody"],["2021-09-27","b","Clint"],["2021-09-21","b","Aulus"],["2021-09-21","b","Irithel"],["2021-09-21","b","Popol and Kupa"],["2021-09-21","b","Natan"],["2021-09-21","b","Kimmy"],["2021-09-21","b","Wanwan"],["2021-09-21","b","Granger"],["2021-09-21","b","Yu Zhong"],["2021-09-21","b","Chou"],["2021-09-21","b","Fanny"],["2021-09-21","n","Mathilda"],["2021-09-21","n","Paquito"],["2021-09-21","n","X.Borg"],["2021-09-21","a","Floryn"],["2021-09-21","a","Lancelot"],["2021-09-21","a","Odette"],["2021-09-21","a","Hayabusa"],["2021-09-21","a","Kagura"],["2021-09-21","a","Argus"],["2021-09-21","a","Yve"],["2021-09-21","a","Moskov"],["2021-09-21","a","Hanabi"],["2021-09-21","a","Brody"],["2021-09-21","a","Karrie"],["2021-09-21","a","Clint"],["2021-09-21","a","Claude"],["2021-09-21","a","Bruno"],["2021-09-21","a","Yi Sun-shin"],["2021-09-21","a","Phoveus"],["2021-09-21","a","Tigreal"],["2021-09-21","a","Saber"],["2021-08-23","b","Karina"],["2021-08-23","b","Pharsa"],["2021-08-23","b","Valir"],["2021-08-23","b","Alpha"],["2021-08-23","n","Harley"],["2021-08-23","n","X.Borg"],["2021-08-23","n","Balmond"],["2021-08-23","a","Aulus"],["2021-08-23","a","Kimmy"],["2021-08-23","a","Aldous"],["2021-08-23","a","Kaja"],["2021-08-23","a","Saber"],["2021-08-23","a","Natan"],["2021-08-23","a","Fanny"],["2021-08-23","a","Sun"],["2021-08-23","a","Granger"],["2021-08-23","a","Belerick"],["2021-07-19","b","Phoveus"],["2021-07-19","b","Minotaur"],["2021-07-19","b","Mathilda"],["2021-07-19","b","Balmond"],["2021-07-19","b","Zhask"],["2021-07-19","n","Paquito"],["2021-07-19","n","Sun"],["2021-07-19","n","Lunox"],["2021-07-19","n","Harley"],["2021-07-19","n","Yve"],["2021-07-19","n","Benedetta"],["2021-07-19","n","X.Borg"],["2021-07-19","n","Tigreal"],["2021-07-19","n","Gloo"],["2021-07-19","a","Natan"],["2021-07-19","a","Karina"],["2021-07-19","a","Popol and Kupa"],["2021-07-19","a","Luo Yi"],["2021-07-09","n","Eudora"],["2021-06-14","b","Natalia"],["2021-06-14","b","Lunox"],["2021-06-14","b","Esmeralda"],["2021-06-14","n","Chang'e"],["2021-06-14","a","Karina"],["2021-06-14","a","Alpha"],["2021-06-14","a","Minotaur"],["2021-06-14","a","Sun"],["2021-06-14","a","Argus"],["2021-06-14","a","Zhask"],["2021-06-14","a","X.Borg"],["2021-06-14","a","Jawhead"],["2021-05-10","b","Beatrix"],["2021-05-10","b","Gloo"],["2021-05-10","b","Nana"],["2021-05-10","n","Rafaela"],["2021-05-10","n","Granger"],["2021-05-10","a","Phoveus"],["2021-05-10","a","Bane"],["2021-05-10","a","Argus"],["2021-05-10","a","Ruby"],["2021-05-10","a","Ling"],["2021-05-10","a","X.Borg"],["2021-05-10","a","Paquito"],["2021-05-10","a","Diggie"],["2021-04-12","b","Beatrix"],["2021-04-12","b","Estes"],["2021-04-12","b","Cyclops"],["2021-04-12","b","Martis"],["2021-04-12","b","Fanny"],["2021-04-12","b","Ling"],["2021-04-12","n","Claude"],["2021-04-12","a","Gloo"],["2021-04-12","a","Argus"],["2021-04-12","a","Yve"],["2021-04-12","a","Natalia"],["2021-03-24","b","Argus"],["2021-03-24","n","Bane"],["2021-03-24","n","Beatrix"],["2021-03-15","b","Bane"],["2021-03-15","b","Mathilda"],["2021-03-15","b","Terizla"],["2021-03-15","b","Barats"],["2021-03-15","b","Alpha"],["2021-03-15","b","Dyrroth"],["2021-03-15","b","Moskov"],["2021-03-15","b","Popol and Kupa"],["2021-03-15","n","Benedetta"],["2021-03-15","n","Yi Sun-shin"],["2021-03-15","n","Silvanna"],["2021-03-15","n","Wanwan"],["2021-03-15","n","Yu Zhong"],["2021-03-15","n","Lapu-Lapu"],["2021-03-15","n","Esmeralda"],["2021-03-15","a","Beatrix"],["2021-03-15","a","Argus"],["2021-03-15","a","Brody"],["2021-03-15","a","Paquito"],["2021-03-15","a","Angela"],["2021-03-15","a","Aurora"],["2021-03-15","a","Johnson"],["2021-03-15","a","Vale"],["2021-02-01","b","Granger"],["2021-02-01","b","Carmilla"],["2021-02-01","b","Barats"],["2021-02-01","a","Yve"],["2021-01-12","b","Johnson"],["2021-01-12","b","Fanny"],["2021-01-12","b","Hanabi"],["2021-01-12","b","Grock"],["2021-01-12","b","Popol and Kupa"],["2021-01-12","b","Aldous"],["2021-01-12","n","Ling"],["2021-01-12","n","Lapu-Lapu"],["2021-01-12","a","Paquito"],["2021-01-12","a","Moskov"],["2021-01-12","a","Brody"],["2021-01-12","a","Mathilda"],["2021-01-12","a","Carmilla"],["2021-01-12","a","Balmond"],["2021-01-12","a","Uranus"],["2021-01-12","a","Jawhead"],["2021-01-12","a","Lancelot"],["2021-01-12","a","Ruby"],["2021-01-04","b","Alpha"],["2021-01-04","b","Ling"],["2021-01-04","b","Clint"],["2021-01-04","b","Terizla"],["2021-01-04","n","Claude"],["2021-01-04","n","Benedetta"],["2021-01-04","a","Khaleed"],["2021-01-04","a","Luo Yi"],["2020-12-15","b","Alpha"],["2020-12-15","b","Harley"],["2020-12-15","b","Clint"],["2020-12-15","b","Bruno"],["2020-12-15","b","Estes"],["2020-12-15","b","Rafaela"],["2020-12-15","n","Barats"],["2020-12-15","n","Lunox"],["2020-12-15","n","Alice"],["2020-12-15","n","Ling"],["2020-12-15","n","Hilda"],["2020-12-15","n","Lancelot"],["2020-12-15","n","Harith"],["2020-12-15","n","Pharsa"],["2020-12-15","a","Carmilla"],["2020-12-15","a","Cecilion"],["2020-12-15","a","Belerick"],["2020-12-15","a","Benedetta"],["2020-12-15","a","Jawhead"],["2020-12-15","a","Selena"],["2020-11-24","b","Lapu-Lapu"],["2020-11-24","b","Kaja"],["2020-11-24","b","Aldous"],["2020-11-24","b","Terizla"],["2020-11-24","b","Kimmy"],["2020-11-24","n","Khufra"],["2020-11-24","n","Uranus"],["2020-11-24","n","Wanwan"],["2020-11-24","n","Yi Sun-shin"],["2020-11-24","n","Cecilion"],["2020-11-24","a","Mathilda"],["2020-11-24","a","Clint"],["2020-11-24","a","Brody"],["2020-11-24","a","Irithel"],["2020-11-24","a","Claude"],["2020-11-24","a","Helcurt"],["2020-11-24","a","Chou"],["2020-11-24","a","Esmeralda"],["2020-11-24","a","Luo Yi"],["2020-11-24","a","Masha"],["2020-11-05","b","Lapu-Lapu"],["2020-11-05","b","Alucard"],["2020-11-05","n","Barats"],["2020-11-05","n","Uranus"],["2020-11-05","a","Balmond"],["2020-11-05","a","Aldous"],["2020-11-05","a","Terizla"],["2020-10-25","b","Belerick"],["2020-10-25","b","Minotaur"],["2020-10-25","b","Grock"],["2020-10-25","b","Johnson"],["2020-10-25","b","Bruno"],["2020-10-25","b","Granger"],["2020-10-25","b","Karrie"],["2020-10-25","b","Saber"],["2020-10-25","b","Luo Yi"],["2020-10-25","n","Ling"],["2020-10-25","n","Roger"],["2020-10-25","n","Baxia"],["2020-10-25","n","Khufra"],["2020-10-25","n","Hilda"],["2020-10-25","a","Benedetta"],["2020-10-25","a","Lapu-Lapu"],["2020-10-25","a","Barats"],["2020-10-25","a","Lunox"],["2020-10-11","b","Alice"],["2020-10-11","n","Miya"],["2020-10-11","n","Ruby"],["2020-10-11","n","Chang'e"],["2020-10-11","n","Khaleed"],["2020-09-20","b","Vale"],["2020-09-20","b","Granger"],["2020-09-20","b","Martis"],["2020-09-20","b","Terizla"],["2020-09-20","n","Yu Zhong"],["2020-09-20","n","Atlas"],["2020-09-20","n","Chang'e"],["2020-09-20","n","Uranus"],["2020-09-20","n","Freya"],["2020-09-20","n","X.Borg"],["2020-09-20","n","Dyrroth"],["2020-09-20","a","Brody"],["2020-09-20","a","Miya"],["2020-09-20","a","Layla"],["2020-09-20","a","Alucard"],["2020-09-20","a","Eudora"],["2020-09-20","a","Zilong"],["2020-09-20","a","Saber"],["2020-09-20","a","Alice"],["2020-09-20","a","Tigreal"],["2020-09-20","a","Aurora"],["2020-09-20","a","Kadita"],["2020-09-20","a","Silvanna"],["2020-09-20","a","Balmond"],["2020-08-25","b","Vale"],["2020-08-25","b","Karina"],["2020-08-25","b","Kaja"],["2020-08-25","b","Martis"],["2020-08-25","b","Terizla"],["2020-08-25","b","Claude"],["2020-08-25","b","Alpha"],["2020-08-25","b","Minsitthar"],["2020-08-25","b","Harith"],["2020-08-25","n","Uranus"],["2020-08-25","n","Atlas"],["2020-08-25","n","Yu Zhong"],["2020-08-25","n","Luo Yi"],["2020-08-25","n","Yi Sun-shin"],["2020-08-25","n","Ling"],["2020-08-25","n","Gatotkaca"],["2020-08-25","a","Barats"],["2020-08-25","a","Ruby"],["2020-08-25","a","Popol and Kupa"],["2020-08-25","a","Esmeralda"],["2020-08-25","a","Helcurt"],["2020-08-25","a","Natalia"],["2020-08-25","a","Kimmy"],["2020-08-25","a","Aldous"],["2020-07-14","b","Vale"],["2020-07-14","b","Cyclops"],["2020-07-14","b","Alpha"],["2020-07-14","b","Gatotkaca"],["2020-07-14","b","Yi Sun-shin"],["2020-07-14","b","Masha"],["2020-07-14","n","Yu Zhong"],["2020-07-14","n","Claude"],["2020-07-14","n","Esmeralda"],["2020-07-14","n","Valir"],["2020-07-14","a","Khaleed"],["2020-07-14","a","Kaja"],["2020-07-14","a","Granger"],["2020-07-14","a","Kimmy"],["2020-07-14","a","Khufra"],["2020-07-14","a","Balmond"],["2020-07-14","a","Hilda"],["2020-06-16","b","Ling"],["2020-06-16","b","Luo Yi"],["2020-06-16","b","Popol and Kupa"],["2020-06-16","b","Pharsa"],["2020-06-16","n","Thamuz"],["2020-06-16","n","X.Borg"],["2020-06-16","n","Hanzo"],["2020-06-16","n","Kimmy"],["2020-06-16","n","Claude"],["2020-06-16","n","Granger"],["2020-06-16","n","Karrie"],["2020-06-16","n","Bruno"],["2020-06-16","a","Yu Zhong"],["2020-06-16","a","Yi Sun-shin"],["2020-06-16","a","Gatotkaca"],["2020-06-16","a","Balmond"],["2020-06-16","a","Hilda"],["2020-06-16","a","Johnson"],["2020-06-16","a","Ruby"],["2020-06-16","a","Masha"],["2020-06-16","a","Grock"],["2020-06-16","a","Baxia"],["2020-05-12","b","Badang"],["2020-05-12","b","Chang'e"],["2020-05-12","b","Hayabusa"],["2020-05-12","n","Popol and Kupa"],["2020-05-12","n","Helcurt"],["2020-05-12","n","Natalia"],["2020-05-12","n","Hanzo"],["2020-05-12","n","Uranus"],["2020-05-12","n","Chou"],["2020-05-12","a","Luo Yi"],["2020-05-12","a","Masha"],["2020-05-12","a","Freya"],["2020-05-12","a","Zhask"],["2020-05-12","a","Khufra"],["2020-05-12","a","Gord"],["2020-05-12","a","Harley"],["2020-04-21","b","Freya"],["2020-04-21","b","Lylia"],["2020-04-21","b","Terizla"],["2020-04-21","b","Masha"],["2020-04-21","b","Chang'e"],["2020-04-21","n","Grock"],["2020-04-21","n","Ling"],["2020-04-21","n","Silvanna"],["2020-04-21","n","Valir"],["2020-04-21","n","Selena"],["2020-04-21","n","Claude"],["2020-04-21","n","Karrie"],["2020-04-21","a","Popol and Kupa"],["2020-04-21","a","Atlas"],["2020-04-21","a","Badang"],["2020-04-21","a","Kaja"],["2020-04-21","a","Hanzo"],["2020-04-21","a","Nana"],["2020-04-21","a","Diggie"],["2020-04-21","a","Carmilla"],["2020-03-18","b","Carmilla"],["2020-03-18","b","Silvanna"],["2020-03-18","b","Chang'e"],["2020-03-18","b","Guinevere"],["2020-03-18","b","Belerick"],["2020-03-18","b","Hilda"],["2020-03-18","b","Kagura"],["2020-03-18","n","Gusion"],["2020-03-18","n","Granger"],["2020-03-18","n","Wanwan"],["2020-03-18","n","X.Borg"],["2020-03-18","n","Esmeralda"],["2020-03-18","n","Khufra"],["2020-03-18","n","Valir"],["2020-03-18","n","Pharsa"],["2020-03-18","n","Gord"],["2020-03-18","n","Bruno"],["2020-03-18","n","Lolita"],["2020-03-18","a","Atlas"],["2020-03-18","a","Freya"],["2020-03-18","a","Hanzo"],["2020-03-18","a","Natalia"],["2020-03-18","a","Lancelot"],["2020-03-18","a","Masha"],["2020-03-18","a","Karina"],["2020-03-18","a","Cecilion"],["2020-03-18","a","Lylia"],["2020-03-18","a","Franco"],["2020-03-18","a","Clint"],["2020-02-11","b","Silvanna"],["2020-02-11","b","Helcurt"],["2020-02-11","n","Carmilla"],["2020-02-11","n","Wanwan"],["2020-02-11","n","Pharsa"],["2020-02-11","n","Harith"],["2020-02-11","n","X.Borg"],["2020-02-11","n","Lesley"],["2020-02-11","a","Cecilion"],["2020-02-11","a","Masha"],["2020-02-11","a","Ling"],["2020-02-11","a","Belerick"],["2020-02-11","a","Bruno"],["2020-02-11","a","Kimmy"],["2020-02-11","a","Franco"],["2020-02-11","a","Esmeralda"],["2020-02-11","a","Karina"],["2020-02-11","a","Diggie"],["2020-02-11","a","Fanny"],["2020-01-14","b","Lunox"],["2020-01-14","b","Martis"],["2020-01-14","n","Granger"],["2020-01-14","n","X.Borg"],["2020-01-14","n","Dyrroth"],["2020-01-14","n","Wanwan"],["2020-01-14","n","Kimmy"],["2020-01-14","n","Pharsa"],["2020-01-14","n","Gord"],["2020-01-14","n","Bruno"],["2020-01-14","a","Carmilla"],["2020-01-14","a","Ling"],["2020-01-14","a","Harith"],["2020-01-14","a","Masha"],["2020-01-14","a","Kaja"],["2020-01-14","a","Lolita"],["2020-01-14","a","Belerick"],["2020-01-14","a","Baxia"],["2020-01-14","a","Silvanna"],["2020-01-14","a","Estes"],["2020-01-14","a","Badang"],["2020-01-14","a","Angela"],["2020-01-14","a","Franco"],["2019-12-17","b","Wanwan"],["2019-12-17","b","Pharsa"],["2019-12-17","b","Baxia"],["2019-12-17","b","Alpha"],["2019-12-17","b","Hanabi"],["2019-12-17","n","Irithel"],["2019-12-17","n","Kaja"],["2019-12-17","n","Harith"],["2019-12-17","n","Hylos"],["2019-12-17","n","Badang"],["2019-12-17","a","Silvanna"],["2019-12-17","a","Belerick"],["2019-12-17","a","Masha"],["2019-12-17","a","Ling"],["2019-12-17","a","Chang'e"],["2019-12-17","a","Kimmy"],["2019-12-17","a","X.Borg"],["2019-12-17","a","Hilda"],["2019-12-17","a","Fanny"],["2019-12-17","a","Selena"],["2019-11-19","b","Valir"],["2019-11-19","b","Tigreal"],["2019-11-19","b","Diggie"],["2019-11-19","b","Kadita"],["2019-11-19","n","Hylos"],["2019-11-19","n","Esmeralda"],["2019-11-19","n","Khufra"],["2019-11-19","n","Grock"],["2019-11-19","n","Kaja"],["2019-11-19","n","Gusion"],["2019-11-19","a","Wanwan"],["2019-11-19","a","Pharsa"],["2019-11-19","a","Masha"],["2019-11-19","a","Baxia"],["2019-11-19","a","Gord"],["2019-11-19","a","X.Borg"],["2019-11-19","a","Selena"],["2019-11-19","a","Lolita"],["2019-11-19","a","Fanny"],["2019-11-19","a","Hanzo"],["2019-11-19","a","Martis"],["2019-11-19","a","Lunox"],["2019-10-15","b","Lapu-Lapu"],["2019-10-15","b","Tigreal"],["2019-10-15","b","Martis"],["2019-10-15","b","Jawhead"],["2019-10-15","b","Kagura"],["2019-10-15","n","Valir"],["2019-10-15","n","Kimmy"],["2019-10-15","n","Granger"],["2019-10-15","n","Harith"],["2019-10-15","n","Esmeralda"],["2019-10-15","n","Bruno"],["2019-10-15","n","Chou"],["2019-10-15","a","Ling"],["2019-10-15","a","Badang"],["2019-10-15","a","Gord"],["2019-10-15","a","Natalia"],["2019-10-15","a","Grock"],["2019-10-15","a","Hylos"],["2019-10-15","a","Terizla"],["2019-10-15","a","X.Borg"],["2019-10-15","a","Fanny"],["2019-10-15","a","Zhask"],["2019-10-15","a","Aurora"],["2019-10-15","a","Vexana"],["2019-10-15","a","Lesley"],["2019-10-15","a","Franco"],["2019-10-15","a","Baxia"],["2019-10-15","a","Layla"],["2019-10-15","a","Hayabusa"],["2019-08-20","b","Tigreal"],["2019-08-20","b","Badang"],["2019-08-20","b","Hylos"],["2019-08-20","b","Aurora"],["2019-08-20","b","Odette"],["2019-08-20","b","Argus"],["2019-08-20","b","Bane"],["2019-08-20","n","Lylia"],["2019-08-20","n","X.Borg"],["2019-08-20","n","Irithel"],["2019-08-20","n","Lolita"],["2019-08-20","n","Lunox"],["2019-08-20","n","Kaja"],["2019-08-20","n","Chou"],["2019-08-20","a","Bruno"],["2019-08-20","a","Kimmy"],["2019-08-20","a","Rafaela"],["2019-08-20","a","Pharsa"],["2019-08-20","a","Khufra"],["2019-08-20","a","Fanny"],["2019-08-20","a","Vexana"],["2019-08-20","a","Kadita"],["2019-08-20","a","Lesley"],["2019-08-20","a","Gatotkaca"],["2019-08-20","a","Balmond"],["2019-08-20","a","Gord"],["2019-08-20","a","Minsitthar"],["2019-08-20","a","Saber"],["2019-08-20","a","Akai"],["2019-08-20","a","Claude"],["2019-08-20","a","Natalia"],["2019-08-20","a","Jawhead"],["2019-07-23","b","Badang"],["2019-07-23","b","Hilda"],["2019-07-23","b","Uranus"],["2019-07-23","b","Lolita"],["2019-07-23","n","Harith"],["2019-07-23","n","Chou"],["2019-07-23","n","Lunox"],["2019-07-23","n","Claude"],["2019-07-23","n","Leomord"],["2019-07-23","n","Diggie"],["2019-07-23","n","Gusion"],["2019-07-23","a","Lylia"],["2019-07-23","a","X.Borg"],["2019-07-23","a","Terizla"],["2019-07-23","a","Kaja"],["2019-07-23","a","Clint"],["2019-07-23","a","Kimmy"],["2019-07-23","a","Angela"],["2019-07-23","a","Lancelot"],["2019-07-23","a","Kagura"],["2019-07-23","a","Sun"],["2019-07-23","a","Granger"],["2019-07-23","a","Jawhead"],["2019-07-23","a","Martis"],["2019-07-23","a","Odette"],["2019-07-23","a","Karrie"],["2019-07-23","a","Harley"],["2019-07-23","a","Moskov"],["2019-07-23","a","Lapu-Lapu"],["2019-06-27","a","Jawhead"],["2019-06-27","a","Gusion"],["2019-06-27","a","Martis"],["2019-06-27","a","Kaja"]];
+
+// ===== 状態と集計 =====
+// 現在表示中のデータと操作状態。patchDates＝パッチ日付一覧、entries＝[日付, 種別, ヒーロー名] の一覧、
+// maxDate＝最新パッチ日（集計期間の起点と「◯日前」の基準）、dataSourceNote＝フッターに出すデータ出典。
+// state.dir は -1＝降順 / 1＝昇順。
+var patchDates = [];
+var entries = [];
+var maxDate = "";
+var dataSourceNote = "";
+var state = { period: "all", sort: "total", dir: -1, query: "" };
+
+// 集計期間の下限日。今日ではなく最新パッチ日（maxDate）から3年／1年さかのぼって求める。
+// 全期間のときは空文字を返し、呼び出し側は「下限なし」として扱う。
+function cutoffDate(){
+  if (state.period === "all") return "";
+  var years = state.period === "3y" ? 3 : 1;
+  var d = new Date(maxDate + "T00:00:00Z");
+  d.setUTCFullYear(d.getUTCFullYear() - years);
+  return d.toISOString().slice(0, 10);
+}
+
+// 期間で絞ってヒーロー別に数える。概要のパッチ数・変更総数・年別件数もここで集計する。
+// パッチ数は日付一覧から、変更回数は entries から数える（ヒーロー変更のないパッチもパッチ数には入る）。
+// 種別コード b/n/a を buff/nerf/adj に対応付け、神話栄誉限定は canonicalHeroName で本体に合算する。
+// staleDays（放置日数）は最新パッチ日から最後の変更日までの日数。
+function aggregate(){
+  var cutoff = cutoffDate();
+  var heroes = {};
+  var patchCount = 0, changeCount = 0, years = {};
+  var minDate = "", maxD = "";
+  patchDates.forEach(function(date){
+    if (!date || (cutoff && date < cutoff)) return;
+    patchCount++;
+    if (!minDate || date < minDate) minDate = date;
+    if (date > maxD) maxD = date;
+  });
+  var typeKey = { b:"buff", n:"nerf", a:"adj" };
+  entries.forEach(function(e){
+    var date = e[0];
+    if (!date || (cutoff && date < cutoff)) return;
+    var heroName = canonicalHeroName(e[2]);
+    var h = heroes[heroName] || (heroes[heroName] = { name:heroName, buff:0, nerf:0, adj:0, last:"" });
+    h[typeKey[e[1]]]++;
+    if (date > h.last) h.last = date;
+    changeCount++;
+    var y = date.slice(0,4);
+    years[y] = (years[y] || 0) + 1;
+  });
+  var list = Object.keys(heroes).map(function(k){
+    var h = heroes[k];
+    h.total = h.buff + h.nerf + h.adj;
+    h.diff = h.buff - h.nerf;
+    h.kana = kanaOf(h.name);
+    h.jp = JP_NAMES[h.name] || "";
+    h.staleDays = Math.round((Date.parse(maxDate) - Date.parse(h.last)) / 86400000);
+    return h;
+  });
+  return { list:list, patchCount:patchCount, changeCount:changeCount, years:years, minDate:minDate, maxDate:maxD, cutoff:cutoff };
+}
+
+// ===== 並び替えキーと描画 =====
+// 並び替えに使う数値を state.sort に応じて返す（放置期間は staleDays）。
+function sortKey(h){
+  switch (state.sort){
+    case "buff": return h.buff;
+    case "nerf": return h.nerf;
+    case "adj":  return h.adj;
+    case "diff": return h.diff;
+    case "stale": return h.staleDays;
+    default: return h.total;
+  }
+}
+
+// 集計結果を画面へ反映する（概要・年別バー・ランキング行・フッター注記）。
+// 検索は和名・英名・読みのいずれかに部分一致すれば残す。
+function render(){
+  var agg = aggregate();
+
+  document.getElementById("ov-patches").textContent = agg.patchCount;
+  document.getElementById("ov-changes").textContent = agg.changeCount.toLocaleString();
+  document.getElementById("ov-heroes").textContent = agg.list.length;
+  document.getElementById("ov-period").textContent =
+    agg.minDate ? agg.minDate.replace(/-/g,"/") + " 〜 " + agg.maxDate.replace(/-/g,"/") : "–";
+
+  var yearKeys = Object.keys(agg.years).sort();
+  var maxYear = Math.max.apply(null, yearKeys.map(function(y){ return agg.years[y]; }).concat([1]));
+  document.getElementById("year-bars").innerHTML = yearKeys.map(function(y){
+    var n = agg.years[y];
+    return '<div class="yb"><div class="n">' + n + '</div>' +
+      '<div class="bar" style="height:' + Math.max(4, Math.round(n / maxYear * 38)) + 'px"></div>' +
+      '<div class="y">' + y + '</div></div>';
+  }).join("");
+
+  var q = normalize(state.query);
+  var rows = agg.list.filter(function(h){
+    if (!q) return true;
+    return normalize(h.name).indexOf(q) >= 0 || normalize(h.jp).indexOf(q) >= 0 ||
+      normalize(h.kana).indexOf(q) >= 0;
+  });
+  // 同点は合計の多い順、それも同じなら英名順にして並びを安定させる。
+  rows.sort(function(a, b){
+    var d = (sortKey(a) - sortKey(b)) * state.dir;
+    if (d) return d;
+    if (b.total !== a.total) return b.total - a.total;
+    return a.name < b.name ? -1 : 1;
+  });
+
+  document.getElementById("count-note").textContent =
+    rows.length + " / " + agg.list.length + " 体";
+  document.getElementById("empty").classList.toggle("hidden", rows.length > 0);
+
+  var prevKey = null, prevRank = 0;
+  document.getElementById("rows").innerHTML = rows.map(function(h, i){
+    var key = sortKey(h);
+    // 同順位: 並び替えキーが直前の行と同じなら同じ順位にし、次の順位は行位置どおり飛ばす（1, 1, 3 式）。
+    var rank = (key === prevKey) ? prevRank : i + 1;
+    prevKey = key; prevRank = rank;
+    var pct = function(n){ return h.total ? (n / h.total * 100) : 0; };
+    var diffCls = h.diff > 0 ? "pos" : (h.diff < 0 ? "neg" : "zero");
+    var diffTxt = h.diff > 0 ? "+" + h.diff : String(h.diff);
+    // 最後の変更から365日以上たったヒーローは「最後の変更」を赤字にする。
+    var staleCls = h.staleDays >= 365 ? " stale" : "";
+    return '<div class="row">' +
+      '<div class="rank' + (rank <= 3 ? " top" : "") + '">' + rank + '</div>' +
+      '<div class="hero"><div class="jp">' +
+        (h.jp ? esc(h.jp) + '<span class="en-sub">（' + esc(h.name) + '）</span>' : esc(h.name)) +
+        '</div></div>' +
+      '<div class="stack" aria-hidden="true">' +
+        '<i class="b" style="width:' + pct(h.buff) + '%"></i>' +
+        '<i class="n" style="width:' + pct(h.nerf) + '%"></i>' +
+        '<i class="a" style="width:' + pct(h.adj) + '%"></i></div>' +
+      '<div class="num buff">' + h.buff + '</div>' +
+      '<div class="num nerf">' + h.nerf + '</div>' +
+      '<div class="num adj">' + h.adj + '</div>' +
+      '<div class="num total">' + h.total + '</div>' +
+      '<div class="diff-wrap"><span class="diff ' + diffCls + '">' + diffTxt + '</span></div>' +
+      '<div class="counts">' +
+        '<span style="color:var(--buff)">バフ ' + h.buff + '</span>' +
+        '<span style="color:var(--nerf)">ナーフ ' + h.nerf + '</span>' +
+        '<span style="color:var(--adj)">調整 ' + h.adj + '</span></div>' +
+      '<div class="last' + staleCls + '">' + h.last.replace(/-/g,"/") +
+        '<span class="ago">' + h.staleDays + '日前</span></div>' +
+    '</div>';
+  }).join("");
+
+  var periodLabel = state.period === "all" ? "全期間" :
+    (state.period === "3y" ? "直近3年" : "直近1年") + "（" + agg.cutoff.replace(/-/g,"/") + " 以降）";
+  document.getElementById("foot-note").textContent =
+    "集計期間: " + periodLabel + "。「最後の変更」の日数は最新パッチ日（" + maxDate.replace(/-/g,"/") +
+    "）からの経過日数で、1年以上変更がないヒーローは赤字で表示しています。" +
+    "「（神話栄誉限定）」付きの変更は本体ヒーローに合算しています。「Classic」付きの名前は別枠で数えています。" +
+    (dataSourceNote ? " " + dataSourceNote : "");
+}
+
+// ===== 操作（集計期間・並び替え・検索） =====
+// 期間／並び替えのセグメントボタン共通処理。押されたボタンだけ aria-pressed=true にし、
+// そのボタンの data 属性値を onPick へ渡す。
+function bindSeg(id, attr, onPick){
+  var seg = document.getElementById(id);
+  seg.addEventListener("click", function(ev){
+    var btn = ev.target.closest("button");
+    if (!btn) return;
+    Array.prototype.forEach.call(seg.querySelectorAll("button"), function(b){
+      b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+    });
+    onPick(btn.getAttribute(attr));
+  });
+}
+
+bindSeg("period-seg", "data-period", function(v){ state.period = v; render(); });
+bindSeg("sort-seg", "data-sort", function(v){
+  state.sort = v;
+  // 並び替え項目を変えたら向きは降順にリセットする。
+  state.dir = -1;
+  updateDirBtn();
+  render();
+});
+function updateDirBtn(){
+  document.getElementById("dir-btn").textContent = state.dir === -1 ? "降順 ↓" : "昇順 ↑";
+}
+document.getElementById("dir-btn").addEventListener("click", function(){
+  state.dir = -state.dir;
+  updateDirBtn();
+  render();
+});
+document.getElementById("search").addEventListener("input", function(ev){
+  state.query = ev.target.value;
+  render();
+});
+// ===== データ読み込み（ライブ取得 → 失敗時は内蔵データ） =====
+// 取得元（ライブ／内蔵）によらず、共通形式のデータを受け取って初回描画する入口。
+// maxDate は日付一覧の最大値、つまり最新パッチ日。
+function useData(dates, ents, note){
+  patchDates = dates;
+  entries = ents;
+  maxDate = dates.reduce(function(m, d){ return d && d > m ? d : m; }, "");
+  dataSourceNote = note;
+  document.getElementById("loading").classList.add("hidden");
+  document.getElementById("main").classList.remove("hidden");
+  render();
+}
+
+// ライブ取得に失敗したときのフォールバック。フッターに内蔵データであることと、その時点を表示する。
+function useEmbedded(){
+  useData(EMBEDDED_PATCH_DATES, EMBEDDED_ENTRIES,
+    "データ: 内蔵データ（取得失敗・" + EMBEDDED_UPDATED_AT.replace(/-/g,"/") + "時点）");
+}
+
+// GitHub の patches.json をライブ取得する。6秒でタイムアウトさせ（AbortController）、
+// HTTPエラー・形式不正・通信失敗のいずれでも内蔵データ表示に切り替える。
+function load(){
+  var ctrl = ("AbortController" in window) ? new AbortController() : null;
+  var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 6000) : null;
+
+  fetch(DATA_URL, ctrl ? { signal: ctrl.signal } : {})
+    .then(function(res){
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    })
+    .then(function(data){
+      if (timer) clearTimeout(timer);
+      if (!data || !Array.isArray(data.patches) || !data.patches.length){
+        throw new Error("データ形式が想定と異なります");
+      }
+      // patches.json から集計に必要な分だけを抽出し、内蔵データと同じ [日付, 種別, ヒーロー名] 形式にそろえる。
+      // 数えるのは buffs / nerfs / adjustments の3種のみ。
+      var dates = [];
+      var ents = [];
+      data.patches.forEach(function(p){
+        if (!p.date) return;
+        dates.push(p.date);
+        [["buffs","b"],["nerfs","n"],["adjustments","a"]].forEach(function(pair){
+          (p[pair[0]] || []).forEach(function(e){
+            if (e && e.hero) ents.push([p.date, pair[1], e.hero]);
+          });
+        });
+      });
+      // フッターの出典表示用に、データの更新時点（無ければ最新パッチ日）を添える。
+      var updated = data.updated_at || dates.reduce(function(m, d){ return d > m ? d : m; }, "");
+      useData(dates, ents,
+        "データ: ライブ取得（" + String(updated).replace(/-/g,"/") + "時点）");
+    })
+    .catch(function(){
+      if (timer) clearTimeout(timer);
+      // 取得失敗はすべてここに集まる。エラー表示にはせず、内蔵データで描画する。
+      useEmbedded();
+    });
+}
+// 起動時に読み込み開始（成功・失敗のどちらでも描画まで進む）。
+load();
+</script>
+</body>
+</html>
