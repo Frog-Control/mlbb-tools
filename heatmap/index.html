@@ -573,13 +573,24 @@ function rankingsHtml(){
    data-hero のタップで選択を切り替えて詳細へスクロールする */
 function bind(){
   var q = document.getElementById("q");
-  if(q) q.addEventListener("input", function(){
-    state.q = q.value;
-    var pos = q.selectionStart;
-    render();
-    var nq = document.getElementById("q");
-    nq.focus(); try{nq.setSelectionRange(pos,pos);}catch(e){}
-  });
+  if(q){
+    /* 日本語IME変換中は再描画しない。render() は入力欄のDOMを作り直すため、
+       変換中に呼ぶと変換が強制確定されてしまう。確定（compositionend）後に反映する */
+    var composing = false;
+    var applySearch = function(){
+      state.q = q.value;
+      var pos = q.selectionStart;
+      render();
+      var nq = document.getElementById("q");
+      nq.focus(); try{nq.setSelectionRange(pos,pos);}catch(e){}
+    };
+    q.addEventListener("compositionstart", function(){ composing = true; });
+    q.addEventListener("compositionend", function(){ composing = false; applySearch(); });
+    q.addEventListener("input", function(e){
+      if(composing || e.isComposing) return;
+      applySearch();
+    });
+  }
   document.querySelectorAll("[data-role]").forEach(function(b){
     b.addEventListener("click",function(){ state.role = state.role===b.dataset.role?"":b.dataset.role; render(); });
   });
