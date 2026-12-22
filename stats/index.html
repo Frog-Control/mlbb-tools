@@ -10,8 +10,8 @@
   （all-heroes.json / statistics.json / history.json / snapshot-meta.json）。
   ページはまず内蔵スナップショットで描画し、その後 GitHub raw からライブ取得を試みる。
   取得に成功した場合だけ最新データに差し替える（6秒でタイムアウト）。
-  公開リンク（共有ページ）では外部 fetch が遮断されるため、公開先では内蔵データのまま表示される。
-  これが内蔵方式を採っている理由。
+  GitHub Pages版では外部 fetch が効くため、通常はライブ取得データに差し替わる。
+  内蔵スナップショットは取得失敗時のフォールバック（初回描画の即時表示も兼ねる）。
 
   週1の内蔵データ更新で差し替えるのは、EMBEDDED-SNAPSHOT-START〜END の
   window.MLBB_EMBEDDED の中身だけ。それ以外は保持する。特に保持対象:
@@ -467,7 +467,7 @@ document.querySelectorAll(".thead button").forEach(function(b){
 });
 
 /* まず内蔵データで描画し、GitHub raw のライブ取得に成功したら差し替える。
-   共有ページ等で外部 fetch が遮断される場合は内蔵データのまま表示される。 */
+   取得に失敗した場合は内蔵データのまま表示される。 */
 /* ライブ取得は4ファイル全部の成功が条件（Promise.all）。1つでも失敗・タイムアウト（6秒）・
    形式不正なら差し替えず、内蔵データの表示のままにする。 */
 (function(){
