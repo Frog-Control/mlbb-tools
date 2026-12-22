@@ -1,0 +1,1948 @@
+<!doctype html>
+<!--
+  モバレ ミニオンとタワー シミュレーター
+
+  何のツールか:
+    Mobile Legends のミニオンウェーブとタワーのぶつかり合いを、3レーン同時に
+    眺めて検証するためのシミュレーター。全体マップとレーン詳細を同時表示し、
+    初期状態のカスタマイズ、ロード取得、タワー破壊、バリア発動などの検証操作ができる。
+
+  データについて:
+    外部データは使わない。数値はすべてこのファイル内の定数（近似値）で、
+    週次更新の対象外。公開リンクでもそのまま動く（外部取得が遮断されても影響なし）。
+    外部読み込みはフォントだけ。
+
+  再現している仕様（変えないこと）:
+    - ウェーブは毎分 :10 / :40 に、前衛・後衛・キャノンの3体で出撃する。
+    - レーンは TOP と BOT が同じ長さで、MID が短い。各レーンに両軍3本ずつタワーと本拠地。
+    - 攻撃対象はロックオン式で、対象が倒れるまで他の敵へ移らない（ミニオン・タワー・本拠地とも）。
+    - 防御のダメージ計算は 攻撃力 × 120 / (120 + 防御力)。100/(100+防御) は別ゲームの式。
+    - 3本目タワー（T3）を壊すと、次のウェーブからそのレーンの既存3体が強化される。
+      スーパーミニオンのような別ユニットは出ない。
+    - T3バリアは1回限りで、近くの敵ミニオンの現在HPを固定80%削る（乱数なし）。
+      12分で自然消滅し、ON/OFF を切り替えられる。
+    - ロード取得で味方ミニオンが強化され、T3破壊の強化と重ね掛けになる。
+      ロード本体はタワーに近づくと、各タワー1回だけ最大HPの1/3（18分以降は50%）の特攻ダメージ。
+    - 編集できるステータス（ミニオン／ロード／強化／タワー）は、折りたたみの
+      補助パネル「詳細設定」の中だけに置く。補助パネルはすべて初期状態で閉じている。
+      タワーは T1・T2・T3・本拠地を個別に編集でき、デフォルトは T3 と本拠地が高め。
+    - 1ティック内の処理は順次処理（出撃→バリア→ミニオン→ロード→タワー→本拠地→後始末）。
+      同時処理へ「直す」提案は却下済みで、意図的にこの順序を維持する。
+
+  ファイル構成:
+    CSS → HTML骨格（マップ・レーン詳細・初期状態カスタマイズ・折りたたみ補助パネル群）→
+    script 本体（定数 → 状態 → 出撃 → 戦闘 → 描画 → 操作 → 詳細設定の編集UI → 初期化）→
+    補助パネルをまとめて開閉する小さい script。
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>モバレ ミニオンとタワー シミュレーター</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  button,[role="button"],select,summary,input:not([type="checkbox"],[type="radio"]){min-height:2.25rem}
+  body{padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
+  :root{
+    --bg:#eef2f7; --panel:#ffffff; --panel2:#f4f7fb; --ink:#142033; --muted:#5b6b82; --line:#d7e0ec;
+    --blue:#1f7aff; --blue-d:#0b4fc0; --blue-soft:#dbeafe;
+    --red:#ef3b4c; --red-d:#b91c2e; --red-soft:#ffe0e3;
+    --gold:#e9a400; --gold-soft:#fff3c4; --teal:#0aa77a;
+    --track:#dbe5f1; --track-line:#b9c9dd;
+    --shadow:0 10px 28px rgba(20,40,80,.10);
+    color-scheme:light dark;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0a111e; --panel:#121e31; --panel2:#0f192a; --ink:#eef4ff; --muted:#9db0ca; --line:#24344d; --track:#1a2a44; --track-line:#2c4568; --blue-soft:#12325f; --red-soft:#4a1620; --gold-soft:#3d2f05; --shadow:0 12px 30px rgba(0,0,0,.35); }
+  }
+  *{box-sizing:border-box}
+  html,body{overflow-x:hidden;max-width:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans JP",system-ui,sans-serif;line-height:1.55}
+  .grid>*,.mapwrap>*,.mini-grid>*,.scoreboard>*{min-width:0}
+  table{max-width:100%}
+  @media(max-width:560px){ table{font-size:12px} th,td{padding:6px 4px} .clock-card{min-width:0;width:100%} .controls{top:4px} }
+  h1,h2,h3,.rounded{font-family:"M PLUS Rounded 1c","Noto Sans JP",sans-serif}
+  a{color:var(--blue)}
+  .wrap{max-width:1180px;margin:0 auto;padding:18px 14px 36px}
+  /* header */
+  .hero{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-bottom:14px}
+  .hero h1{font-size:clamp(24px,4.6vw,38px);line-height:1.15;margin:0 0 6px;font-weight:800;letter-spacing:.01em}
+  .hero h1 .accent-b{color:var(--blue)} .hero h1 .accent-r{color:var(--red)} .hero h1 .accent-g{color:var(--gold)}
+  .hero h1 .title-chunk{white-space:nowrap}
+  .hero p{margin:0;color:var(--muted);max-width:680px;font-size:14.5px}
+  .clock-card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:12px 16px;box-shadow:var(--shadow);min-width:210px;text-align:center}
+  .clock{font-family:"M PLUS Rounded 1c";font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+  .clock-sub{font-size:12px;color:var(--muted);margin-top:5px}
+  .nextspawn{margin-top:8px;font-size:12.5px;font-weight:700}
+  .spawnbar{height:7px;background:var(--track);border-radius:99px;overflow:hidden;margin-top:5px}
+  .spawnbar i{display:block;height:100%;background:linear-gradient(90deg,var(--blue),var(--teal));width:0%}
+  /* controls */
+  .controls{position:sticky;top:8px;z-index:40;display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:10px;box-shadow:var(--shadow);margin-bottom:14px}
+  .btn{border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:12px;padding:8px 14px;font-weight:800;font-size:14px;cursor:pointer;font-family:inherit}
+  .btn:hover{filter:brightness(1.05)} .btn:active{transform:translateY(1px)}
+  .btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+  .btn.danger{background:var(--red);border-color:var(--red);color:#fff}
+  .btn.gold{background:var(--gold);border-color:var(--gold);color:#231a00}
+  .btn.ghost{background:transparent}
+  .btn[disabled]{opacity:.45;cursor:not-allowed}
+  .seg{display:flex;background:var(--track);border-radius:12px;padding:3px;gap:3px}
+  .seg button{border:0;background:transparent;color:var(--muted);border-radius:9px;padding:6px 11px;font-weight:800;cursor:pointer;font-family:inherit;min-height:2rem}
+  .seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.15)}
+  .ctl-label{font-size:12px;color:var(--muted);font-weight:700}
+  select.btn{appearance:auto}
+  /* layout */
+  .grid{display:grid;grid-template-columns:1fr 340px;gap:14px;align-items:start}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;box-shadow:var(--shadow);margin-bottom:14px}
+  .card h2{font-size:18px;margin:0 0 4px;font-weight:800}
+  /* 補助パネル（詳細設定など）は折りたたみ式で、初期状態はすべて閉じている */
+  /* auxiliary collapsible */
+  .aux-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:var(--shadow)}
+  .aux-toolbar .aux-title{font-weight:900;font-size:13.5px;margin-right:auto}
+  .aux-toolbar .aux-title small{display:block;font-weight:500;color:var(--muted);font-size:12px;margin-top:1px}
+  .aux-toolbar .btn{font-size:12.5px;padding:6px 10px}
+  details.card.aux-card{padding:0;overflow:hidden}
+  details.card.aux-card>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:15px 16px;font-family:"M PLUS Rounded 1c","Noto Sans JP",sans-serif;font-weight:800;font-size:16.5px;line-height:1.3;min-height:3.25rem;-webkit-tap-highlight-color:transparent}
+  details.card.aux-card>summary::-webkit-details-marker{display:none}
+  details.card.aux-card>summary::marker{content:""}
+  details.card.aux-card>summary:hover{background:var(--panel2)}
+  details.card.aux-card>summary:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+  details.card.aux-card .aux-chevron{margin-left:auto;flex:0 0 auto;width:28px;height:28px;border-radius:999px;background:var(--track);display:grid;place-items:center;font-size:15px;line-height:1;transition:transform .18s ease;color:var(--muted)}
+  details.card.aux-card[open] .aux-chevron{transform:rotate(180deg)}
+  details.card.aux-card .aux-body{padding:2px 16px 16px;border-top:1px solid var(--line)}
+  details.card.aux-card .aux-body .sub{margin-top:10px}
+  @media (prefers-reduced-motion: reduce){ details.card.aux-card .aux-chevron{transition:none} }
+  .card h3{font-size:15px;margin:14px 0 6px;font-weight:800}
+  .card .sub{font-size:13px;color:var(--muted);margin:0 0 10px}
+  /* map */
+  .mapwrap{display:grid;grid-template-columns:300px 1fr;gap:14px;align-items:start}
+  @media(max-width:760px){.mapwrap{grid-template-columns:1fr}}
+  .mapbox{align-self:start;background:#0e2a1c;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+  .mapbox svg{display:block;width:100%;height:auto}
+  .scoreboard{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .teambox{border-radius:14px;padding:12px;border:1.5px solid}
+  .teambox.blue{background:var(--blue-soft);border-color:var(--blue)}
+  .teambox.red{background:var(--red-soft);border-color:var(--red)}
+  .teambox .tname{font-weight:900;font-size:15px}
+  .teambox .big{font-family:"M PLUS Rounded 1c";font-size:26px;font-weight:800;line-height:1.1}
+  .teambox .small{font-size:12px;color:var(--muted)}
+  .buffbanner{display:none;margin-top:10px;border-radius:12px;padding:10px 12px;font-size:13px;font-weight:700;background:var(--gold-soft);border:1.5px dashed var(--gold)}
+  .buffbanner.show{display:block}
+  /* lanes */
+  .lane{border:1px solid var(--line);border-radius:16px;padding:12px 12px 10px;margin-bottom:12px;background:var(--panel2)}
+  .lane-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+  .lane-badge{font-family:"M PLUS Rounded 1c";font-weight:800;color:#fff;border-radius:9px;padding:4px 10px;font-size:13px;letter-spacing:.06em}
+  .lane-badge.top{background:#7c5cd6}.lane-badge.mid{background:#0aa77a}.lane-badge.bot{background:#e07b1f}
+  .lane-meta{font-size:12.5px;color:var(--muted)}
+  .lane-meta b{color:var(--ink)}
+  .towerstat{margin-left:auto;display:flex;gap:12px;font-size:12.5px;font-weight:700;flex-wrap:wrap}
+  .track{position:relative;height:118px;background:var(--track);border-radius:12px;overflow:hidden;border:1px solid var(--track-line);
+    background-image:linear-gradient(90deg,transparent 49.7%,var(--track-line) 49.7%,var(--track-line) 50.3%,transparent 50.3%)}
+  .track .centerline{position:absolute;left:0;right:0;top:50%;height:2px;background:var(--track-line);opacity:.7}
+  .base{position:absolute;top:50%;transform:translate(-50%,-50%);width:42px;z-index:3;text-align:center}
+  .base .bshape{width:36px;height:36px;margin:0 auto;border-radius:10px;display:grid;place-items:center;color:#fff;font-weight:900;font-size:10px;border:2.5px solid #ffd94d;box-shadow:0 3px 9px rgba(0,0,0,.3)}
+  .base.blue{left:20px}.base.blue .bshape{background:var(--blue-d)} .base.red{right:20px;left:auto;transform:translate(50%,-50%)} .base.red .bshape{background:var(--red-d)}
+  .base .bhp{height:5px;background:#0004;border-radius:99px;margin-top:3px;overflow:hidden}
+  .base .bhp i{display:block;height:100%;background:#ffd94d}
+  .base .blabel{font-size:9px;font-weight:900;color:var(--muted)}
+  .base.dead{opacity:.25;filter:grayscale(1)}
+  .base.targeting .bshape{outline:2.5px solid #ff2d55;outline-offset:1px}
+  .tower{position:absolute;top:50%;transform:translate(-50%,-50%);z-index:4;text-align:center;width:38px}
+  .tower .shape{width:24px;height:24px;margin:0 auto;transform:rotate(45deg);border-radius:6px;border:2px solid #fff;display:grid;place-items:center;box-shadow:0 3px 8px rgba(0,0,0,.25)}
+  .tower.blue .shape{background:var(--blue)} .tower.red .shape{background:var(--red)}
+  .tower .shape span{transform:rotate(-45deg);color:#fff;font-size:9.5px;font-weight:900}
+  .tower.dead{opacity:.25;filter:grayscale(1)} .tower.dead .shape{background:#777}
+  .tower.locked .shape{outline:2px dashed #ffd94d;outline-offset:1px}
+  .tower .thp{height:4px;background:#0003;border-radius:99px;margin-top:4px;overflow:hidden}
+  .tower .thp i{display:block;height:100%}
+  .tower.blue .thp i{background:var(--blue)} .tower.red .thp i{background:var(--red)}
+  .tower .tlabel{font-size:9px;font-weight:800;color:var(--muted);white-space:nowrap}
+
+  .t3chip{display:none;font-size:11px;font-weight:900;border-radius:99px;padding:3px 9px;color:#fff;background:#7c3aed}
+  .t3chip.show{display:inline-block}
+  .tower .barrierbadge{display:none;font-size:9px;font-weight:900;color:#065f73;background:#a5f3fc;border:1.5px solid #06b6d4;border-radius:99px;padding:1px 5px;margin-top:2px;white-space:nowrap}
+  .tower.barrier-ready .barrierbadge{display:inline-block}
+  .tower.barrier-ready .shape{box-shadow:0 0 0 3px #06b6d488,0 3px 8px rgba(0,0,0,.25)}
+  .tower.barrier-pending .barrierbadge{display:inline-block;background:#fef08a;border-color:#eab308;color:#713f12}
+  .tower.barrier-pending .shape{box-shadow:0 0 0 6px #06b6d4bb,0 3px 8px rgba(0,0,0,.25)}
+  .tower.barrier-flash .shape{box-shadow:0 0 0 7px #06b6d4cc,0 3px 8px rgba(0,0,0,.25)}
+  .barrier-range-note{font-size:12px;color:#0e7490;font-weight:700}
+  .minion.t3enh .dot{box-shadow:0 0 0 3px #c4b5fd,0 2px 8px rgba(0,0,0,.3)}
+  .minion{position:absolute;z-index:5;width:30px;height:30px;margin-left:-15px;text-align:center;transition:none}
+  .minion .dot{width:24px;height:24px;margin:0 auto;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:12px;font-weight:900;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3);line-height:1}
+  .minion.blue .dot{background:var(--blue)} .minion.red .dot{background:var(--red)}
+  .minion.cannon .dot{width:28px;height:28px;font-size:13px}
+  .minion.enhanced .dot{border-color:var(--gold);box-shadow:0 0 0 3px var(--gold-soft),0 2px 8px rgba(0,0,0,.3)}
+  .minion .mhp{height:4px;background:#0004;border-radius:99px;margin-top:2px;overflow:hidden;width:26px;margin-left:auto;margin-right:auto}
+  .minion .mhp i{display:block;height:100%;background:#37d67a}
+  .minion.hit .dot{filter:brightness(1.7)}
+  .minion.tlocked .dot{box-shadow:0 0 0 3px #ff2d55,0 2px 8px rgba(0,0,0,.35)}
+  .lordunit.tlocked .ldot{box-shadow:0 0 0 3px #ff2d55,0 4px 10px rgba(0,0,0,.35)}
+  .tower.targeting .shape{outline:2.5px solid #ff2d55;outline-offset:1px}
+  .tower.special-flash .shape{box-shadow:0 0 0 7px #e9a400cc,0 3px 8px rgba(0,0,0,.25)}
+  .lordunit{position:absolute;z-index:6;width:46px;margin-left:-23px;text-align:center}
+  .lordunit .ldot{width:38px;height:38px;margin:0 auto;border-radius:12px;display:grid;place-items:center;color:#231a00;font-weight:900;font-size:11px;background:linear-gradient(180deg,#ffd94d,#e9a400);border:2.5px solid #fff;box-shadow:0 0 0 3px #e9a40066,0 4px 10px rgba(0,0,0,.35)}
+  .lordunit .mhp{height:5px;background:#0004;border-radius:99px;margin-top:2px;overflow:hidden}
+  .lordunit .mhp i{display:block;height:100%;background:var(--gold)}
+  .lane-log{font-size:12px;color:var(--muted);min-height:18px;margin-top:6px}
+  /* tables */
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--muted);font-size:12px}
+  .tag{display:inline-block;font-size:11px;font-weight:800;border-radius:99px;padding:2px 8px}
+  .tag.gold{background:var(--gold-soft);color:#8a6100;border:1px solid var(--gold)}
+  @media (prefers-color-scheme: dark){.tag.gold{color:#ffd94d}}
+  .tag.blue{background:var(--blue-soft);color:var(--blue)} .tag.red{background:var(--red-soft);color:var(--red)}
+  /* editor */
+  .editor-lane-tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+  .mini-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  @media(max-width:560px){.mini-grid{grid-template-columns:1fr}}
+  .sidebox{border:1.5px solid var(--line);border-radius:14px;padding:10px}
+  .sidebox.blue{border-color:var(--blue)} .sidebox.red{border-color:var(--red)}
+  .sidebox h4{margin:0 0 8px;font-size:13.5px}
+  .mrow{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px dashed var(--line)}
+  .mrow:first-of-type{border-top:0}
+  .mrow .mname{font-weight:800;font-size:13px;min-width:74px}
+  .mrow input[type=range]{flex:1;min-height:2rem}
+  .mrow .hpval{font-size:12px;font-weight:800;width:42px;text-align:right;font-variant-numeric:tabular-nums}
+  .mrow.dead{opacity:.45}
+  .switch{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;cursor:pointer;padding:6px 4px;min-height:2.25rem}
+  .switch input{width:20px;height:20px;accent-color:var(--teal)}
+  .presetrow{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+  .presetrow .btn{font-size:12.5px;padding:6px 10px}
+  /* minion base stats editor */
+  .stat-grid{display:grid;grid-template-columns:1fr;gap:10px}
+  .statbox{border:1.5px solid var(--line);border-radius:14px;padding:12px;background:var(--panel2)}
+  .statbox.blue{border-color:var(--blue)} .statbox h4{margin:0 0 4px;font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .statbox h4 .stat-role{font-size:11.5px;font-weight:600;color:var(--muted)}
+  .statbox .stat-default{font-size:11.5px;color:var(--muted);margin:0 0 8px}
+  .stat-fields{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .stat-field label{display:block;font-size:11.5px;font-weight:800;color:var(--muted);margin-bottom:4px;letter-spacing:.02em}
+  .stat-field input{width:100%;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:8px 9px;font-weight:800;font-size:15px;font-variant-numeric:tabular-nums;min-height:2.5rem}
+  .stat-field input:focus{outline:2px solid var(--blue);outline-offset:1px;border-color:var(--blue)}
+  .stat-field .range-hint{font-size:11px;color:var(--muted);margin-top:3px}
+  .stat-derived{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+  .stat-derived span{font-size:11.5px;font-weight:700;background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:3px 8px}
+  .stat-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+  .stat-live{font-size:12.5px;background:var(--blue-soft);border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin-top:10px;line-height:1.5}
+  .stat-live.goldlive{background:var(--gold-soft)}
+  .stat-live.purplelive{background:#ede9fe;border-color:#c4b5fd}
+  @media (prefers-color-scheme: dark){.stat-live.purplelive{background:#2e1065;border-color:#5b21b6}}
+  .enh-preview{margin-top:10px;overflow:hidden;border:1px solid var(--line);border-radius:12px}
+  .enh-preview table{margin:0}
+  .enh-preview th,.enh-preview td{font-size:12.5px}
+  .detail-section-head{margin:20px 0 4px;padding-top:14px;border-top:2px dashed var(--line)}
+  .detail-section-head:first-of-type{border-top:0}
+  @media(max-width:420px){.stat-fields{grid-template-columns:1fr 1fr 1fr;gap:6px}.stat-field input{font-size:14px;padding:7px 6px}}
+  /* log */
+  .log{max-height:240px;overflow:auto;font-size:12.5px;display:flex;flex-direction:column;gap:5px}
+  .log div{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:6px 9px}
+  .log .lt{color:var(--muted);font-weight:800;margin-right:6px;font-variant-numeric:tabular-nums}
+  .comparebar{height:16px;border-radius:99px;background:var(--track);overflow:hidden;margin:4px 0 10px}
+  .comparebar i{display:block;height:100%}
+  .note{font-size:12px;color:var(--muted)}
+  .howto{font-size:13.5px} .howto li{margin-bottom:5px}
+  footer{font-size:12px;color:var(--muted);margin-top:6px}
+  .kbd{background:var(--track);border-radius:6px;padding:1px 7px;font-weight:800;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hero">
+    <div>
+      <h1><span class="title-chunk">モバレ <span class="accent-b">ミニオン</span> ×</span> <span class="title-chunk"><span class="accent-r">タワー</span> ×</span> <span class="title-chunk"><span class="accent-g">ロード</span></span><br>3レーン同時シミュレーター</h1>
+      <p>ミニオンウェーブが3レーンをどう進み、タワーをどれだけ削るのかを再現します。ミッドだけが短く、トップとボトムは同じ長さで、ロード取得後にステータスが上がったミニオンの固さまで比べられます。数値は学習用の近似モデルです（公式の内部数値そのものではありません）。</p>
+    </div>
+    <div class="clock-card" aria-label="試合時計">
+      <div class="clock" id="clock">00:08</div>
+      <div class="clock-sub">試合時間 ／ ウェーブ <span id="waveNo">0</span> 回出撃</div>
+      <div class="nextspawn">次の出撃まで <span id="nextIn">2</span> 秒</div>
+      <div class="spawnbar"><i id="spawnBar"></i></div>
+      <div class="clock-sub" style="margin-top:6px">出撃は毎分 <b>:10</b> と <b>:40</b>（30秒間隔）</div>
+    </div>
+  </div>
+
+  <div class="controls" role="toolbar" aria-label="シミュレーション操作">
+    <button class="btn primary" id="btnPlay">⏸ 一時停止</button>
+    <button class="btn" id="btnReset">↺ リセット</button>
+    <span class="ctl-label">速度</span>
+    <div class="seg" id="speedSeg">
+      <button data-speed="1" class="on">1x</button><button data-speed="2">2x</button><button data-speed="4">4x</button><button data-speed="8">8x</button>
+    </div>
+    <button class="btn" id="btnJump">+30秒 進める</button>
+    <button class="btn" id="btnSpawnNow">ウェーブを今すぐ出撃</button>
+    <span class="ctl-label" style="margin-left:auto" id="aliveInfo">ミニオン 青 0 ／ 赤 0</span>
+  </div>
+
+  <!-- 全体マップとスコア。マップ上の点とタワーは script が描画する -->
+  <!-- MAP + SCORE -->
+  <section class="card">
+    <h2>全体マップ — 3レーン同時表示</h2>
+    <p class="sub">左下が青ベース、右上が赤ベース。ミッドだけが短く、トップとボトムは同じ長さです。そのためミッドのミニオンが先に到着し、トップとボトムは同じタイミングで到着します。点がミニオン、金色の大きな点がロードです。</p>
+    <div class="mapwrap">
+      <div class="mapbox">
+        <svg viewBox="0 0 200 200" id="mapSvg" aria-label="3レーンマップ">
+          <rect x="0" y="0" width="200" height="200" fill="#14532d"/>
+          <path d="M0,200 L200,0 L200,52 L52,200 Z" fill="#1d6fb8" opacity="0.55"/>
+          <rect x="4" y="4" width="192" height="192" fill="none" stroke="#2f7a45" stroke-width="10" opacity="0.6"/>
+          <!-- lanes -->
+          <path id="path-top" d="M22,178 L22,22 L178,22" fill="none" stroke="#c9b48a" stroke-width="9" stroke-linejoin="round"/>
+          <path id="path-mid" d="M22,178 L178,22" fill="none" stroke="#c9b48a" stroke-width="9"/>
+          <path id="path-bot" d="M22,178 L178,178 L178,22" fill="none" stroke="#c9b48a" stroke-width="9" stroke-linejoin="round"/>
+          <!-- lord pit -->
+          <circle cx="62" cy="52" r="11" fill="#3d2f05" stroke="#e9a400" stroke-width="2"/>
+          <text x="62" y="55.5" text-anchor="middle" font-size="8" font-weight="900" fill="#ffd94d">LORD</text>
+          <g id="mapTowers"></g>
+          <g id="mapDots"></g>
+          <rect x="10" y="166" width="24" height="24" rx="6" fill="#0b4fc0" stroke="#fff" stroke-width="1.5"/>
+          <text x="22" y="181" text-anchor="middle" font-size="8" font-weight="900" fill="#fff">青</text>
+          <rect x="166" y="10" width="24" height="24" rx="6" fill="#b91c2e" stroke="#fff" stroke-width="1.5"/>
+          <text x="178" y="25" text-anchor="middle" font-size="8" font-weight="900" fill="#fff">赤</text>
+          <text x="30" y="14" font-size="9" font-weight="900" fill="#fff">TOP</text>
+          <text x="160" y="196" font-size="9" font-weight="900" fill="#fff">BOT</text>
+        </svg>
+      </div>
+      <div>
+        <div class="scoreboard">
+          <div class="teambox blue">
+            <div class="tname">🔵 青チーム</div>
+            <div class="big"><span id="blueTowers">9</span><span style="font-size:14px"> / 9 タワー残存</span></div>
+            <div class="small">タワー総HP <b id="blueTowerHp">44,100</b> ／ 本拠地HP <b id="blueBaseHp">8,000</b></div>
+            <div class="small">生存ミニオン <b id="blueAlive">0</b></div>
+            <div class="small" id="blueBuffInfo">ロードバフ：なし</div>
+            <div class="small" id="blueT3Info">3本目破壊強化：未解放</div>
+          </div>
+          <div class="teambox red">
+            <div class="tname">🔴 赤チーム</div>
+            <div class="big"><span id="redTowers">9</span><span style="font-size:14px"> / 9 タワー残存</span></div>
+            <div class="small">タワー総HP <b id="redTowerHp">44,100</b> ／ 本拠地HP <b id="redBaseHp">8,000</b></div>
+            <div class="small">生存ミニオン <b id="redAlive">0</b></div>
+            <div class="small" id="redBuffInfo">ロードバフ：なし</div>
+            <div class="small" id="redT3Info">3本目破壊強化：未解放</div>
+          </div>
+        </div>
+        <div class="buffbanner" id="buffBanner"></div>
+        <h3>レーンの長さと到着時間の違い</h3>
+        <table>
+          <tr><th>レーン</th><th>距離</th><th>中央到着*</th><th>敵タワー到着*</th></tr>
+          <tr><td><span class="tag" style="background:#7c5cd6;color:#fff">TOP</span></td><td>1,420</td><td>約12.7秒</td><td>約16.7秒</td></tr>
+          <tr><td><span class="tag" style="background:#0aa77a;color:#fff">MID</span></td><td>980（最短）</td><td>約8.8秒</td><td>約11.6秒</td></tr>
+          <tr><td><span class="tag" style="background:#e07b1f;color:#fff">BOT</span></td><td>1,420（TOPと同じ）</td><td>約12.7秒</td><td>約16.7秒</td></tr>
+        </table>
+        <p class="note">* 前衛ミニオンの移動速度56で計算した目安（敵の1本目タワーまでの到着）。TOPとBOTは同じ長さなので到着タイミングは同じで、ミッドだけが短いぶん先にぶつかります。ミッドとサイドレーンのこの「ズレ」がレーン管理の基本です。</p>
+        <h3>タワーの構成 — 1レーン3本 ＋ 本拠地1つ</h3>
+        <table>
+          <tr><th>構造物</th><th>HP</th><th>攻撃</th><th>射程</th><th>備考</th></tr>
+          <tr><td>1本目タワー（外側）</td><td id="twDispT1Hp">4,600</td><td id="twDispT1Atk">190</td><td id="twDispT1Range">135</td><td>最初に攻撃される</td></tr>
+          <tr><td>2本目タワー（中間）</td><td id="twDispT2Hp">4,900</td><td id="twDispT2Atk">190</td><td id="twDispT2Range">135</td><td>1本目が折れるまで無敵</td></tr>
+          <tr><td>3本目タワー（本拠地前）</td><td id="twDispT3Hp">5,200</td><td id="twDispT3Atk">260</td><td id="twDispT3Range">135</td><td>2本目が折れるまで無敵 ＋ <b>バリア1回</b>（下記）</td></tr>
+          <tr><td>本拠地（ベース）</td><td id="twDispBaseHp">8,000</td><td id="twDispBaseAtk">260</td><td id="twDispBaseRange">135</td><td>全レーン共通・<b>独自の攻撃性能で反撃</b>（そのレーンのT3破壊後）・破壊で決着</td></tr>
+        </table>
+        <p class="note">タワーのHP・攻撃力・防御力・射程・攻撃間隔と本拠地HPは、補助の「⚙️ 詳細設定 — タワー」で変更できます（上の表も連動します）。攻撃性能はグループ化せず、<b>T1・T2・T3・本拠地それぞれ個別</b>に変更できます。デフォルトでは <b>T3と本拠地の攻撃力（260）と防御力（50）が、T1・T2（攻撃190・防御30）より高く</b>設定されています。射程は T1 が <b id="twDispRangeVal">135</b>、T3が <b id="twDispRangeVal3">135</b> です（T2・本拠地も初期値135で個別に変更できます）。本拠地は、そのレーンのT3が破壊された後に、独自の攻撃性能で敵を迎撃します。向かい合う1本目タワー同士の間隔は TOP／BOT 約454・MID 約314 あり、その中央付近はどちらのタワーの射程にも入らない余白になっています。そのため、1本目タワーの前でウェーブ同士がぶつかる位置にいる前衛ミニオンにはタワーの攻撃は届きません。ミニオンは外側から順番にしかタワーを攻撃できません。内側のタワーは金色の点線（無敵）で表示されます。<b>敵の3本目タワーを破壊すると、次のウェーブからそのレーン限定でミニオンが強化されます</b>（下のレーン詳細に紫のチップが出ます）。ウェーブの構成は前衛・後衛・キャノンの3体のまま変わりません。</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="grid">
+    <div>
+      <!-- レーン詳細。中身（タワー配置とユニット）は script がレーンごとに生成する -->
+      <!-- LANES -->
+      <section class="card">
+        <h2>レーン詳細 — ウェーブの進行とタワー戦</h2>
+        <p class="sub">各レーンに両チーム3本ずつタワー（左：青 T3→T2→T1 ／ 右：赤 T1→T2→T3）があり、両端が本拠地です。ミニオンは外側のタワーから順に攻撃し、敵ミニオンがいればそちらと戦います。<b>ターゲットは固定制です：ミニオンもタワーも、一度狙った対象が倒れるまでターゲットは移りません。</b>ミニオンが敵ミニオンを狙えば、その敵が倒れるまでタワーには移らず、タワーを狙えば敵ミニオンが来てもタワーを打ち続けます。タワーも最初に射程に入った敵（先頭）を倒すまで打ち続け、途中で別の敵が近づいても移りません（赤いリングがタワーに狙われている対象です）。<b>向かい合う1本目タワー同士の間には射程の届かない余白があるため、レーン中央でぶつかる前衛ミニオンにタワーの攻撃は届きません。</b>タワーがミニオンを打ち始めるのは、ウェーブがタワーの近くまで押し込んだときだけです。タワーへのダメージに軽減はなく、攻撃力と防御からそのまま計算します。<b>本拠地（ベース）にも独自の攻撃性能があり、反撃します</b>。デフォルトではT3と本拠地の攻撃力・防御力がT1・T2より高く設定されています（詳細設定でそれぞれ個別に変更できます）。本拠地が反撃するのは、そのレーンのT3が破壊された後です。敵の3本目（T3）を折ると、次のウェーブからそのレーンの通常ミニオン3体（前衛・後衛・キャノン）自体のステータスが上がります。新しい種類のミニオンは増えません。</p>
+        <div id="lanesHost"></div>
+      </section>
+
+      <!-- 初期状態カスタマイズ。ウェーブ各体の生死とHP%を個別に設定できる -->
+      <!-- EDITOR -->
+      <section class="card" id="editorCard">
+        <h2>初期状態カスタマイズ — ウェーブの生死・HPを個別設定</h2>
+        <p class="sub">「片方だけ前衛を倒した状態から始めたい」といった検証ができます。レーンを選んで、各ミニオンの生存ON/OFFとHP（%）を設定し、<b>「この初期状態でリスタート」</b>を押してください。設定はそのレーンの<b>初回ウェーブ</b>に適用されます（他レーンは通常出撃）。</p>
+        <div class="editor-lane-tabs seg" id="editorTabs" style="align-self:flex-start">
+          <button data-lane="top" class="on">TOP レーン</button><button data-lane="mid">MID レーン</button><button data-lane="bot">BOT レーン</button>
+        </div>
+        <div class="presetrow">
+          <button class="btn" data-preset="full">全員フルHP</button>
+          <button class="btn" data-preset="blueNoMelee">青だけ前衛を倒した状態</button>
+          <button class="btn" data-preset="redNoMelee">赤だけ前衛を倒した状態</button>
+          <button class="btn" data-preset="blueNoCannon">青だけキャノンなし</button>
+          <button class="btn" data-preset="redHalf">赤 全員HP50%</button>
+        </div>
+        <div class="mini-grid" id="editorGrid"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center">
+          <button class="btn primary" id="btnApplyCustom">この初期状態でリスタート</button>
+          <label class="switch"><input type="checkbox" id="chkEveryWave"> 毎ウェーブに適用する（検証用）</label>
+        </div>
+        <p class="note">例：青の前衛だけを消すと、赤ウェーブが押し勝って青タワーに早く届きます。逆にキャノンを消すとタワーへのダメージが大きく減ります — その差をレーン詳細で観察できます。</p>
+      </section>
+
+    </div>
+
+    <div>
+      <div class="aux-toolbar" aria-label="補助パネルの操作">
+        <div class="aux-title">補助パネル<small>必要なものだけ開いて使えます（初期状態はすべて閉じています）</small></div>
+        <button class="btn" type="button" id="auxOpenAll">すべて開く</button>
+        <button class="btn" type="button" id="auxCloseAll">すべて閉じる</button>
+      </div>
+      <!-- 詳細設定はこの折りたたみ補助パネルの中だけ。編集可能ステータスを外に出さない -->
+      <!-- DETAILED SETTINGS (AUX) -->
+      <details class="card aux-card" id="auxDetailSettings">
+        <summary><span>⚙️ 詳細設定 — ミニオン／ロード／強化／タワー</span><span class="aux-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="aux-body">
+        <p class="sub">ミニオン・ロード・強化ミニオン・タワーのステータスをここで変更できます。変更するとミニオン図鑑・ロード表示・タワー構成表・バリア効果の目安・耐久比較に即反映されます。ミニオンと強化は<b>次に出撃するウェーブから</b>、ロードは<b>次に出現・取得するロードから</b>適用されます。タワーのHP・本拠地HPは<b>リスタートで建て直したタワーから</b>、タワーの攻撃力・防御力・射程・攻撃間隔は表示と次回計算に反映されます（両チーム共通）。</p>
+        <p class="note" style="font-size:12.5px">ウェーブごとの<b>生死・HP（%）の個別設定</b>は別機能として、左側の <a href="#editorCard">「初期状態カスタマイズ」</a> にそのまま残しています。ここは種類ごとの基礎ステータスと、強化時の倍率・加算を変える場所です。</p>
+        <h3 class="detail-section-head" style="margin-top:6px">ミニオン基礎ステータス</h3>
+        <div class="stat-grid" id="minionStatsGridAux"></div>
+        <div class="stat-live" id="minionStatsLiveAux">現在の設定：前衛 HP 880・攻撃 34・防御 14 ／ 後衛 HP 540・攻撃 46・防御 6 ／ キャノン HP 1,520・攻撃 58・防御 20（デフォルト）</div>
+        <div class="stat-actions">
+          <button class="btn primary" id="btnApplyMinionStatsAux" type="button">このステータスでリスタート</button>
+          <button class="btn" id="btnResetMinionStatsAux" type="button">デフォルトに戻す</button>
+          <button class="btn" id="btnSpawnWithStatsAux" type="button">ウェーブを今すぐ出撃</button>
+        </div>
+        <div class="presetrow" style="margin-top:10px">
+          <span class="ctl-label" style="align-self:center">プリセット：</span>
+          <button class="btn" type="button" data-stat-preset="default">デフォルト</button>
+          <button class="btn" type="button" data-stat-preset="tanky">全体を硬く（HP・防御↑）</button>
+          <button class="btn" type="button" data-stat-preset="glass">火力重視（攻撃↑・HP↓）</button>
+          <button class="btn" type="button" data-stat-preset="weak">全体を弱く</button>
+          <button class="btn" type="button" data-stat-preset="strong">全体を強く</button>
+        </div>
+
+        <h3 class="detail-section-head">👑 ロード本体のステータス</h3>
+        <p class="sub">ロード自体のHP・攻撃力・防御力を変更できます。タワー特攻（各タワー1回・最大HPの1/3、18:00以降は50%）は割合ダメージのまま変わりません。変更は<b>次に出現して取得されるロード</b>から適用されます。</p>
+        <div class="stat-grid" id="lordStatsGridAux"></div>
+        <div class="stat-live goldlive" id="lordStatsLiveAux">現在のロード：HP 13,500・攻撃 260・防御 35（デフォルト）</div>
+        <div class="stat-actions">
+          <button class="btn primary" id="btnApplyLordStatsAux" type="button">このロード設定でリスタート</button>
+          <button class="btn" id="btnResetLordStatsAux" type="button">ロードをデフォルトに戻す</button>
+        </div>
+        <div class="presetrow" style="margin-top:10px">
+          <span class="ctl-label" style="align-self:center">ロード プリセット：</span>
+          <button class="btn" type="button" data-lord-preset="default">デフォルト</button>
+          <button class="btn" type="button" data-lord-preset="tanky">硬いロード（HP・防御↑）</button>
+          <button class="btn" type="button" data-lord-preset="glass">火力ロード（攻撃↑・HP↓）</button>
+          <button class="btn" type="button" data-lord-preset="weak">弱いロード</button>
+          <button class="btn" type="button" data-lord-preset="strong">強いロード</button>
+        </div>
+
+        <h3 class="detail-section-head">⭐ 強化ミニオンのステータス（強化倍率・加算）</h3>
+        <p class="sub">強化ミニオンは新しい種類ではなく、<b>基礎ステータスに倍率・加算をかけた同じ3体</b>です。ここで「ロード強化」と「3本目破壊強化」それぞれの <b>HP倍率・攻撃倍率・防御加算</b> を変えると、強化後の実際のHP・攻撃・防御が変わります。両方かかると重ね掛け（HP・攻撃は掛け算、防御は足し算）になります。</p>
+        <div class="stat-grid" id="buffStatsGridAux"></div>
+        <div class="stat-live purplelive" id="buffStatsLiveAux">ロード強化：HP×1.75・攻撃×1.25・防御+18 ／ 3本目破壊強化：HP×1.45・攻撃×1.30・防御+12（デフォルト）</div>
+        <div class="enh-preview" id="enhancedPreviewAux"></div>
+        <div class="stat-actions">
+          <button class="btn primary" id="btnApplyBuffStatsAux" type="button">この強化設定でリスタート</button>
+          <button class="btn" id="btnResetBuffStatsAux" type="button">強化をデフォルトに戻す</button>
+          <button class="btn" id="btnSpawnWithBuffAux" type="button">ウェーブを今すぐ出撃</button>
+        </div>
+        <div class="presetrow" style="margin-top:10px">
+          <span class="ctl-label" style="align-self:center">強化 プリセット：</span>
+          <button class="btn" type="button" data-buff-preset="default">デフォルト</button>
+          <button class="btn" type="button" data-buff-preset="mild">弱めの強化</button>
+          <button class="btn" type="button" data-buff-preset="strong">強めの強化</button>
+          <button class="btn" type="button" data-buff-preset="none">強化なし（×1.0）</button>
+        </div>
+
+        <h3 class="detail-section-head">🏰 タワーのステータス</h3>
+        <p class="sub">タワー全般のステータスを変更できます。グループ化はせず、<b>HP・攻撃力・防御力・射程・攻撃間隔を T1／T2／T3／本拠地それぞれ個別</b>に設定できます（本拠地は独自の攻撃性能で、そのレーンのT3が破壊された後に反撃します）。デフォルトでは <b>T3と本拠地の攻撃力（260）と防御力（50）が、T1・T2（攻撃190・防御30）より高く</b>なっています。<b>T3の射程を変えるとT3バリアの検知・効果範囲も連動</b>します（バリア範囲＝T3の射程）。HPと本拠地HPは「このタワー設定でリスタート」で建て直したときに反映され、攻撃力・防御力・射程・攻撃間隔は進行中のタワーにも次回計算から反映されます。</p>
+        <div class="stat-grid" id="towerStatsGridAux"></div>
+        <div class="stat-live" id="towerStatsLiveAux" style="background:var(--panel2)">現在のタワー：T1 HP 4,600・攻撃 190・防御 30 ／ T2 HP 4,900・攻撃 190・防御 30 ／ T3 HP 5,200・攻撃 260・防御 50 ／ 本拠地 HP 8,000・攻撃 260・防御 50・射程 各135・攻撃間隔 各1.2秒（デフォルト）</div>
+        <div class="stat-actions">
+          <button class="btn primary" id="btnApplyTowerStatsAux" type="button">このタワー設定でリスタート</button>
+          <button class="btn" id="btnResetTowerStatsAux" type="button">タワーをデフォルトに戻す</button>
+        </div>
+        <div class="presetrow" style="margin-top:10px">
+          <span class="ctl-label" style="align-self:center">タワー プリセット：</span>
+          <button class="btn" type="button" data-tower-preset="default">デフォルト</button>
+          <button class="btn" type="button" data-tower-preset="tanky">硬いタワー（HP・防御↑）</button>
+          <button class="btn" type="button" data-tower-preset="glass">脆いタワー（HP・防御↓）</button>
+          <button class="btn" type="button" data-tower-preset="heavy">高火力タワー（攻撃・間隔↑）</button>
+          <button class="btn" type="button" data-tower-preset="weak">弱いタワー</button>
+        </div>
+
+        <h3>詳細設定の見方</h3>
+        <table>
+          <tr><th>項目</th><th>影響</th><th>範囲</th></tr>
+          <tr><td>ミニオン HP</td><td>倒されるまでの耐久。そのまま最大HPになる</td><td>50〜9,999</td></tr>
+          <tr><td>ミニオン 攻撃力</td><td>敵ミニオン・タワーへのダメージ（キャノンはタワーへ1.6倍）</td><td>1〜300</td></tr>
+          <tr><td>ミニオン 防御力</td><td>被ダメージ軽減：ダメージ = 攻撃 × 120 ÷ (120 + 防御)</td><td>0〜120</td></tr>
+          <tr><td>ロード HP</td><td>ロード本体の最大HP</td><td>1,000〜50,000</td></tr>
+          <tr><td>ロード 攻撃力</td><td>ロードの通常攻撃（タワーへは1.2倍で計算）</td><td>10〜1,000</td></tr>
+          <tr><td>ロード 防御力</td><td>ロードの被ダメージ軽減（同式）</td><td>0〜200</td></tr>
+          <tr><td>強化 HP／攻撃 倍率</td><td>基礎ステータスに掛ける倍率（1.00 = 強化なし）</td><td>1.00〜3.00</td></tr>
+          <tr><td>強化 防御 加算</td><td>基礎防御に足す値</td><td>0〜100</td></tr>
+          <tr><td>タワー HP（T1／T2／T3別）</td><td>各タワーの最大HP。ロード特攻の割合ダメージ量も連動</td><td>500〜20,000</td></tr>
+          <tr><td>攻撃力（T1／T2／T3／本拠地・個別）</td><td>各構造物がミニオン／ロードへ与えるダメージ（個別設定。デフォルトはT1・T2が190、T3・本拠地が高めの260。本拠地はそのレーンのT3破壊後に反撃する）</td><td>10〜600</td></tr>
+          <tr><td>防御力（T1／T2／T3／本拠地・個別）</td><td>各構造物の被ダメージ軽減（同式・個別設定。デフォルトはT1・T2が30、T3・本拠地が高めの50）</td><td>0〜200</td></tr>
+          <tr><td>射程（T1／T2／T3／本拠地・個別）</td><td>構造物が攻撃できる距離（個別設定）。T3バリアの検知・効果範囲はT3の射程に連動</td><td>80〜250</td></tr>
+          <tr><td>攻撃間隔（T1／T2／T3／本拠地・個別）</td><td>次に攻撃するまでの秒数（個別設定・小さいほど速い）</td><td>0.5〜3.0秒</td></tr>
+          <tr><td>本拠地 HP</td><td>本拠地（ベース）の最大HP</td><td>1,000〜30,000</td></tr>
+        </table>
+        <p class="note" id="detailBuffNote">ロード強化（HP×1.75・攻撃×1.25・防御+18）と3本目破壊強化（HP×1.45・攻撃×1.30・防御+12）は、この詳細設定の基礎ステータスに対して重ねて計算されます。範囲外の値は自動で範囲内に収められます。</p>
+        </div>
+      </details>
+
+      <!-- タワー破壊とミニオン強化の補助パネル。T3破壊は既存3体の強化で、別ユニットは出ない -->
+      <!-- TOWER / T3 BUFF -->
+      <details class="card aux-card">
+        <summary><span>🏰 タワー破壊とミニオン強化</span><span class="aux-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="aux-body">
+        <p class="sub" id="t3BuffDesc">3本目タワーを破壊したチームは、<b>次のウェーブからそのレーン限定</b>でミニオンが強化されます。新しい種類のミニオンが増えるのではなく、<b>通常の3体（前衛・後衛・キャノン）自体</b>のステータスが HP×1.45・攻撃×1.30・防御+12 に上がります。ロード強化とは別枠で、両方かかると重なります。倍率は補助の「⚙️ 詳細設定 — 強化ミニオン」で変更できます。</p>
+        <table>
+          <tr><th>ウェーブ</th><th>構成</th><th>前衛HP</th></tr>
+          <tr><td>通常</td><td>前衛・後衛・キャノン（3体）</td><td id="t3TableNormalHp">880</td></tr>
+          <tr><td><b>3本目破壊後</b></td><td>前衛・後衛・キャノン（3体・ステータス上昇）</td><td id="t3TableBuffHp"><b>1,276</b></td></tr>
+        </table>
+        <h3>⚠ 強化の重ね掛け（ロード × 3本目破壊）</h3>
+        <p class="note" style="font-size:13px;color:var(--ink)">この2つの強化は<b>重複します</b>。同時にかかった場合の計算は次の通りで、本体シミュレーションも比較ツールも同じ式を使います。どちらも同じ3体のステータスに直接かかります。</p>
+        <table>
+          <tr><th>項目</th><th>計算式</th><th>前衛の例</th></tr>
+          <tr><td>HP</td><td id="stackFormulaHp">基本 ×1.75（ロード）×1.45（3本目破壊）</td><td id="stackHpCell">880 → <b>2,233</b></td></tr>
+          <tr><td>攻撃</td><td id="stackFormulaAtk">基本 ×1.25（ロード）×1.30（3本目破壊）</td><td id="stackAtkCell">34 → <b>55.3</b></td></tr>
+          <tr><td>防御</td><td id="stackFormulaDef">基本 +18（ロード）+12（3本目破壊）</td><td id="stackDefCell">14 → <b>44</b></td></tr>
+        </table>
+        <p class="note">つまり両方かかると前衛1体で通常の約2.5倍のHPを持ち、タワーの攻撃（防御で軽減）への耐久はさらに上がります。3本目破壊の強化はそのレーンの3体だけにかかり、他レーンには及びません（ロード強化は全レーン）。</p>
+        <h3>レーン別 強化状況</h3>
+        <div id="t3Status" style="display:flex;flex-direction:column;gap:6px;font-size:13px"></div>
+        <h3>検証用：タワーを破壊して試す</h3>
+        <p class="note">通常プレイでは3本折るのに時間がかかるため、シナリオ検証用にタワーを直接破壊できます。</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <select class="btn" id="breakLaneSel"><option value="top">TOP</option><option value="mid">MID</option><option value="bot" selected>BOT</option></select>
+          <select class="btn" id="breakTeamSel"><option value="red" selected>赤のタワー</option><option value="blue">青のタワー</option></select>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <button class="btn" id="btnBreakOne">外側タワーを1本破壊</button>
+          <button class="btn" id="btnBreakT3" style="background:#7c3aed;border-color:#7c3aed;color:#fff">3本目まで破壊（ミニオン強化）</button>
+        </div>
+        </div>
+      </details>
+
+      <!-- T3バリアの補助パネル。固定80%削減・12分で消滅・ON/OFF切替可 -->
+      <!-- T3 BARRIER -->
+      <details class="card aux-card">
+        <summary><span>🛡️ 3本目タワーのバリア（ミニオンリセット）</span><span class="aux-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="aux-body">
+        <p class="sub">各レーンの<b>3本目タワー（T3）</b>だけが持つ、<b>1回限り</b>の防御バリアです。<b>検知・効果範囲はT3の射程（デフォルト135）と同じ</b>まで狭めてあるため、<b>T2を攻撃している敵ミニオンでは発動しません</b>（T2攻撃中の前衛はT3から最短でも約138離れています）。敵ミニオンが初めて射程内に入ると<b>検知</b>し、すぐには発動せず<b>1.8秒のディレイ</b>を置きます。その間に後衛・キャノンも射程内へ入るため、発動時は<b>ウェーブ3体まとめて</b>対象にでき、範囲内の敵ミニオンの現在HPを80%削ります。発動は各T3につき1度だけ。<b>試合時間12:00を過ぎると、未使用のバリアは自然消滅</b>します。T3の射程を詳細設定で変えるとバリア範囲も連動します。</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;background:var(--panel2);border:1.5px solid #06b6d4;border-radius:12px;padding:10px 12px">
+          <label class="switch" style="font-size:14px"><input type="checkbox" id="barrierToggle" checked> バリアを有効にする（オン／オフ切替）</label>
+          <span class="tag" id="barrierClock" style="background:#a5f3fc;color:#065f73;border:1px solid #06b6d4">消滅まで あと 11:52</span>
+        </div>
+        <p class="note" id="barrierToggleNote">現在：<b>ON</b> — 敵ミニオンがT3の射程内に入ると検知し、1.8秒後に自動で発動します。OFFにすると、どのT3でも発動せず、検知中のタイマーも解除されます（使用回数は消費されません）。</p>
+        <h3>T3バリアの状態（レーン別）</h3>
+        <div id="barrierStatus" style="display:flex;flex-direction:column;gap:6px;font-size:13px"></div>
+        <h3>効果の目安</h3>
+        <table id="barrierEffectTable">
+          <tr><th>対象</th><th>発動前HP</th><th>発動後（80%削れた場合）</th></tr>
+          <tr><td>前衛</td><td data-barrier-before="melee">880</td><td data-barrier-after="melee">176</td></tr>
+          <tr><td>後衛</td><td data-barrier-before="ranged">540</td><td data-barrier-after="ranged">108</td></tr>
+          <tr><td>キャノン</td><td data-barrier-before="cannon">1,520</td><td data-barrier-after="cannon">304</td></tr>
+        </table>
+        <p class="note">※ 削る割合はすべてのミニオンで80%固定です（乱数によるバラつきはありません）。ロード本体はミニオンではないため対象外です。バリアは「現在HP」に対する割合ダメージなので、発動自体でミニオンが倒れることはありませんが、次のタワー攻撃1〜2発で倒れる状態になります。</p>
+        <h3>検証用：バリアを手動発動</h3>
+        <p class="note">手動発動は検証用に<b>ディレイなしで即時</b>に発動します。対象は自動発動と同じくT3の射程（デフォルト135）以内の敵ミニオンです（範囲内に対象がいない場合は発動せず、使用回数も消費しません）。</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <select class="btn" id="barrierLaneSel"><option value="top">TOP</option><option value="mid">MID</option><option value="bot" selected>BOT</option></select>
+          <select class="btn" id="barrierTeamSel"><option value="red" selected>赤のT3バリア</option><option value="blue">青のT3バリア</option></select>
+          <button class="btn" id="btnBarrierManual" style="background:#06b6d4;border-color:#06b6d4;color:#fff">選択したT3のバリアを発動</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <button class="btn" id="btnBarrierReset">全T3のバリアを未使用に戻す</button>
+          <button class="btn" id="btnJump12">⏩ 12:00まで進める（消滅を確認）</button>
+        </div>
+        </div>
+      </details>
+
+      <!-- ロードの補助パネル。味方強化の重ね掛けと、各タワー1回だけの特攻ダメージ -->
+      <!-- LORD -->
+      <details class="card aux-card">
+        <summary><span>👑 ロード</span><span class="aux-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="aux-body">
+        <p class="sub">ロードは中立モンスターとして出現し、取得したチームの味方として1レーンを進軍します。さらに取得チームのミニオンはその後<b>強化（HP・防御アップ）</b>されます。ロードは<b>タワーに近づくと、各タワーにつき1回だけ特攻</b>を行い、タワーの最大HPの<b>1/3</b>のダメージを与えます（<b>18:00以降に発動した場合は50%</b>）。本来の出現は試合中盤以降ですが、ここでは検証のためいつでも出現させられます。</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <span class="tag gold" id="lordState">状態：未出現</span>
+          <span class="ctl-label">進軍レーン</span>
+          <select class="btn" id="lordLaneSel"><option value="top">TOP</option><option value="mid">MID</option><option value="bot" selected>BOT</option></select>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button class="btn gold" id="btnLordSpawn">ロードを出現させる</button>
+          <button class="btn primary" id="btnLordBlue" disabled>🔵 青が取得</button>
+          <button class="btn danger" id="btnLordRed" disabled>🔴 赤が取得</button>
+        </div>
+        <h3>ロード本体のステータス</h3>
+        <p class="note" style="margin:0 0 6px">下の数値は補助の「⚙️ 詳細設定 — ロード本体」で変更すると連動して更新されます。変更は次に出現するロードから適用されます。</p>
+        <table>
+          <tr><th>項目</th><th>ロード</th></tr>
+          <tr><td>HP</td><td id="lordDisplayHp">13,500</td></tr>
+          <tr><td>攻撃力</td><td id="lordDisplayAtk">260（タワーにも有効）</td></tr>
+          <tr><td>防御</td><td id="lordDisplayDef">35</td></tr>
+          <tr><td>役割</td><td>タワーの攻撃を受け止める盾＋高火力</td></tr>
+          <tr><td>タワー特攻</td><td><b>各タワー1回だけ</b>：最大HPの1/3（18:00以降は50%）</td></tr>
+        </table>
+        <div style="margin-top:8px"><button class="btn" type="button" id="btnOpenDetailFromLord">⚙️ 詳細設定を開いてロード／強化を編集</button></div>
+        <h3>👑 ロードのタワー特攻（各タワー1回だけ）</h3>
+        <p class="note" style="font-size:13px;color:var(--ink)">ロードが敵タワーに近づくと自動で発動し、<b>そのロードにとって、そのタワーへの特攻は1回だけ</b>です。次のタワーへ進むと、そちらでも1回発動します。ダメージはタワーの<b>最大HPに対する割合</b>で、通常攻撃とは別に与えます。本拠地には発動しません。</p>
+        <table>
+          <tr><th>発動タイミング</th><th>ダメージ</th><th>T1（<span id="lordSpT1Hp">4,600</span>）</th><th>T2（<span id="lordSpT2Hp">4,900</span>）</th><th>T3（<span id="lordSpT3Hp">5,200</span>）</th></tr>
+          <tr><td>通常（18:00未満）</td><td><b>最大HPの1/3</b></td><td id="lordSpN1">約1,533</td><td id="lordSpN2">約1,633</td><td id="lordSpN3">約1,733</td></tr>
+          <tr><td><b>18:00以降のロード</b></td><td><b>最大HPの50%</b></td><td id="lordSpL1"><b>2,300</b></td><td id="lordSpL2"><b>2,450</b></td><td id="lordSpL3"><b>2,600</b></td></tr>
+        </table>
+        <p class="note">判定は<b>特攻が発動した時点の試合時間</b>です。18:00以降に発動すれば50%になります。発動するとバトルログとレーンログにダメージ量が表示され、タワーが金色に光ります。新しいロードが出現すれば、そのロードは各タワーに改めて1回ずつ特攻できます。</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <button class="btn" id="btnJump18">⏩ 18:00まで進める（50%特攻を確認）</button>
+        </div>
+        <h3>ロード取得バフ（味方ミニオン強化）</h3>
+        <table>
+          <tr><th>項目</th><th>通常</th><th>取得後</th></tr>
+          <tr><td>HP</td><td>×1.0</td><td id="lordBuffDisplayHp"><b>×1.75</b></td></tr>
+          <tr><td>防御</td><td>そのまま</td><td id="lordBuffDisplayDef"><b>+18</b></td></tr>
+          <tr><td>攻撃力</td><td>×1.0</td><td id="lordBuffDisplayAtk"><b>×1.25</b></td></tr>
+          <tr><td>見た目</td><td>通常色</td><td>金色のリング付き</td></tr>
+        </table>
+        <p class="note">バフは取得後に<b>新しく出撃する全レーンのウェーブ</b>に適用され、試合終了（リセット）まで続きます。</p>
+        </div>
+      </details>
+
+      <!-- 耐久比較の補助パネル。防御式 120/(120+防御力) で被弾回数を計算する -->
+      <!-- COMPARE -->
+      <details class="card aux-card">
+        <summary><span>耐久比較 — ロード／3本目破壊／重ね掛け</span><span class="aux-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="aux-body">
+        <p class="sub"><span id="compareTowerSpec">タワー1基（HP4,600・攻撃190）</span>だけとウェーブ1組（前衛・後衛・キャノンの3体）が戦った場合の頭上計算シミュレーションです。通常／ロードのみ／3本目破壊のみ／<b>両方重ね掛け</b>の4パターンを比べます。いずれも同じ3体のステータスが変わるだけです。</p>
+        <button class="btn gold" id="btnCompare" style="width:100%">比較シミュレーションを実行</button>
+        <div id="compareOut" style="margin-top:10px">
+          <p class="note">ボタンを押すと、通常の3体とステータスが上がった3体で「タワーをどれだけ削れるか／何秒生き残るか」を比べます。</p>
+        </div>
+        <h3>タワーに倒されるまでの被弾回数</h3>
+        <table id="hitsTable">
+          <tr><th>ミニオン</th><th>通常</th><th>ロード</th><th>両方（重ね掛け）</th></tr>
+        </table>
+        </div>
+      </details>
+
+      <!-- ミニオン図鑑の補助パネル。1ウェーブは前衛・後衛・キャノンの3体 -->
+      <!-- MINION STATS -->
+      <details class="card aux-card">
+        <summary><span>ミニオン図鑑（1ウェーブ＝3体）</span><span class="aux-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="aux-body">
+        <p class="sub">毎分 :10 と :40 に、各レーンへ両チーム同時に3体1組が出撃します。下の数値は補助パネルの「⚙️ 詳細設定」で変更すると連動して更新されます。</p>
+        <table id="encyclopediaTable">
+          <tr><th>種類</th><th>HP</th><th>攻撃</th><th>防御</th><th>射程</th></tr>
+          <tr><td><b>前衛</b>（近接）</td><td data-enc="melee-hp">880</td><td data-enc="melee-atk">34</td><td data-enc="melee-def">14</td><td>短い</td></tr>
+          <tr><td><b>後衛</b>（遠隔）</td><td data-enc="ranged-hp">540</td><td data-enc="ranged-atk">46</td><td data-enc="ranged-def">6</td><td>中</td></tr>
+          <tr><td><b>キャノン</b>（攻城）</td><td data-enc="cannon-hp">1,520</td><td data-enc="cannon-atk">58</td><td data-enc="cannon-def">20</td><td>長</td></tr>
+        </table>
+        <p class="note">キャノンはタワーへのダメージが <b>1.6倍</b>。タワーを削る主役はキャノンで、前衛はその盾、後衛はミニオン戦の火力です。ミニオンは試合時間とともに少しずつ強くなります（このシミュレーターでは1分ごとにHP・攻撃 +4%）。敵の3本目タワーを破壊したレーンでは、この3体自体のHP・攻撃・防御が上がります（HP×1.45・攻撃×1.30・防御+12）。</p>
+        </div>
+      </details>
+
+      <!-- バトルログと遊び方の補助パネル -->
+      <!-- LOG -->
+      <details class="card aux-card">
+        <summary><span>バトルログ</span><span class="aux-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="aux-body">
+        <div class="log" id="log"></div>
+        </div>
+      </details>
+
+      <details class="card aux-card">
+        <summary><span>遊び方・観察ポイント</span><span class="aux-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="aux-body">
+        <ul class="howto">
+          <li><b>何もしないとどうなる？</b> 両軍同条件なら中央でぶつかってほぼ互角。タワーはなかなか折れません。</li>
+          <li><b>片側の前衛を消す</b>と、反対側のウェーブが残ってタワーまで進みます（初期状態カスタマイズで試せます）。</li>
+          <li><b>キャノンが生き残るか</b>がタワーダメージの分かれ目です。</li>
+          <li><b>ターゲット固定</b>：ミニオンもタワーも、一度狙った対象が倒れるまで移りません。だからタワーは最初に入った前衛を倒し切るまでキャノンやロードを打ちません — 先頭のミニオンが「タワーの攻撃を受け止める盾」になる理由です。逆にタワーを打ち始めたミニオンは、敵ミニオンが来てもタワーを打ち続けます。</li>
+          <li><b>ロード取得</b>すると、ロード本体＋ステータスが上がったウェーブで一気にタワーが折れる様子が見られます。ロードがタワーに近づくと<b>特攻（各タワー1回・最大HPの1/3、18:00以降は50%）</b>も発動します。</li>
+          <li><b>3本目タワーを折る</b>と、そのレーンだけ次のウェーブから通常の3体（前衛・後衛・キャノン）自体が強くなります（紫のリング表示）。本拠地まで押し切るための最終加速です。「検証用：タワーを破壊」ボタンで即座に試せます。</li>
+          <li>速度 <span class="kbd">8x</span> にすると、レーンごとの到着ズレと押し引きの周期が分かりやすくなります。</li>
+        </ul>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <footer>本ページはファンメイドの学習用シミュレーターです。Mobile Legends: Bang Bang は Moonton の商標です。ステータスは再現しやすさを優先した近似値で、実際のゲーム内数値・仕様とは異なる場合があります。</footer>
+</div>
+
+<script>
+(function(){
+"use strict";
+/* ここからシミュレーション本体。数値はすべてファイル内の定数で、外部データは読まない */
+/* ============ 定数 ============ */
+/* レーン定義。TOP と BOT は同じ長さ（1420）で、MID だけ短い（980） */
+var LANES=[
+  {id:'top',name:'TOP',label:'トップレーン',length:1420,color:'#7c5cd6'},
+  {id:'mid',name:'MID',label:'ミッドレーン',length:980,color:'#0aa77a'},
+  {id:'bot',name:'BOT',label:'ボトムレーン',length:1420,color:'#e07b1f'}
+];
+/* ミニオン3種の基礎ステータス。towerMul はタワーへ与えるダメージ倍率（キャノンは1.6倍）。
+   HP・攻撃・防御は詳細設定で書き換わる（デフォルトは DEFAULT_STATS に保持）。 */
+var TYPES={
+  melee:{key:'melee',label:'前衛',mark:'前',hp:880,atk:34,def:14,range:40,aggro:170,speed:56,interval:1.0,towerMul:1.0,y:50},
+  ranged:{key:'ranged',label:'後衛',mark:'後',hp:540,atk:46,def:6,range:112,aggro:190,speed:56,interval:1.1,towerMul:1.0,y:26},
+  cannon:{key:'cannon',label:'キャノン',mark:'砲',hp:1520,atk:58,def:20,range:118,aggro:200,speed:52,interval:1.4,towerMul:1.6,y:74}
+};
+var ORDER=['melee','ranged','cannon'];
+/* デフォルト値と検証用プリセット。編集してもここは変えず、「デフォルトに戻す」の基準にする */
+var DEFAULT_STATS={
+  melee:{hp:880,atk:34,def:14},
+  ranged:{hp:540,atk:46,def:6},
+  cannon:{hp:1520,atk:58,def:20}
+};
+var STAT_PRESETS={
+  default:{melee:{hp:880,atk:34,def:14},ranged:{hp:540,atk:46,def:6},cannon:{hp:1520,atk:58,def:20}},
+  tanky:{melee:{hp:1300,atk:34,def:30},ranged:{hp:800,atk:46,def:22},cannon:{hp:2100,atk:58,def:38}},
+  glass:{melee:{hp:620,atk:52,def:8},ranged:{hp:380,atk:70,def:3},cannon:{hp:1100,atk:88,def:12}},
+  weak:{melee:{hp:550,atk:22,def:6},ranged:{hp:340,atk:28,def:2},cannon:{hp:950,atk:36,def:10}},
+  strong:{melee:{hp:1250,atk:48,def:24},ranged:{hp:760,atk:64,def:16},cannon:{hp:2100,atk:80,def:32}}
+};
+/* タワー射程135：向かい合う1本目タワー同士の間隔（TOP/BOT 454・MID 314）より短く、レーン中央の衝突地点（前衛の停止位置）には届かない。最も短いMIDでも前衛まで約45の余裕がある */
+var TOWER_HP=4600;
+/* 攻撃性能はグループ化しない：T1・T2・T3・本拠地それぞれ個別。デフォルトはT3と本拠地の攻撃力(260)と防御力(50)をT1・T2(攻撃190・防御30)より高く設定 */
+var TOWER_ATK1=190, TOWER_ATK2=190, TOWER_ATK3=260, BASE_ATK=260;
+var TOWER_DEF1=30, TOWER_DEF2=30, TOWER_DEF3=50, BASE_DEF=50;
+var TOWER_RANGE1=135, TOWER_RANGE2=135, TOWER_RANGE3=135, BASE_RANGE=135;
+var TOWER_INTERVAL1=1.2, TOWER_INTERVAL2=1.2, TOWER_INTERVAL3=1.2, BASE_INTERVAL=1.2;
+var TOWER_TIERS=[{tier:1,hp:4600,fracBlue:0.34,fracRed:0.66},{tier:2,hp:4900,fracBlue:0.24,fracRed:0.76},{tier:3,hp:5200,fracBlue:0.14,fracRed:0.86}];
+var BASE_HP=8000;
+/* ロード本体のステータス（HP・攻撃・防御は詳細設定で編集可）と、特攻の条件。
+   特攻はタワー最大HPの1/3、18:00（1080秒）以降に発動した場合は50%。各タワー1回だけ。 */
+var LORD_DEF={hp:13500,atk:260,def:35,range:55,aggro:210,speed:48,interval:1.3};
+var LORD_LATE_TIME=1080; /* 18:00 */
+var LORD_SPECIAL_TRIGGER=190; /* ロードがタワーからこの距離まで近づくと特攻が発動 */
+var LORD_SPECIAL_PCT=1/3, LORD_SPECIAL_PCT_LATE=0.50;
+/* 強化の倍率。BUFF=ロード取得時の味方ミニオン強化、T3_BUFF=3本目タワー破壊時の
+   そのレーンの既存3体への強化。両方かかると重ね掛け（HP・攻撃は掛け算、防御は足し算）。 */
+var BUFF={hpMul:1.75,defAdd:18,atkMul:1.25};
+var T3_BUFF={hpMul:1.45,defAdd:12,atkMul:1.30};
+var DEFAULT_LORD={hp:13500,atk:260,def:35};
+var DEFAULT_BUFF={hpMul:1.75,defAdd:18,atkMul:1.25};
+var DEFAULT_T3_BUFF={hpMul:1.45,defAdd:12,atkMul:1.30};
+var LORD_PRESETS={
+  default:{hp:13500,atk:260,def:35},
+  tanky:{hp:20000,atk:260,def:60},
+  glass:{hp:9000,atk:420,def:15},
+  weak:{hp:8000,atk:150,def:10},
+  strong:{hp:20000,atk:380,def:55}
+};
+var BUFF_PRESETS={
+  default:{lord:{hpMul:1.75,atkMul:1.25,defAdd:18},t3:{hpMul:1.45,atkMul:1.30,defAdd:12}},
+  mild:{lord:{hpMul:1.30,atkMul:1.10,defAdd:8},t3:{hpMul:1.20,atkMul:1.15,defAdd:6}},
+  strong:{lord:{hpMul:2.20,atkMul:1.50,defAdd:30},t3:{hpMul:1.80,atkMul:1.50,defAdd:22}},
+  none:{lord:{hpMul:1.00,atkMul:1.00,defAdd:0},t3:{hpMul:1.00,atkMul:1.00,defAdd:0}}
+};
+function fmtMul(v){ return (Math.round(v*100)/100).toFixed(2).replace(/\.?0+$/,''); }
+function fmtMul2(v){ return '×'+(Math.round(v*100)/100).toFixed(2); }
+var DEFAULT_TOWER={t1hp:4600,t2hp:4900,t3hp:5200,atk1:190,atk2:190,atk3:260,baseAtk:260,def1:30,def2:30,def3:50,baseDef:50,range1:135,range2:135,range3:135,baseRange:135,interval1:1.2,interval2:1.2,interval3:1.2,baseInterval:1.2,basehp:8000};
+var TOWER_PRESETS={
+  default:{t1hp:4600,t2hp:4900,t3hp:5200,atk1:190,atk2:190,atk3:260,baseAtk:260,def1:30,def2:30,def3:50,baseDef:50,range1:135,range2:135,range3:135,baseRange:135,interval1:1.2,interval2:1.2,interval3:1.2,baseInterval:1.2,basehp:8000},
+  tanky:{t1hp:6500,t2hp:6900,t3hp:7300,atk1:190,atk2:190,atk3:260,baseAtk:260,def1:55,def2:55,def3:75,baseDef:75,range1:135,range2:135,range3:135,baseRange:135,interval1:1.2,interval2:1.2,interval3:1.2,baseInterval:1.2,basehp:11000},
+  glass:{t1hp:3200,t2hp:3400,t3hp:3600,atk1:190,atk2:190,atk3:260,baseAtk:260,def1:10,def2:10,def3:25,baseDef:25,range1:135,range2:135,range3:135,baseRange:135,interval1:1.2,interval2:1.2,interval3:1.2,baseInterval:1.2,basehp:6000},
+  heavy:{t1hp:4600,t2hp:4900,t3hp:5200,atk1:280,atk2:280,atk3:360,baseAtk:360,def1:30,def2:30,def3:50,baseDef:50,range1:150,range2:150,range3:150,baseRange:150,interval1:0.9,interval2:0.9,interval3:0.9,baseInterval:0.9,basehp:8000},
+  weak:{t1hp:3000,t2hp:3200,t3hp:3400,atk1:120,atk2:120,atk3:170,baseAtk:170,def1:10,def2:10,def3:20,baseDef:20,range1:120,range2:120,range3:120,baseRange:120,interval1:1.6,interval2:1.6,interval3:1.6,baseInterval:1.6,basehp:5500}
+};
+/* 詳細設定の入力欄（フィールド名）とタワー定数の対応付けをここに一元化する。
+   T1・T2・T3・本拠地はグループ化せず、すべて個別の値として読み書きする。 */
+function getTowerVal(f){
+  if(f==='t1hp') return TOWER_TIERS[0].hp; if(f==='t2hp') return TOWER_TIERS[1].hp; if(f==='t3hp') return TOWER_TIERS[2].hp;
+  if(f==='atk1') return TOWER_ATK1; if(f==='atk2') return TOWER_ATK2; if(f==='atk3') return TOWER_ATK3; if(f==='baseAtk') return BASE_ATK;
+  if(f==='def1') return TOWER_DEF1; if(f==='def2') return TOWER_DEF2; if(f==='def3') return TOWER_DEF3; if(f==='baseDef') return BASE_DEF;
+  if(f==='range1') return TOWER_RANGE1; if(f==='range2') return TOWER_RANGE2; if(f==='range3') return TOWER_RANGE3; if(f==='baseRange') return BASE_RANGE;
+  if(f==='interval1') return TOWER_INTERVAL1; if(f==='interval2') return TOWER_INTERVAL2; if(f==='interval3') return TOWER_INTERVAL3; if(f==='baseInterval') return BASE_INTERVAL;
+  if(f==='basehp') return BASE_HP; return 0;
+}
+function setTowerVal(f,v){
+  if(f==='t1hp'){ TOWER_TIERS[0].hp=v; TOWER_HP=v; }
+  else if(f==='t2hp') TOWER_TIERS[1].hp=v;
+  else if(f==='t3hp') TOWER_TIERS[2].hp=v;
+  else if(f==='atk1') TOWER_ATK1=v; else if(f==='atk2') TOWER_ATK2=v; else if(f==='atk3') TOWER_ATK3=v; else if(f==='baseAtk') BASE_ATK=v;
+  else if(f==='def1') TOWER_DEF1=v; else if(f==='def2') TOWER_DEF2=v; else if(f==='def3') TOWER_DEF3=v; else if(f==='baseDef') BASE_DEF=v;
+  else if(f==='range1') TOWER_RANGE1=v; else if(f==='range2') TOWER_RANGE2=v; else if(f==='range3') TOWER_RANGE3=v; else if(f==='baseRange') BASE_RANGE=v;
+  else if(f==='interval1') TOWER_INTERVAL1=v; else if(f==='interval2') TOWER_INTERVAL2=v; else if(f==='interval3') TOWER_INTERVAL3=v; else if(f==='baseInterval') BASE_INTERVAL=v;
+  else if(f==='basehp') BASE_HP=v;
+}
+var BARRIER_EXPIRE=720, BARRIER_CUT=0.80, BARRIER_DELAY=1.8; /* 検知・効果範囲は常に現在のT3の射程(TOWER_RANGE3)を直接参照する（詳細設定でT3の射程を変えると連動）。デフォルト135では、T2を攻撃中の前衛はT3から最短でも約138(MID)離れるためT2到達では発動しない。検知後1.8秒待ってから発動し、その間に後衛(射程112)・キャノン(射程118)も効果範囲へ入る。削減率は80%固定（乱数なし） */
+var barrierEnabled=true; /* UIトグルと連動（リセットしても維持） */
+
+/* 防御を通した実ダメージ。Mobile Legends の式は 120/(120+防御力) で、
+   100/(100+防御力) は League of Legends の式なので使わない。すべての攻撃はこの関数を通る。 */
+function effDmg(atk,def){ return atk*120/(120+def); }
+function fmt(n){ return Math.round(n).toLocaleString('ja-JP'); }
+function clockStr(t){ var m=Math.floor(t/60), s=Math.floor(t%60); return (m<10?'0':'')+m+':'+(s<10?'0':'')+s; }
+/* 時間経過によるミニオンの成長倍率（1分ごとに+4%）。出撃時のHPと攻撃力に掛かる */
+function growth(t){ return 1+Math.floor(t/60)*0.04; }
+
+/* ============ 状態 ============ */
+/* シミュレーション状態。リセットのたびに newState() で作り直す（詳細設定の値は定数側に残る） */
+var S=null;
+function towerKey(lane,team,tier){ return lane+':'+team+':'+tier; }
+/* 初期状態。時刻は0:08から始め、最初のウェーブ（0:10）までの待ちを短くしている */
+function newState(){
+  var towers={};
+  LANES.forEach(function(L){
+    TOWER_TIERS.forEach(function(T){
+      ['blue','red'].forEach(function(team){
+        var frac=team==='blue'?T.fracBlue:T.fracRed;
+        towers[towerKey(L.id,team,T.tier)]={id:towerKey(L.id,team,T.tier),lane:L.id,team:team,tier:T.tier,hp:T.hp,maxHp:T.hp,cool:0,dead:false,pos:L.length*frac,hitT:0,barrier:(T.tier===3?'ready':null),barrierFlash:0,barrierTimer:null,lockRef:null,specialFlash:0};
+      });
+    });
+  });
+  var t3b={}, bases={blue:{team:'blue',hp:BASE_HP,maxHp:BASE_HP,dead:false},red:{team:'red',hp:BASE_HP,maxHp:BASE_HP,dead:false}};
+  /* 本拠地の攻撃状態はレーン×チームごとに持つ（HPは全レーン共通の bases を共有）。攻撃性能はT3と共通 */
+  var baseAtk={};
+  LANES.forEach(function(L){ ['blue','red'].forEach(function(team){ baseAtk[L.id+':'+team]={cool:0,lockRef:null}; }); });
+  LANES.forEach(function(L){ t3b[L.id]={blue:false,red:false}; });
+  return {
+    time:8, playing:true, speed:1, waveCount:0, nextSpawn:10,
+    minions:[], lords:[], towers:towers, bases:bases, baseAtk:baseAtk, t3Buff:t3b, spawnQueue:[],
+    lordState:'none', lordTeam:null, buff:{blue:false,red:false},
+    uid:1, started:false, gameOver:null, barrierExpiredLogged:false
+  };
+}
+/* T3バリアの状態判定。ready（未使用）→ pending（検知して発動待ち）→ used（使用済み）。
+   12分経過で expired（消滅）、トグルOFFなら off。表示と発動可否はこの判定にそろえる。 */
+function barrierEffective(tw){
+  if(!tw || tw.tier!==3 || tw.dead) return 'none';
+  if(tw.barrier==='used') return 'used';
+  if(tw.barrier==='expired') return 'expired';
+  if(S && S.time>=BARRIER_EXPIRE) return 'expired';
+  if(!barrierEnabled) return 'off';
+  if(tw.barrierTimer!==null && tw.barrierTimer!==undefined) return 'pending';
+  return 'ready';
+}
+/* バリア発動。範囲内の敵ミニオンの現在HPを固定80%削る（乱数なし）。
+   範囲内に誰もいなければ発動せず、使用回数も消費しない。 */
+function triggerBarrier(tw,manual){
+  tw.barrierTimer=null;
+  var targets=S.minions.filter(function(m){ return m.lane===tw.lane && m.team!==tw.team && m.hp>0 && Math.abs(m.pos-tw.pos)<=TOWER_RANGE3; });
+  if(!targets.length){ if(manual) log('🛡️ '+(tw.team==='blue'?'青':'赤')+' '+tw.lane.toUpperCase()+' T3バリア：範囲内に敵ミニオンがいないため発動しませんでした（回数は消費されません）。'); return false; }
+  targets.forEach(function(m){
+    m.hp-=m.hp*BARRIER_CUT; m.hitT=0.35;
+  });
+  tw.barrier='used'; tw.barrierFlash=1.2;
+  log('🛡️ バリア発動！ '+(tw.team==='blue'?'🔵 青':'🔴 赤')+' '+tw.lane.toUpperCase()+' の3本目タワー周辺の敵ミニオン '+targets.length+'体のHPを80%削りました（ミニオンリセット）。このT3のバリアは使用済みです。');
+  laneLog(tw.lane,'🛡️ T3バリア発動！ 近くの敵ミニオンのHPが80%削られました。');
+  return true;
+}
+/* バリアの毎ティック処理。12分での自然消滅、検知後の待ち時間、自動発動をここで進める */
+function updateBarriers(dt){
+  if(S.time>=BARRIER_EXPIRE && !S.barrierExpiredLogged){
+    var anyReady=Object.keys(S.towers).some(function(k){ return S.towers[k].tier===3 && S.towers[k].barrier==='ready'; });
+    if(anyReady){ Object.keys(S.towers).forEach(function(k){ var t=S.towers[k]; if(t.tier===3 && t.barrier==='ready'){ t.barrier='expired'; t.barrierTimer=null; } }); log('⏰ 12:00 経過 — 未使用の3本目タワーのバリアはすべて自然消滅しました。'); }
+    S.barrierExpiredLogged=true;
+  }
+  if(!barrierEnabled){ Object.keys(S.towers).forEach(function(k){ S.towers[k].barrierTimer=null; }); return; }
+  if(S.time>=BARRIER_EXPIRE) return;
+  Object.keys(S.towers).forEach(function(k){
+    var tw=S.towers[k];
+    if(tw.tier!==3 || tw.dead || tw.barrier!=='ready') return;
+    /* 検知済み：ディレイを数え切ってから発動する。待つ間に後衛・キャノンも効果範囲(射程135以内)へ入る */
+    if(tw.barrierTimer!==null && tw.barrierTimer!==undefined){
+      tw.barrierTimer-=dt;
+      if(tw.barrierTimer<=0){
+        tw.barrierTimer=null;
+        /* 発動時点で範囲内に誰もいなければ消費しない（triggerBarrier側で判定） */
+        triggerBarrier(tw,false);
+      }
+      return;
+    }
+    /* 未検知：タワー射程(135)以内に入ったときだけ検知する。T2を攻撃中の敵はこの範囲に入らない */
+    var near=S.minions.some(function(m){ return m.lane===tw.lane && m.team!==tw.team && m.hp>0 && Math.abs(m.pos-tw.pos)<=TOWER_RANGE3; });
+    if(near){
+      tw.barrierTimer=BARRIER_DELAY;
+      log('🛡️ バリア検知：'+(tw.team==='blue'?'🔵 青':'🔴 赤')+' '+tw.lane.toUpperCase()+' のT3が敵ミニオンを射程内で検知。ウェーブ3体が範囲に入るよう '+BARRIER_DELAY.toFixed(1)+'秒待ってから発動します。');
+      laneLog(tw.lane,'🛡️ T3バリア検知… '+BARRIER_DELAY.toFixed(1)+'秒後に発動します（3体まとめて対象にするための待機中）。');
+    }
+  });
+}
+
+/* カスタム初期状態の設定値（レーン×チーム×種類ごとの生死とHP%）。
+   既定では最初のウェーブにだけ適用し、「毎ウェーブ適用」を入れると全ウェーブに効く。 */
+/* カスタム初期状態 */
+var custom={};
+LANES.forEach(function(L){
+  custom[L.id]={blue:{},red:{}};
+  ORDER.forEach(function(k){ custom[L.id].blue[k]={alive:true,hp:100}; custom[L.id].red[k]={alive:true,hp:100}; });
+});
+var editorLane='top', applyEveryWave=false;
+
+/* ============ DOM: レーン ============ */
+/* レーン詳細のDOMをレーンごとに生成する。タワーの位置は TOWER_TIERS の割合で決まる */
+var lanesHost=document.getElementById('lanesHost');
+var laneEls={};
+LANES.forEach(function(L){
+  var div=document.createElement('div'); div.className='lane';
+  var towersHtml='';
+  // 青: 左から T3,T2,T1 / 赤: T1,T2,T3 の順に配置
+  [3,2,1].forEach(function(tier){ var T=TOWER_TIERS[tier-1]; var bdg=tier===3?'<div class="barrierbadge">🛡バリア</div>':''; towersHtml+='<div class="tower blue" id="tower-'+L.id+'-blue-'+tier+'" style="left:'+(T.fracBlue*100)+'%"><div class="shape"><span>T'+tier+'</span></div><div class="thp"><i style="width:100%"></i></div><div class="tlabel">青T'+tier+'</div>'+bdg+'</div>'; });
+  [1,2,3].forEach(function(tier){ var T=TOWER_TIERS[tier-1]; var bdg=tier===3?'<div class="barrierbadge">🛡バリア</div>':''; towersHtml+='<div class="tower red" id="tower-'+L.id+'-red-'+tier+'" style="left:'+(T.fracRed*100)+'%"><div class="shape"><span>T'+tier+'</span></div><div class="thp"><i style="width:100%"></i></div><div class="tlabel">赤T'+tier+'</div>'+bdg+'</div>'; });
+  div.innerHTML=
+    '<div class="lane-head"><span class="lane-badge '+L.id+'">'+L.name+'</span>'+
+    '<span class="lane-meta"><b>'+L.label+'</b> ／ 距離 <b>'+fmt(L.length)+'</b> ／ 中央まで約 '+(L.length/2/56).toFixed(1)+'秒</span>'+
+    '<span class="t3chip" id="t3chip-'+L.id+'-blue">🔵 ミニオン強化中</span><span class="t3chip" id="t3chip-'+L.id+'-red" style="background:#dc2645">🔴 ミニオン強化中</span>'+
+    '<span class="towerstat"><span style="color:var(--blue)" id="thp-'+L.id+'-blue">青タワー 3本</span>'+
+    '<span style="color:var(--red)" id="thp-'+L.id+'-red">赤タワー 3本</span></span></div>'+
+    '<div class="track" id="track-'+L.id+'"><div class="centerline"></div>'+
+    '<div class="base blue" id="base-'+L.id+'-blue"><div class="bshape">本拠地</div><div class="bhp"><i style="width:100%"></i></div><div class="blabel">青ベース</div></div>'+
+    '<div class="base red" id="base-'+L.id+'-red"><div class="bshape">本拠地</div><div class="bhp"><i style="width:100%"></i></div><div class="blabel">赤ベース</div></div>'+
+    towersHtml+
+    '<div id="units-'+L.id+'"></div></div>'+
+    '<div class="lane-log" id="lanelog-'+L.id+'">ウェーブ待ち… 最初の出撃は 0:10 です。</div>';
+  lanesHost.appendChild(div);
+  laneEls[L.id]={track:div.querySelector('#track-'+L.id),units:div.querySelector('#units-'+L.id),log:div.querySelector('#lanelog-'+L.id)};
+});
+
+/* ============ ログ ============ */
+var logEl=document.getElementById('log');
+/* バトルログ。新しいものを上に積み、36件を超えたら古いものから捨てる */
+function log(msg){
+  var d=document.createElement('div');
+  d.innerHTML='<span class="lt">'+clockStr(S?S.time:0)+'</span>'+msg;
+  logEl.prepend(d);
+  while(logEl.children.length>36) logEl.removeChild(logEl.lastChild);
+}
+function laneLog(laneId,msg){ laneEls[laneId].log.textContent=msg; }
+
+/* ============ 出撃 ============ */
+/* 次のウェーブ出撃時刻。毎分 :10 と :40（10, 40, 70, 100, …秒） */
+function nextSpawnAfter(t){
+  // :10 と :40 → 10,40,70,100,...
+  var base=Math.floor(t/30)*30;
+  var cand=[base+10,base+40,base+70];
+  for(var i=0;i<cand.length;i++){ if(cand[i]>t+0.001) return cand[i]; }
+  return base+70;
+}
+/* ウェーブを出撃キューへ積む。3レーン×両軍×3体で、種類ごとに0.7秒ずつずらして出す。
+   T3破壊の強化は、この時点で確定させて各体に持たせる（次のウェーブから、の再現）。 */
+function queueWave(){
+  S.waveCount++;
+  var g=growth(S.time);
+  var buffLanes=[];
+  LANES.forEach(function(L){
+    ['blue','red'].forEach(function(team){
+      var isT3=S.t3Buff[L.id][team];
+      if(isT3) buffLanes.push(L.name+'・'+(team==='blue'?'青':'赤'));
+      ORDER.forEach(function(k,idx){
+        var cfg=null;
+        if(S.waveCount===1 || applyEveryWave) cfg=custom[L.id][team][k];
+        if(cfg && !cfg.alive) return;
+        S.spawnQueue.push({at:S.time+idx*0.7,lane:L.id,team:team,type:k,hpPct:cfg?cfg.hp:100,g:g,t3Wave:isT3});
+      });
+    });
+  });
+  log('ウェーブ #'+S.waveCount+' 出撃（3レーン × 両軍、各3体'+(buffLanes.length?' ／ 3本目破壊で強化中：'+buffLanes.join('、'):'')+'）');
+  LANES.forEach(function(L){
+    var msg='ウェーブ #'+S.waveCount+' が両ベースから出撃しました。';
+    if(S.t3Buff[L.id].blue) msg+=' 青の3体はステータス強化中！';
+    if(S.t3Buff[L.id].red) msg+=' 赤の3体はステータス強化中！';
+    laneLog(L.id,msg);
+  });
+}
+/* ミニオン1体を実際に出現させる。強化（ロード／T3破壊）の重ね掛けは stackedStats に集約し、
+   成長倍率とカスタム初期HP%をここで反映する。スーパーミニオンは出さず、常に通常3体。 */
+function spawnMinion(q){
+  var L=LANES.filter(function(x){return x.id===q.lane;})[0];
+  var T=TYPES[q.type];
+  var enhanced=S.buff[q.team];
+  var t3=q.t3Wave; /* 3本目破壊の強化は通常3体自体にかかる */
+  var st=stackedStats(T,enhanced,t3); /* ロード×3本目破壊の重ね掛けはこの1関数に集約 */
+  var maxHp=st.hp*q.g;
+  var m={
+    id:S.uid++, kind:'minion', lane:q.lane, team:q.team, type:q.type,
+    pos:q.team==='blue'? 6 : L.length-6,
+    dir:q.team==='blue'?1:-1,
+    maxHp:maxHp, hp:maxHp*(q.hpPct/100),
+    atk:st.atk*q.g,
+    def:st.def,
+    range:T.range, aggro:T.aggro, speed:T.speed, interval:T.interval,
+    towerMul:T.towerMul, cool:Math.random()*0.3, enhanced:enhanced, t3Enh:t3, hitT:0,
+    lock:null, el:null
+  };
+  S.minions.push(m);
+}
+/* ロード本体を指定レーンへ進軍させる。タワー特攻の使用済み記録はロードごとに持つ */
+function spawnLordUnit(team,laneId){
+  var L=LANES.filter(function(x){return x.id===laneId;})[0];
+  var lord={id:S.uid++,kind:'lord',lane:laneId,team:team,type:'lord',
+    pos:team==='blue'?10:L.length-10, dir:team==='blue'?1:-1,
+    maxHp:LORD_DEF.hp,hp:LORD_DEF.hp,atk:LORD_DEF.atk,def:LORD_DEF.def,
+    range:LORD_DEF.range,aggro:LORD_DEF.aggro,speed:LORD_DEF.speed,interval:LORD_DEF.interval,
+    towerMul:1.2,cool:0,enhanced:false,hitT:0,lock:null,el:null,towerSpecialUsed:{},spawnTime:S?S.time:0};
+  S.lords.push(lord);
+  log('👑 ロードが '+(team==='blue'?'🔵 青':'🔴 赤')+'チームと共に '+laneId.toUpperCase()+' レーンへ進軍開始！'+(S.time>=LORD_LATE_TIME?'（18:00以降のロード：タワー特攻は最大HPの50%になります）':'（タワー特攻は各タワー1回・最大HPの1/3）'));
+  laneLog(laneId,'ロードが進軍中！ タワーに近づくと特攻（各タワー1回）が発動します。');
+}
+
+/* ============ 戦闘 ============ */
+function laneLength(id){ return LANES.filter(function(x){return x.id===id;})[0].length; }
+/* 攻撃対象の構造物：外側タワー(T1)→T2→T3→本拠地 の順 */
+function enemyStructureOf(u){
+  var enemy=u.team==='blue'?'red':'blue';
+  for(var tier=1;tier<=3;tier++){
+    var tw=S.towers[towerKey(u.lane,enemy,tier)];
+    if(tw && !tw.dead) return {obj:tw,pos:tw.pos,isBase:false,label:(enemy==='blue'?'青':'赤')+'T'+tier+'タワー'};
+  }
+  var base=S.bases[enemy];
+  if(base && !base.dead) return {obj:base,pos:laneLength(u.lane)*(enemy==='red'?0.965:0.035),isBase:true,label:(enemy==='blue'?'青':'赤')+'本拠地'};
+  return null;
+}
+function unitsInLane(laneId){ return S.minions.concat(S.lords).filter(function(u){return u.lane===laneId;}); }
+/* ロードのタワー特攻：タワーに近づくと、そのロードにつき各タワー1回だけ、タワー最大HPの1/3（18:00以降に発動した場合は50%）のダメージを与える */
+function lordSpecialPct(){ return S.time>=LORD_LATE_TIME ? LORD_SPECIAL_PCT_LATE : LORD_SPECIAL_PCT; }
+function checkLordTowerSpecial(u){
+  if(u.kind!=='lord' || u.hp<=0) return;
+  if(!u.towerSpecialUsed) u.towerSpecialUsed={};
+  var st=enemyStructureOf(u);
+  if(!st || st.isBase || !st.obj || st.obj.dead) return; /* 特攻はタワーのみ（本拠地は対象外） */
+  var tw=st.obj;
+  if(u.towerSpecialUsed[tw.id]) return;
+  if(Math.abs(tw.pos-u.pos)>LORD_SPECIAL_TRIGGER) return;
+  u.towerSpecialUsed[tw.id]=true;
+  var pct=lordSpecialPct();
+  var dmg=tw.maxHp*pct;
+  tw.hp-=dmg; if(tw.hitT!==undefined) tw.hitT=0.35; tw.specialFlash=1.4;
+  var pctLabel=pct===LORD_SPECIAL_PCT_LATE?'50%':'約33%（1/3）';
+  log('👑 ロード特攻！ '+u.lane.toUpperCase()+' レーンの '+st.label+' に最大HPの'+pctLabel+' ＝ '+fmt(dmg)+' ダメージ'+(pct===LORD_SPECIAL_PCT_LATE?'（18:00以降のため50%）':'')+'。タワーの残りHP '+fmt(Math.max(0,tw.hp))+'（このタワーへの特攻はこのロードでは使用済みです）。');
+  laneLog(u.lane,'👑 ロード特攻！ '+st.label+' に '+fmt(dmg)+' ダメージ（最大HPの'+pctLabel+'）。');
+}
+
+/* ユニット（ミニオン／ロード）1体の毎ティック処理。ロックオンが基本で、
+   ロック中の対象が倒れるまで、他の敵やタワーへは移らない。 */
+function updateUnit(u,dt){
+  if(u.hp<=0) return;
+  u.cool-=dt;
+  /* ロード特攻は現在のターゲットに関係なく、タワーへの接近で発動する */
+  checkLordTowerSpecial(u);
+  /* ターゲット固定：ロック中の対象が倒れた／破壊されたら解除する */
+  if(u.lock){
+    if(u.lock.kind==='unit'){ if(!u.lock.ref || u.lock.ref.hp<=0) u.lock=null; }
+    else if(u.lock.kind==='struct'){ if(!u.lock.ref || u.lock.ref.dead || u.lock.ref.hp<=0) u.lock=null; }
+  }
+  /* 未ロックのときだけ、新しいターゲットを探す */
+  if(!u.lock){
+    var foes=unitsInLane(u.lane).filter(function(x){return x.team!==u.team && x.hp>0;});
+    var target=null,best=1e9;
+    foes.forEach(function(f){ var d=Math.abs(f.pos-u.pos); if(d<u.aggro && d<best){best=d;target=f;} });
+    if(target){
+      u.lock={kind:'unit',ref:target};
+    } else {
+      var st0=enemyStructureOf(u);
+      if(st0 && !st0.obj.dead){
+        var td0=(st0.pos-u.pos)*u.dir;
+        if(td0<=u.range+10 && td0>-30) u.lock={kind:'struct',ref:st0.obj,isBase:st0.isBase,label:st0.label};
+      }
+    }
+  }
+  /* ロック中の敵ユニットだけを攻撃／追跡する（倒れるまで他の敵やタワーには移らない） */
+  if(u.lock && u.lock.kind==='unit'){
+    var t=u.lock.ref;
+    var dist=Math.abs(t.pos-u.pos);
+    if(dist<=u.range+6){
+      if(u.cool<=0){ u.cool=u.interval; t.hp-=effDmg(u.atk,t.def); t.hitT=0.12; if(t.hp<=0) u.lock=null; }
+    } else {
+      var stepDir=t.pos>=u.pos?1:-1;
+      u.pos+=stepDir*u.speed*dt;
+      var LL=laneLength(u.lane); u.pos=Math.max(2,Math.min(LL-2,u.pos));
+    }
+    return;
+  }
+  /* ロック中の構造物だけを攻撃する（倒れる／破壊されるまで敵ミニオンには移らない） */
+  if(u.lock && u.lock.kind==='struct'){
+    var sobj=u.lock.ref;
+    var spos=u.lock.isBase ? laneLength(u.lane)*(sobj.team==='red'?0.965:0.035) : sobj.pos;
+    var td2=(spos-u.pos)*u.dir;
+    if(td2<=u.range+10 && td2>-30){
+      if(u.cool<=0){
+        u.cool=u.interval;
+        var dmg2=effDmg(u.atk*u.towerMul,u.lock.isBase?BASE_DEF:towerDefOf(sobj));
+        sobj.hp-=dmg2; if(sobj.hitT!==undefined) sobj.hitT=0.12;
+        if(u.kind==='lord') laneLog(u.lane,'ロードが'+u.lock.label+'を攻撃中… HP '+fmt(Math.max(0,sobj.hp)));
+        if(sobj.hp<=0) u.lock=null;
+      }
+      return;
+    }
+    if(td2<-30 && Math.abs(spos-u.pos)<u.range+40){ return; }
+    u.pos+=u.dir*u.speed*dt;
+    var L2=laneLength(u.lane); u.pos=Math.max(2,Math.min(L2-2,u.pos));
+    return;
+  }
+  /* ターゲットなし：前進（構造物の手前では通り過ぎない） */
+  var st=enemyStructureOf(u);
+  if(st && !st.obj.dead){
+    var td=(st.pos-u.pos)*u.dir;
+    if(td<-30 && Math.abs(st.pos-u.pos)<u.range+40){ return; }
+  }
+  u.pos+=u.dir*u.speed*dt;
+  var L=laneLength(u.lane);
+  u.pos=Math.max(2,Math.min(L-2,u.pos));
+}
+/* 攻撃性能はグループ化しない：T1・T2・T3・本拠地それぞれ個別 */
+function towerAtk(tw){ return tw.tier===1?TOWER_ATK1:(tw.tier===2?TOWER_ATK2:TOWER_ATK3); }
+function towerDefOf(tw){ return tw.tier===1?TOWER_DEF1:(tw.tier===2?TOWER_DEF2:TOWER_DEF3); }
+function towerRange(tw){ return tw.tier===1?TOWER_RANGE1:(tw.tier===2?TOWER_RANGE2:TOWER_RANGE3); }
+function towerInterval(tw){ return tw.tier===1?TOWER_INTERVAL1:(tw.tier===2?TOWER_INTERVAL2:TOWER_INTERVAL3); }
+function updateTower(tw,dt){
+  if(tw.dead) return;
+  tw.cool-=dt; if(tw.hitT>0) tw.hitT-=dt;
+  /* ターゲット固定：ロック中の対象が倒れたら解除する */
+  if(tw.lockRef && tw.lockRef.hp<=0) tw.lockRef=null;
+  var foes=unitsInLane(tw.lane).filter(function(x){return x.team!==tw.team && x.hp>0 && Math.abs(x.pos-tw.pos)<=towerRange(tw);});
+  /* 未ロックのときだけ、射程内で最も近い敵を新しいターゲットにする */
+  if(!tw.lockRef && foes.length){
+    foes.sort(function(a,b){return Math.abs(a.pos-tw.pos)-Math.abs(b.pos-tw.pos);});
+    tw.lockRef=foes[0];
+  }
+  if(tw.lockRef){
+    /* ロック中の対象が倒れるまで、他の敵には移らない。射程外に出た間は攻撃せず、対象が戻る／倒れるのを待つ */
+    var inRange=Math.abs(tw.lockRef.pos-tw.pos)<=towerRange(tw) && tw.lockRef.hp>0;
+    if(inRange && tw.cool<=0){
+      tw.cool=towerInterval(tw);
+      var t=tw.lockRef;
+      t.hp-=effDmg(towerAtk(tw),t.def); t.hitT=0.12;
+      if(t.hp<=0) tw.lockRef=null;
+    }
+  }
+}
+/* 本拠地の反撃：独自の攻撃性能（BASE_ATK／BASE_RANGE／BASE_INTERVAL）。そのレーンのT3が破壊された後だけ反撃し、タワーと同じくターゲット固定 */
+function basePos(team,laneId){ return laneLength(laneId)*(team==='red'?0.965:0.035); }
+function updateBase(laneId,team,dt){
+  var b=S.bases[team]; if(!b || b.dead) return;
+  var t3=S.towers[towerKey(laneId,team,3)]; if(!t3 || !t3.dead) return; /* そのレーンのT3が残っている間は反撃しない */
+  var st=S.baseAtk[laneId+':'+team]; if(!st) return;
+  st.cool-=dt;
+  if(st.lockRef && st.lockRef.hp<=0) st.lockRef=null;
+  var pos=basePos(team,laneId);
+  if(!st.lockRef){
+    var foes=unitsInLane(laneId).filter(function(x){return x.team!==team && x.hp>0 && Math.abs(x.pos-pos)<=BASE_RANGE;});
+    if(foes.length){ foes.sort(function(a,c){return Math.abs(a.pos-pos)-Math.abs(c.pos-pos);}); st.lockRef=foes[0]; }
+  }
+  if(st.lockRef){
+    var inRange=Math.abs(st.lockRef.pos-pos)<=BASE_RANGE && st.lockRef.hp>0;
+    if(inRange && st.cool<=0){
+      st.cool=BASE_INTERVAL;
+      var t=st.lockRef;
+      t.hp-=effDmg(BASE_ATK,t.def); t.hitT=0.12;
+      if(t.hp<=0) st.lockRef=null;
+    }
+  }
+}
+/* ティックの後始末。倒れたユニットの除去、タワー破壊の確定、本拠地陥落での決着判定 */
+function cleanup(){
+  var deadM=S.minions.filter(function(m){return m.hp<=0;});
+  deadM.forEach(function(m){ if(m.el) m.el.remove(); });
+  if(deadM.length) S.minions=S.minions.filter(function(m){return m.hp>0;});
+  var deadL=S.lords.filter(function(m){return m.hp<=0;});
+  deadL.forEach(function(m){ if(m.el) m.el.remove(); log('👑 ロードが倒されました。'); S.lordState='dead'; updateLordUI(); });
+  if(deadL.length) S.lords=S.lords.filter(function(m){return m.hp>0;});
+  Object.keys(S.towers).forEach(function(k){
+    var tw=S.towers[k];
+    if(!tw.dead && tw.hp<=0) handleTowerDeath(tw);
+  });
+  ['blue','red'].forEach(function(team){
+    var b=S.bases[team];
+    if(!b.dead && b.hp<=0){
+      b.dead=true; b.hp=0; S.gameOver=team==='blue'?'red':'blue'; S.playing=false;
+      btnPlay.textContent='▶ 再生';
+      log('🏆 '+(team==='blue'?'🔵 青':'🔴 赤')+'の本拠地が破壊！ '+(S.gameOver==='blue'?'🔵 青':'🔴 赤')+'チームの勝利です。リセットで再開できます。');
+      LANES.forEach(function(L){ laneLog(L.id,'本拠地が破壊され決着しました。'); });
+    }
+  });
+}
+/* タワー破壊の確定処理。T3が壊れたら、壊した側のそのレーンのミニオン強化を有効にする
+   （実際に強くなるのは次のウェーブの既存3体から）。 */
+function handleTowerDeath(tw){
+  tw.dead=true; tw.hp=0; tw.barrierTimer=null;
+  log('💥 '+tw.lane.toUpperCase()+' レーンの '+(tw.team==='blue'?'🔵 青':'🔴 赤')+'タワー T'+tw.tier+' が破壊されました！（残り '+Object.keys(S.towers).filter(function(k){var t=S.towers[k];return t.team===tw.team&&!t.dead;}).length+' 本）');
+  if(tw.tier===3){
+    var attacker=tw.team==='blue'?'red':'blue';
+    if(!S.t3Buff[tw.lane][attacker]){
+      S.t3Buff[tw.lane][attacker]=true;
+      log('⭐ '+tw.lane.toUpperCase()+' レーン：'+(attacker==='blue'?'🔵 青':'🔴 赤')+'チームのミニオン強化が発動！ 次のウェーブから、そのレーンの通常3体（前衛・後衛・キャノン）自体のステータスが上がります。');
+      laneLog(tw.lane,'T3破壊！ 次のウェーブから '+(attacker==='blue'?'青':'赤')+' の3体のステータスが上がります。');
+    }
+  } else {
+    laneLog(tw.lane,(tw.team==='blue'?'青':'赤')+'タワー T'+tw.tier+' が破壊！ 次のタワーへ進軍します。');
+  }
+}
+/* 1ティック進める。処理順序は意図的に順次処理で固定する:
+   出撃 → バリア → ミニオン → ロード → タワー → 本拠地 → 後始末。
+   同時処理への変更は却下済みなので、「公平化」のつもりで並べ替えないこと。 */
+function step(dt){
+  S.time+=dt;
+  // 出撃キュー
+  for(var i=S.spawnQueue.length-1;i>=0;i--){ if(S.time>=S.spawnQueue[i].at){ spawnMinion(S.spawnQueue[i]); S.spawnQueue.splice(i,1); } }
+  if(S.time>=S.nextSpawn){ queueWave(); S.nextSpawn=nextSpawnAfter(S.time); }
+  updateBarriers(dt);
+  S.minions.slice().forEach(function(m){ updateUnit(m,dt); });
+  S.lords.slice().forEach(function(m){ updateUnit(m,dt); });
+  Object.keys(S.towers).forEach(function(k){ var tw=S.towers[k]; updateTower(tw,dt); if(tw.barrierFlash>0) tw.barrierFlash-=dt; if(tw.specialFlash>0) tw.specialFlash-=dt; });
+  LANES.forEach(function(L){ ['blue','red'].forEach(function(team){ updateBase(L.id,team,dt); }); });
+  S.minions.concat(S.lords).forEach(function(u){ if(u.hitT>0) u.hitT-=dt; });
+  cleanup();
+}
+
+/* ============ 描画 ============ */
+var mapDots=document.getElementById('mapDots');
+var mapTowers=document.getElementById('mapTowers');
+var paths={};
+LANES.forEach(function(L){ paths[L.id]=document.getElementById('path-'+L.id); });
+/* マップ上のタワー */
+(function(){
+  var ns='http://www.w3.org/2000/svg';
+  LANES.forEach(function(L){
+    TOWER_TIERS.forEach(function(T){
+      [['blue',T.fracBlue],['red',T.fracRed]].forEach(function(pair){
+        var team=pair[0], f=pair[1];
+        var p=paths[L.id].getPointAtLength(paths[L.id].getTotalLength()*f);
+        var r=document.createElementNS(ns,'rect');
+        r.setAttribute('x',p.x-4); r.setAttribute('y',p.y-4); r.setAttribute('width',8); r.setAttribute('height',8); r.setAttribute('rx',2);
+        r.setAttribute('fill',team==='blue'?'#1f7aff':'#ef3b4c'); r.setAttribute('stroke','#fff'); r.setAttribute('stroke-width','1');
+        r.setAttribute('id','maptower-'+L.id+'-'+team+'-'+T.tier);
+        mapTowers.appendChild(r);
+      });
+    });
+  });
+})();
+var mapDotPool={};
+/* 毎フレームの描画。レーン上のユニット、全体マップの点、タワー／本拠地のHP、
+   スコア、バリア状態などを現在の状態 S から反映するだけ（状態は変えない）。 */
+function render(){
+  document.getElementById('clock').textContent=clockStr(S.time);
+  document.getElementById('waveNo').textContent=S.waveCount;
+  var remain=Math.max(0,S.nextSpawn-S.time);
+  document.getElementById('nextIn').textContent=Math.ceil(remain);
+  document.getElementById('spawnBar').style.width=Math.min(100,(1-remain/30)*100)+'%';
+  var all=S.minions.concat(S.lords);
+  /* レーン描画 */
+  LANES.forEach(function(L){
+    var host=laneEls[L.id].units;
+    var towerTargets={};
+    ['blue','red'].forEach(function(tm){ for(var ti=1;ti<=3;ti++){ var twx=S.towers[towerKey(L.id,tm,ti)]; if(twx && twx.lockRef && twx.lockRef.hp>0) towerTargets[twx.lockRef.id]=true; } var bax=S.baseAtk[L.id+':'+tm]; if(bax && bax.lockRef && bax.lockRef.hp>0) towerTargets[bax.lockRef.id]=true; });
+    all.filter(function(u){return u.lane===L.id;}).forEach(function(u){
+      if(!u.el){
+        var d=document.createElement('div');
+        if(u.kind==='lord'){ d.className='lordunit'; d.innerHTML='<div class="ldot">LORD</div><div class="mhp"><i></i></div>'; }
+        else{ d.className='minion '+u.team+(u.type==='cannon'?' cannon':'')+(u.enhanced?' enhanced':'')+(u.t3Enh?' t3enh':'');
+          d.innerHTML='<div class="dot">'+TYPES[u.type].mark+'</div><div class="mhp"><i></i></div>';
+          d.title=(u.team==='blue'?'青':'赤')+' '+TYPES[u.type].label+(u.enhanced?'（ロード強化）':'')+(u.t3Enh?'（3本目破壊で強化）':''); }
+        host.appendChild(d); u.el=d;
+      }
+      var pct=u.pos/L.length*100;
+      var yOff=u.kind==='lord'?50:(TYPES[u.type].y+(u.team==='blue'?-7:7));
+      u.el.style.left=pct+'%'; u.el.style.top='calc('+yOff+'% - 17px)';
+      u.el.querySelector('.mhp i').style.width=Math.max(0,u.hp/u.maxHp*100)+'%';
+      if(u.hitT>0) u.el.classList.add('hit'); else u.el.classList.remove('hit');
+      u.el.classList.toggle('tlocked',!!towerTargets[u.id]);
+      if(u.kind!=='lord'){
+        var lockTxt='';
+        if(u.lock && u.lock.kind==='unit' && u.lock.ref && u.lock.ref.hp>0) lockTxt=' ／ ターゲット固定中：'+(u.lock.ref.kind==='lord'?'ロード':((u.lock.ref.team==='blue'?'青':'赤')+' '+TYPES[u.lock.ref.type].label));
+        else if(u.lock && u.lock.kind==='struct') lockTxt=' ／ ターゲット固定中：'+u.lock.label;
+        if(towerTargets[u.id]) lockTxt+=' ／ タワー／本拠地に狙われています（倒れるまで移りません）';
+        u.el.title=(u.team==='blue'?'青':'赤')+' '+TYPES[u.type].label+(u.enhanced?'（ロード強化）':'')+(u.t3Enh?'（3本目破壊で強化）':'')+lockTxt;
+      }
+    });
+    ['blue','red'].forEach(function(team){
+      var aliveCount=0;
+      for(var tier=1;tier<=3;tier++){
+        var tw=S.towers[towerKey(L.id,team,tier)];
+        if(!tw.dead) aliveCount++;
+        var el=document.getElementById('tower-'+L.id+'-'+team+'-'+tier);
+        if(el){
+          el.querySelector('.thp i').style.width=Math.max(0,tw.hp/tw.maxHp*100)+'%';
+          el.classList.toggle('dead',tw.dead);
+          var locked=false;
+          if(tier===2) locked=!S.towers[towerKey(L.id,team,1)].dead;
+          if(tier===3) locked=!S.towers[towerKey(L.id,team,2)].dead;
+          el.classList.toggle('locked',locked && !tw.dead);
+          el.classList.toggle('targeting',!!(tw.lockRef && tw.lockRef.hp>0));
+          var bEff=tier===3?barrierEffective(tw):null;
+          el.classList.toggle('barrier-ready',bEff==='ready'||bEff==='pending');
+          el.classList.toggle('barrier-pending',bEff==='pending');
+          el.classList.toggle('barrier-flash',tw.barrierFlash>0);
+          el.classList.toggle('special-flash',tw.specialFlash>0);
+          var twTargetTxt=(tw.lockRef && tw.lockRef.hp>0)?(' ／ ターゲット固定中：'+(tw.lockRef.kind==='lord'?'ロード':((tw.lockRef.team==='blue'?'青':'赤')+' '+TYPES[tw.lockRef.type].label))+'（倒れるまで移りません）'):'';
+          var bTxt=bEff==='pending'?('検知中（発動まであと約'+Math.max(0,tw.barrierTimer||0).toFixed(1)+'秒・3体が揃うのを待機中）'):({ready:'未使用（発動可能）',used:'使用済み',expired:'消滅（12分経過）',off:'OFF（設定で無効）',none:'なし'}[bEff]||bEff);
+          el.title=(team==='blue'?'青':'赤')+' T'+tier+'タワー HP '+fmt(Math.max(0,tw.hp))+' / '+fmt(tw.maxHp)+' ／ 攻撃 '+fmt(towerAtk(tw))+'・射程 '+fmt(towerRange(tw))+'（個別設定）'+(locked?'（無敵：前のタワーが残存）':'')+twTargetTxt+(tier===3?(' ／ バリア：'+bTxt):'');
+        }
+        var mt=document.getElementById('maptower-'+L.id+'-'+team+'-'+tier);
+        if(mt) mt.setAttribute('fill',tw.dead?'#666':(team==='blue'?'#1f7aff':'#ef3b4c'));
+      }
+      document.getElementById('thp-'+L.id+'-'+team).textContent=(team==='blue'?'青':'赤')+'タワー '+aliveCount+'本残存';
+      document.getElementById('t3chip-'+L.id+'-'+team).classList.toggle('show',!!S.t3Buff[L.id][team]);
+      var baseEl=document.getElementById('base-'+L.id+'-'+team);
+      var bs=S.bases[team];
+      if(baseEl){ baseEl.querySelector('.bhp i').style.width=Math.max(0,bs.hp/bs.maxHp*100)+'%'; baseEl.classList.toggle('dead',bs.dead);
+        var baSt=S.baseAtk[L.id+':'+team];
+        var baLock=(baSt && baSt.lockRef && baSt.lockRef.hp>0)?baSt.lockRef:null;
+        baseEl.classList.toggle('targeting',!!baLock);
+        var baTxt=baLock?(' ／ ターゲット固定中：'+(baLock.kind==='lord'?'ロード':((baLock.team==='blue'?'青':'赤')+' '+TYPES[baLock.type].label))+'（倒れるまで移りません）'):'';
+        baseEl.title=(team==='blue'?'青':'赤')+'本拠地 HP '+fmt(Math.max(0,bs.hp))+' / '+fmt(bs.maxHp)+'（全レーン共通）／ 攻撃 '+fmt(BASE_ATK)+'・防御 '+fmt(BASE_DEF)+'・射程 '+fmt(BASE_RANGE)+'・間隔 '+BASE_INTERVAL.toFixed(1)+'秒（独自の攻撃性能・個別設定）'+(S.towers[towerKey(L.id,team,3)].dead?'':' ／ このレーンのT3が残っている間は反撃しません')+baTxt; }
+    });
+  });
+  /* マップドット */
+  var seen={};
+  var ns='http://www.w3.org/2000/svg';
+  all.forEach(function(u){
+    seen[u.id]=true;
+    var c=mapDotPool[u.id];
+    if(!c){ c=document.createElementNS(ns,'circle'); mapDots.appendChild(c); mapDotPool[u.id]=c; }
+    var path=paths[u.lane]; var p=path.getPointAtLength(path.getTotalLength()*(u.pos/laneLength(u.lane)));
+    c.setAttribute('cx',p.x); c.setAttribute('cy',p.y);
+    c.setAttribute('r',u.kind==='lord'?6:(u.type==='cannon'?3.6:2.6));
+    c.setAttribute('fill',u.kind==='lord'?'#e9a400':(u.team==='blue'?'#4da3ff':'#ff6b7a'));
+    c.setAttribute('stroke',u.enhanced?'#e9a400':(u.t3Enh?'#7c3aed':'#fff')); c.setAttribute('stroke-width',u.enhanced||u.t3Enh?'1.6':'0.7');
+  });
+  Object.keys(mapDotPool).forEach(function(id){ if(!seen[id]){ mapDotPool[id].remove(); delete mapDotPool[id]; } });
+  /* スコア */
+  var bT=0,rT=0,bHp=0,rHp=0;
+  Object.keys(S.towers).forEach(function(k){ var tw=S.towers[k]; if(tw.team==='blue'){ if(!tw.dead)bT++; bHp+=Math.max(0,tw.hp);} else { if(!tw.dead)rT++; rHp+=Math.max(0,tw.hp);} });
+  document.getElementById('blueTowers').textContent=bT; document.getElementById('redTowers').textContent=rT;
+  document.getElementById('blueTowerHp').textContent=fmt(bHp); document.getElementById('redTowerHp').textContent=fmt(rHp);
+  document.getElementById('blueBaseHp').textContent=fmt(Math.max(0,S.bases.blue.hp)); document.getElementById('redBaseHp').textContent=fmt(Math.max(0,S.bases.red.hp));
+  function t3Text(team){ var list=LANES.filter(function(L){return S.t3Buff[L.id][team];}).map(function(L){return L.name;}); return list.length?('3本目破壊強化：発動中（'+list.join('・')+'）'):'3本目破壊強化：未解放'; }
+  document.getElementById('blueT3Info').textContent=t3Text('blue'); document.getElementById('redT3Info').textContent=t3Text('red');
+  var ss=document.getElementById('t3Status');
+  if(ss){ ss.innerHTML=LANES.map(function(L){ return '<div><b>'+L.name+'</b>： '+(S.t3Buff[L.id].blue?'<span class="tag blue">青 強化中</span>':'青 未強化')+' ／ '+(S.t3Buff[L.id].red?'<span class="tag red">赤 強化中</span>':'赤 未強化')+' <span style="color:var(--muted)">（敵T3破壊でそのレーンの3体が強化）</span></div>'; }).join(''); }
+  var bst=document.getElementById('barrierStatus');
+  if(bst){
+    var labels={ready:'<span class="tag" style="background:#a5f3fc;color:#065f73">未使用・発動可能</span>',used:'<span class="tag">使用済み</span>',expired:'<span class="tag">消滅（12分経過）</span>',off:'<span class="tag">OFFで無効</span>',none:'<span class="tag">破壊済み</span>'};
+    bst.innerHTML=LANES.map(function(L){
+      function st(team){ var tw=S.towers[towerKey(L.id,team,3)]; if(tw.dead) return labels.none; var e=barrierEffective(tw); if(e==='pending') return '<span class="tag" style="background:#fef08a;color:#713f12;border:1px solid #eab308">検知中・発動まであと '+Math.max(0,tw.barrierTimer||0).toFixed(1)+'秒</span>'; return labels[e]||''; }
+      return '<div><b>'+L.name+'</b> T3： 青 '+st('blue')+' ／ 赤 '+st('red')+'</div>';
+    }).join('');
+  }
+  var bc=document.getElementById('barrierClock');
+  if(bc){
+    if(S.time>=BARRIER_EXPIRE) bc.textContent='バリアは消滅しました（12:00経過）';
+    else bc.textContent='消滅まで あと '+clockStr(BARRIER_EXPIRE-S.time)+'（12:00で消滅）'+(barrierEnabled?'':' ／ 現在OFF');
+  }
+  var bA=S.minions.filter(function(m){return m.team==='blue';}).length, rA=S.minions.filter(function(m){return m.team==='red';}).length;
+  document.getElementById('blueAlive').textContent=bA; document.getElementById('redAlive').textContent=rA;
+  document.getElementById('aliveInfo').textContent='ミニオン 青 '+bA+' ／ 赤 '+rA+(S.lords.length?' ／ ロード進軍中':'');
+  document.getElementById('blueBuffInfo').textContent='ロードバフ：'+(S.buff.blue?'あり（HP'+fmtMul2(BUFF.hpMul)+'・攻撃'+fmtMul2(BUFF.atkMul)+'・防御+'+BUFF.defAdd+'）':'なし');
+  document.getElementById('redBuffInfo').textContent='ロードバフ：'+(S.buff.red?'あり（HP'+fmtMul2(BUFF.hpMul)+'・攻撃'+fmtMul2(BUFF.atkMul)+'・防御+'+BUFF.defAdd+'）':'なし');
+  var bb=document.getElementById('buffBanner');
+  if(S.buff.blue||S.buff.red){ bb.classList.add('show'); bb.textContent='👑 ロードバフ発動中：'+(S.buff.blue?'青':'赤')+'チームの新規ウェーブの3体はステータスが上がった状態（金リング）で出撃しています（HP'+fmtMul2(BUFF.hpMul)+'・攻撃'+fmtMul2(BUFF.atkMul)+'・防御+'+BUFF.defAdd+'）。'; }
+  else bb.classList.remove('show');
+}
+
+/* ============ メインループ ============ */
+var lastTs=null;
+/* メインループ。実時間をシミュレーション時間へ換算し、1ステップが大きくなりすぎないよう
+   0.05秒刻みに分割して step() を回す。描画は再生・停止にかかわらず毎フレーム行う。 */
+function loop(ts){
+  if(lastTs===null) lastTs=ts;
+  var dt=Math.min(0.05,(ts-lastTs)/1000); lastTs=ts;
+  if(S.playing){ var simDt=dt*S.speed; var sub=Math.max(1,Math.ceil(simDt/0.05)); var h=simDt/sub; for(var i=0;i<sub;i++) step(h); }
+  render();
+  requestAnimationFrame(loop);
+}
+
+/* ============ 操作 ============ */
+var btnPlay=document.getElementById('btnPlay');
+btnPlay.addEventListener('click',function(){ S.playing=!S.playing; btnPlay.textContent=S.playing?'⏸ 一時停止':'▶ 再生'; });
+document.getElementById('speedSeg').addEventListener('click',function(e){
+  var b=e.target.closest('button'); if(!b) return;
+  S.speed=parseFloat(b.dataset.speed);
+  this.querySelectorAll('button').forEach(function(x){x.classList.toggle('on',x===b);});
+});
+/* リセット。状態 S だけ作り直し、詳細設定の値と再生速度は引き継ぐ */
+function resetSim(keepLog){
+  LANES.forEach(function(L){ laneEls[L.id].units.innerHTML=''; });
+  mapDots.innerHTML=''; mapDotPool={};
+  var speed=S?S.speed:1;
+  S=newState(); S.speed=speed; S.playing=true; btnPlay.textContent='⏸ 一時停止';
+  S.nextSpawn=nextSpawnAfter(S.time);
+  if(!keepLog){ logEl.innerHTML=''; log('シミュレーション開始。最初のウェーブは 0:10 に出撃します（毎分 :10 / :40）。'); }
+  updateLordUI(); render();
+}
+document.getElementById('btnReset').addEventListener('click',function(){ resetSim(false); log('リセットしました。'); });
+document.getElementById('btnJump').addEventListener('click',function(){ for(var i=0;i<30/0.05;i++) step(0.05); render(); });
+document.getElementById('btnSpawnNow').addEventListener('click',function(){ queueWave(); S.nextSpawn=nextSpawnAfter(S.time); });
+
+/* ============ ロード UI ============ */
+var lordStateEl=document.getElementById('lordState');
+var btnLordBlue=document.getElementById('btnLordBlue'), btnLordRed=document.getElementById('btnLordRed');
+function updateLordUI(){
+  var label={none:'状態：未出現',alive:'状態：出現中（未取得）',pushing:'状態：進軍中',dead:'状態：討伐済み（再出現可）'}[S.lordState];
+  lordStateEl.textContent=label+(S.lordTeam? ' ／ 取得：'+(S.lordTeam==='blue'?'青':'赤'):'');
+  var canTake=S.lordState==='alive';
+  btnLordBlue.disabled=!canTake; btnLordRed.disabled=!canTake;
+}
+document.getElementById('btnLordSpawn').addEventListener('click',function(){
+  if(S.lordState==='alive'||S.lordState==='pushing'){ log('ロードはすでに出現しています。'); return; }
+  S.lordState='alive'; log('👑 ロードがピットに出現しました！ どちらのチームが取得するか選んでください。'); updateLordUI();
+});
+/* ロード取得。そのチームの以後の味方ミニオンが強化され、ロード本体が指定レーンへ進軍する */
+function takeLord(team){
+  S.lordState='pushing'; S.lordTeam=team; S.buff[team]=true;
+  var lane=document.getElementById('lordLaneSel').value;
+  spawnLordUnit(team,lane);
+  log('👑 '+(team==='blue'?'🔵 青':'🔴 赤')+'チームがロードを取得！ 以後の味方ミニオンが強化されます。');
+  updateLordUI();
+}
+btnLordBlue.addEventListener('click',function(){ takeLord('blue'); });
+btnLordRed.addEventListener('click',function(){ takeLord('red'); });
+
+/* ============ タワー破壊（検証用） ============ */
+/* 検証用に外側のタワーから1本破壊する。T3まで壊すと相手のミニオン強化が有効になる */
+function breakOutermost(lane,team){
+  for(var tier=1;tier<=3;tier++){
+    var tw=S.towers[towerKey(lane,team,tier)];
+    if(tw && !tw.dead){ tw.hp=0; handleTowerDeath(tw); render(); return true; }
+  }
+  log(lane.toUpperCase()+' レーンの '+(team==='blue'?'青':'赤')+'タワーはすべて破壊済みです。');
+  return false;
+}
+document.getElementById('btnBreakOne').addEventListener('click',function(){
+  var lane=document.getElementById('breakLaneSel').value, team=document.getElementById('breakTeamSel').value;
+  log('検証操作：'+lane.toUpperCase()+' レーンの '+(team==='blue'?'青':'赤')+' の外側タワーを破壊しました。');
+  breakOutermost(lane,team);
+});
+document.getElementById('btnBreakT3').addEventListener('click',function(){
+  var lane=document.getElementById('breakLaneSel').value, team=document.getElementById('breakTeamSel').value;
+  log('検証操作：'+lane.toUpperCase()+' レーンの '+(team==='blue'?'青':'赤')+' タワーを3本目まで破壊します。');
+  breakOutermost(lane,team); breakOutermost(lane,team); breakOutermost(lane,team);
+  laneLog(lane,'T3まで破壊！ 次のウェーブから相手チームの3体のステータスが上がります。');
+});
+
+/* ============ T3バリア UI ============ */
+document.getElementById('barrierToggle').addEventListener('change',function(){
+  barrierEnabled=this.checked;
+  document.getElementById('barrierToggleNote').innerHTML=barrierEnabled
+    ? '現在：<b>ON</b> — 敵ミニオンがT3の射程内に入ると検知し、1.8秒後に自動で発動します。OFFにすると、どのT3でも発動せず、検知中のタイマーも解除されます（使用回数は消費されません）。'
+    : '現在：<b>OFF</b> — バリアは発動しません。再びONにすれば、未使用・12分以内のバリアは発動可能に戻ります。';
+  log('🛡️ T3バリア設定を '+(barrierEnabled?'ON（有効）':'OFF（無効）')+' に切り替えました。');
+  render();
+});
+document.getElementById('btnBarrierManual').addEventListener('click',function(){
+  var lane=document.getElementById('barrierLaneSel').value, team=document.getElementById('barrierTeamSel').value;
+  var tw=S.towers[towerKey(lane,team,3)];
+  if(tw.dead){ log('🛡️ そのT3タワーはすでに破壊されています。'); return; }
+  if(!barrierEnabled){ log('🛡️ バリアがOFFのため発動できません。トグルをONにしてください。'); return; }
+  if(S.time>=BARRIER_EXPIRE){ log('🛡️ 12:00を過ぎているためバリアは消滅しています。'); return; }
+  if(tw.barrier==='used'){ log('🛡️ そのT3のバリアはすでに使用済みです（1回限り）。'); return; }
+  if(tw.barrier==='expired'){ log('🛡️ そのT3のバリアは消滅しています。'); return; }
+  triggerBarrier(tw,true); render();
+});
+document.getElementById('btnBarrierReset').addEventListener('click',function(){
+  Object.keys(S.towers).forEach(function(k){ var t=S.towers[k]; if(t.tier===3 && !t.dead){ t.barrier=(S.time>=BARRIER_EXPIRE?'expired':'ready'); t.barrierTimer=null; } });
+  log('🛡️ 全T3のバリアを未使用に戻しました'+(S.time>=BARRIER_EXPIRE?'（ただし12:00経過済みのため即消滅状態です。リセットして12分以内でお試しください）':'')+'。');
+  render();
+});
+document.getElementById('btnJump12').addEventListener('click',function(){
+  if(S.time>=BARRIER_EXPIRE){ log('すでに12:00を過ぎています。'); return; }
+  var target=BARRIER_EXPIRE+0.1, guard=0;
+  while(S.time<target && guard<20000){ step(0.05); guard++; }
+  log('⏩ 12:00まで進めました。未使用のT3バリアは自然消滅します。');
+  render();
+});
+document.getElementById('btnJump18').addEventListener('click',function(){
+  if(S.time>=LORD_LATE_TIME){ log('すでに18:00を過ぎています。この状態でロードがタワーに近づくと特攻は50%になります。'); return; }
+  var target=LORD_LATE_TIME+0.1, guard=0;
+  while(S.time<target && guard<40000){ step(0.05); guard++; }
+  log('⏩ 18:00まで進めました。この後にロードがタワーへ特攻すると、最大HPの50%ダメージになります。');
+  render();
+});
+
+/* ============ エディタ ============ */
+var editorGrid=document.getElementById('editorGrid');
+/* 初期状態カスタマイズの編集UI。選択中レーンの両軍3体ずつの生死とHP%を編集する */
+function renderEditor(){
+  editorGrid.innerHTML='';
+  ['blue','red'].forEach(function(team){
+    var box=document.createElement('div'); box.className='sidebox '+team;
+    box.innerHTML='<h4>'+(team==='blue'?'🔵 青チーム':'🔴 赤チーム')+' — '+editorLane.toUpperCase()+' 初回ウェーブ</h4>';
+    ORDER.forEach(function(k){
+      var cfg=custom[editorLane][team][k]; var T=TYPES[k];
+      var row=document.createElement('div'); row.className='mrow'+(cfg.alive?'':' dead');
+      row.innerHTML='<span class="mname">'+T.label+'</span>'+
+        '<label class="switch"><input type="checkbox" '+(cfg.alive?'checked':'')+' data-team="'+team+'" data-type="'+k+'" class="aliveChk">生存</label>'+
+        '<input type="range" min="10" max="100" step="5" value="'+cfg.hp+'" data-team="'+team+'" data-type="'+k+'" class="hpRange" '+(cfg.alive?'':'disabled')+'>'+
+        '<span class="hpval">'+cfg.hp+'%</span>';
+      box.appendChild(row);
+    });
+    editorGrid.appendChild(box);
+  });
+  editorGrid.querySelectorAll('.aliveChk').forEach(function(chk){
+    chk.addEventListener('change',function(){ custom[editorLane][chk.dataset.team][chk.dataset.type].alive=chk.checked; renderEditor(); });
+  });
+  editorGrid.querySelectorAll('.hpRange').forEach(function(r){
+    r.addEventListener('input',function(){ custom[editorLane][r.dataset.team][r.dataset.type].hp=parseInt(r.value,10); r.parentElement.querySelector('.hpval').textContent=r.value+'%'; });
+  });
+}
+document.getElementById('editorTabs').addEventListener('click',function(e){
+  var b=e.target.closest('button'); if(!b) return;
+  editorLane=b.dataset.lane;
+  this.querySelectorAll('button').forEach(function(x){x.classList.toggle('on',x===b);});
+  renderEditor();
+});
+document.querySelectorAll('[data-preset]').forEach(function(b){
+  b.addEventListener('click',function(){
+    var p=b.dataset.preset;
+    function setAll(fn){ LANES.forEach(function(L){ ['blue','red'].forEach(function(t){ ORDER.forEach(function(k){ fn(L.id,t,k,custom[L.id][t][k]); }); }); }); }
+    if(p==='full') setAll(function(l,t,k,c){ c.alive=true; c.hp=100; });
+    if(p==='blueNoMelee') setAll(function(l,t,k,c){ c.alive=true;c.hp=100; if(t==='blue'&&k==='melee') c.alive=false; });
+    if(p==='redNoMelee') setAll(function(l,t,k,c){ c.alive=true;c.hp=100; if(t==='red'&&k==='melee') c.alive=false; });
+    if(p==='blueNoCannon') setAll(function(l,t,k,c){ c.alive=true;c.hp=100; if(t==='blue'&&k==='cannon') c.alive=false; });
+    if(p==='redHalf') setAll(function(l,t,k,c){ c.alive=true; c.hp=(t==='red'?50:100); });
+    renderEditor();
+    log('初期状態プリセット「'+b.textContent+'」を全レーンに設定しました。');
+  });
+});
+document.getElementById('chkEveryWave').addEventListener('change',function(){ applyEveryWave=this.checked; });
+document.getElementById('btnApplyCustom').addEventListener('click',function(){
+  resetSim(true);
+  log('カスタム初期状態でリスタートしました（'+editorLane.toUpperCase()+' の設定を含む全レーンのプリセットが初回ウェーブに反映されます）。');
+});
+
+/* ============ 耐久比較 ============ */
+/* 耐久比較。タワー何発で倒れるかを、防御式を通した実ダメージで計算する */
+function hitsToDie(hp,def,atk){ return Math.ceil(hp/effDmg(atk||TOWER_ATK1,def)); }
+function buildHitsTable(){
+  var tbl=document.getElementById('hitsTable');
+  if(!tbl) return;
+  tbl.innerHTML='<tr><th>ミニオン</th><th>通常</th><th>ロード</th><th>両方（重ね掛け）</th></tr>';
+  ORDER.forEach(function(k){ var T=TYPES[k];
+    var both=stackedStats(T,true,true);
+    var tr=document.createElement('tr');
+    tr.innerHTML='<td><b>'+T.label+'</b></td><td>'+hitsToDie(T.hp,T.def)+' 発</td><td>'+hitsToDie(T.hp*BUFF.hpMul,T.def+BUFF.defAdd)+' 発</td><td><b>'+hitsToDie(both.hp,both.def)+' 発</b></td>';
+    tbl.appendChild(tr);
+  });
+  var tr=document.createElement('tr');
+  tr.innerHTML='<td><b>ロード本体</b></td><td colspan="3">'+hitsToDie(LORD_DEF.hp,LORD_DEF.def)+' 発（タワー単体ではほぼ倒せない）</td>';
+  tbl.appendChild(tr);
+}
+/* 強化の重ね掛け計算の唯一の実装。出撃処理と耐久比較の両方がここを使うので、
+   表示上の比較と本体シミュレーションの数値が食い違わない。 */
+function stackedStats(T,lord,t3){
+  /* 重ね掛け計算：HP・攻撃は掛け算、防御は足し算（本体シミュレーションの spawnMinion と同一式）。t3 は通常3体自体への強化 */
+  return {
+    hp:T.hp*(lord?BUFF.hpMul:1)*(t3?T3_BUFF.hpMul:1),
+    atk:T.atk*(lord?BUFF.atkMul:1)*(t3?T3_BUFF.atkMul:1),
+    def:T.def+(lord?BUFF.defAdd:0)+(t3?T3_BUFF.defAdd:0)
+  };
+}
+/* 耐久比較用の簡易計算。ウェーブ3体とタワー1基だけを画面なしで戦わせ、
+   通常／ロード強化／T3破壊強化／重ね掛けの削り量と生存時間を比べる。 */
+function headlessWaveVsTower(lord,t3){
+  // ウェーブ（3体） vs タワー1基だけの簡易シミュレーション（lord / t3 の重ね掛け対応）
+  if(typeof lord==='boolean' && t3===undefined){ t3=false; } // 旧呼び出し互換
+  var units=ORDER.map(function(k,i){ var T=TYPES[k]; var st=stackedStats(T,lord,t3);
+    return {type:k,pos:1000-i*90,hp:st.hp,maxHp:st.hp,
+      atk:st.atk,def:st.def,range:T.range,speed:T.speed,interval:T.interval,cool:0,towerMul:T.towerMul};
+  });
+  var tw={pos:1300,hp:TOWER_HP,cool:0}; var t=0; var twLock=null;
+  while(t<180){
+    t+=0.05;
+    units.forEach(function(u){
+      if(u.hp<=0) return; u.cool-=0.05;
+      var d=tw.pos-u.pos;
+      if(d<=u.range+10){ if(u.cool<=0){ u.cool=u.interval; tw.hp-=effDmg(u.atk*u.towerMul,TOWER_DEF1); } }
+      else u.pos+=u.speed*0.05;
+    });
+    tw.cool-=0.05;
+    /* タワーもターゲット固定：最初に狙った1体が倒れるまで移らない */
+    if(twLock && twLock.hp<=0) twLock=null;
+    var alive=units.filter(function(u){return u.hp>0;});
+    if(!twLock && alive.length){ alive.sort(function(a,b){return (tw.pos-a.pos)-(tw.pos-b.pos);}); twLock=alive[0]; }
+    if(twLock && tw.cool<=0){ tw.cool=TOWER_INTERVAL1; twLock.hp-=effDmg(TOWER_ATK1,twLock.def); if(twLock.hp<=0) twLock=null; }
+    if(tw.hp<=0 || !units.some(function(u){return u.hp>0;})) break;
+  }
+  return {towerHp:Math.max(0,tw.hp), dealt:TOWER_HP-Math.max(0,tw.hp), time:t, destroyed:tw.hp<=0};
+}
+document.getElementById('btnCompare').addEventListener('click',function(){
+  var n=headlessWaveVsTower(false,false), e=headlessWaveVsTower(true,false), s=headlessWaveVsTower(false,true), b=headlessWaveVsTower(true,true);
+  var out=document.getElementById('compareOut');
+  function row(label,r,color){
+    var pct=Math.min(100,r.dealt/TOWER_HP*100);
+    return '<div style="font-size:13.5px"><b>'+label+'</b>：タワーに <b>'+fmt(r.dealt)+'</b> ダメージ ／ 生存 <b>'+r.time.toFixed(1)+'秒</b>'+(r.destroyed?' ／ <b>タワー破壊！</b>':'')+
+      '<div class="comparebar"><i style="width:'+pct+'%;background:'+color+'"></i></div></div>';
+  }
+  out.innerHTML=row('通常ウェーブ（3体）',n,'var(--blue)')+row('ロード強化のみ',e,'var(--gold)')+row('3本目破壊の強化のみ（同じ3体）',s,'#7c3aed')+row('両方重ね掛け（ロード×3本目破壊）',b,'#dc2645')+
+    '<p class="note">重ね掛けは <b>HP・攻撃＝掛け算</b>（'+fmtMul2(BUFF.hpMul)+' × '+fmtMul2(T3_BUFF.hpMul)+' ／ 攻撃 '+fmtMul2(BUFF.atkMul)+' × '+fmtMul2(T3_BUFF.atkMul)+'）、<b>防御＝足し算</b>（+'+BUFF.defAdd+' + +'+T3_BUFF.defAdd+'）で計算しています。両方かかったウェーブは通常の約 <b>'+(n.dealt>0?(b.dealt/n.dealt).toFixed(1):'―')+'倍</b> タワーを削りました。'+(b.destroyed?'タワーを破壊するまでの時間は3本目破壊のみ（'+s.time.toFixed(1)+'秒）より <b>'+(s.time-b.time).toFixed(1)+'秒</b> 短く、重ね掛けの火力アップが効いています。':'生存時間も <b>'+(b.time-n.time).toFixed(1)+'秒</b> 伸びました。')+'本体シミュレーションの出撃処理も同じ式で、常に前衛・後衛・キャノンの3体だけが出撃します。</p>';
+});
+
+/* ============ ミニオン基礎ステータス設定 ============ */
+/* 詳細設定の入力値の範囲制限。空欄や数値でない入力はデフォルト値に戻す。
+   ミニオン／ロード／強化／タワーの各 clamp が同じ考え方でそろっている。 */
+function clampStat(key,stat,val){
+  /* 後方互換：clampStat(stat,val) 形式で呼ばれた場合 */
+  if(typeof val==='undefined'){ val=stat; stat=key; key='melee'; }
+  if(isNaN(val) || val===null || val==='') return DEFAULT_STATS[key] ? DEFAULT_STATS[key][stat] : val;
+  if(stat==='hp') return Math.max(50,Math.min(9999,Math.round(val)));
+  if(stat==='atk') return Math.max(1,Math.min(300,Math.round(val)));
+  if(stat==='def') return Math.max(0,Math.min(120,Math.round(val)));
+  return val;
+}
+function isDefaultStats(){
+  return ORDER.every(function(k){ return TYPES[k].hp===DEFAULT_STATS[k].hp && TYPES[k].atk===DEFAULT_STATS[k].atk && TYPES[k].def===DEFAULT_STATS[k].def; });
+}
+function clampLordStat(stat,val){
+  if(isNaN(val) || val===null || val==='') return DEFAULT_LORD[stat];
+  if(stat==='hp') return Math.max(1000,Math.min(50000,Math.round(val)));
+  if(stat==='atk') return Math.max(10,Math.min(1000,Math.round(val)));
+  if(stat==='def') return Math.max(0,Math.min(200,Math.round(val)));
+  return val;
+}
+function clampBuffVal(field,val){
+  if(isNaN(val) || val===null || val==='') return field==='defAdd'?0:1;
+  if(field==='hpMul'||field==='atkMul') return Math.max(1,Math.min(3,Math.round(val*100)/100));
+  if(field==='defAdd') return Math.max(0,Math.min(100,Math.round(val)));
+  return val;
+}
+function clampTowerVal(f,val){
+  if(isNaN(val) || val===null || val==='') return DEFAULT_TOWER[f];
+  if(f==='t1hp'||f==='t2hp'||f==='t3hp') return Math.max(500,Math.min(20000,Math.round(val)));
+  if(f==='atk1'||f==='atk2'||f==='atk3'||f==='baseAtk') return Math.max(10,Math.min(600,Math.round(val)));
+  if(f==='def1'||f==='def2'||f==='def3'||f==='baseDef') return Math.max(0,Math.min(200,Math.round(val)));
+  if(f==='range1'||f==='range2'||f==='range3'||f==='baseRange') return Math.max(80,Math.min(250,Math.round(val)));
+  if(f==='interval1'||f==='interval2'||f==='interval3'||f==='baseInterval') return Math.max(0.5,Math.min(3,Math.round(val*10)/10));
+  if(f==='basehp') return Math.max(1000,Math.min(30000,Math.round(val)));
+  return val;
+}
+function isDefaultTower(){ return Object.keys(DEFAULT_TOWER).every(function(f){ return getTowerVal(f)===DEFAULT_TOWER[f]; }); }
+/* 詳細設定の変更を、入力欄・現在値表示・比較表などの派生表示へ反映する。
+   入力中の欄は上書きしない（打っている途中の値を消さないため）。 */
+function refreshTowerDisplays(){
+  /* 入力欄の同期（入力中は上書きしない） */
+  document.querySelectorAll('[data-tower-stat]').forEach(function(inp){ if(document.activeElement===inp) return; var cur=getTowerVal(inp.dataset.towerStat); if(parseFloat(inp.value)!==cur) inp.value=cur; });
+  /* live表示 */
+  var live=document.getElementById('towerStatsLiveAux');
+  if(live) live.innerHTML='現在のタワー（すべて個別設定）：T1 HP <b>'+fmt(TOWER_TIERS[0].hp)+'</b>・攻撃 <b>'+fmt(TOWER_ATK1)+'</b>・防御 <b>'+fmt(TOWER_DEF1)+'</b>・射程 <b>'+fmt(TOWER_RANGE1)+'</b>・間隔 <b>'+TOWER_INTERVAL1.toFixed(1)+'秒</b> ／ T2 HP <b>'+fmt(TOWER_TIERS[1].hp)+'</b>・攻撃 <b>'+fmt(TOWER_ATK2)+'</b>・防御 <b>'+fmt(TOWER_DEF2)+'</b>・射程 <b>'+fmt(TOWER_RANGE2)+'</b>・間隔 <b>'+TOWER_INTERVAL2.toFixed(1)+'秒</b> ／ T3 HP <b>'+fmt(TOWER_TIERS[2].hp)+'</b>・攻撃 <b>'+fmt(TOWER_ATK3)+'</b>・防御 <b>'+fmt(TOWER_DEF3)+'</b>・射程 <b>'+fmt(TOWER_RANGE3)+'</b>・間隔 <b>'+TOWER_INTERVAL3.toFixed(1)+'秒</b> ／ 本拠地 HP <b>'+fmt(BASE_HP)+'</b>・攻撃 <b>'+fmt(BASE_ATK)+'</b>・防御 <b>'+fmt(BASE_DEF)+'</b>・射程 <b>'+fmt(BASE_RANGE)+'</b>・間隔 <b>'+BASE_INTERVAL.toFixed(1)+'秒</b>'+(isDefaultTower()?'（デフォルト）':'（カスタム — HPはリスタート後に反映）')+'<br><span style="color:var(--muted)">目安：前衛への1発 T1 '+fmt(effDmg(TOWER_ATK1,TYPES.melee.def))+'（'+hitsToDie(TYPES.melee.hp,TYPES.melee.def,TOWER_ATK1)+'発で撃破）／ T3 '+fmt(effDmg(TOWER_ATK3,TYPES.melee.def))+'（'+hitsToDie(TYPES.melee.hp,TYPES.melee.def,TOWER_ATK3)+'発で撃破）／ 本拠地 '+fmt(effDmg(BASE_ATK,TYPES.melee.def))+'（'+hitsToDie(TYPES.melee.hp,TYPES.melee.def,BASE_ATK)+'発で撃破）／ ロードはT1の '+hitsToDie(LORD_DEF.hp,LORD_DEF.def,TOWER_ATK1)+'発で撃破 ／ キャノンのT1への1発 '+fmt(effDmg(TYPES.cannon.atk*TYPES.cannon.towerMul,TOWER_DEF1))+' ／ バリア検知・効果範囲はT3の射程と同じ '+fmt(TOWER_RANGE3)+'</span>';
+  var der=document.querySelector('[data-tower-derived]');
+  if(der) der.innerHTML='<span>T1：前衛 '+hitsToDie(TYPES.melee.hp,TYPES.melee.def,TOWER_ATK1)+'発で撃破</span><span>T2：前衛 '+hitsToDie(TYPES.melee.hp,TYPES.melee.def,TOWER_ATK2)+'発で撃破</span><span>T3：前衛 '+hitsToDie(TYPES.melee.hp,TYPES.melee.def,TOWER_ATK3)+'発で撃破</span><span>本拠地：前衛 '+hitsToDie(TYPES.melee.hp,TYPES.melee.def,BASE_ATK)+'発で撃破</span><span>ロードはT1の '+hitsToDie(LORD_DEF.hp,LORD_DEF.def,TOWER_ATK1)+'発で撃破</span><span>バリア範囲＝T3の射程 '+fmt(TOWER_RANGE3)+'</span>';
+  /* タワー構成表 */
+  [['twDispT1Hp',0],['twDispT2Hp',1],['twDispT3Hp',2]].forEach(function(p){ var el=document.getElementById(p[0]); if(el) el.textContent=fmt(TOWER_TIERS[p[1]].hp); });
+  [['twDispT1Atk',TOWER_ATK1],['twDispT2Atk',TOWER_ATK2],['twDispT3Atk',TOWER_ATK3]].forEach(function(p){ var el=document.getElementById(p[0]); if(el) el.textContent=fmt(p[1]); });
+  [['twDispT1Range',TOWER_RANGE1],['twDispT2Range',TOWER_RANGE2],['twDispT3Range',TOWER_RANGE3]].forEach(function(p){ var el=document.getElementById(p[0]); if(el) el.textContent=fmt(p[1]); });
+  var bh=document.getElementById('twDispBaseHp'); if(bh) bh.textContent=fmt(BASE_HP);
+  var ba=document.getElementById('twDispBaseAtk'); if(ba) ba.textContent=fmt(BASE_ATK);
+  var br=document.getElementById('twDispBaseRange'); if(br) br.textContent=fmt(BASE_RANGE);
+  var rv=document.getElementById('twDispRangeVal'); if(rv) rv.textContent=fmt(TOWER_RANGE1);
+  var rv3=document.getElementById('twDispRangeVal3'); if(rv3) rv3.textContent=fmt(TOWER_RANGE3);
+  /* スコアボード初期表示（render()が毎フレーム実HPで上書きするが、リスタート前でも表記を合わせる） */
+  var tot=fmt((TOWER_TIERS[0].hp+TOWER_TIERS[1].hp+TOWER_TIERS[2].hp)*3);
+  /* ロード特攻表（割合ダメージはタワー最大HP連動） */
+  [['lordSpT1Hp',0,'lordSpN1','lordSpL1'],['lordSpT2Hp',1,'lordSpN2','lordSpL2'],['lordSpT3Hp',2,'lordSpN3','lordSpL3']].forEach(function(p){
+    var h=document.getElementById(p[0]); if(h) h.textContent=fmt(TOWER_TIERS[p[1]].hp);
+    var n=document.getElementById(p[2]); if(n) n.textContent='約'+fmt(TOWER_TIERS[p[1]].hp/3);
+    var l=document.getElementById(p[3]); if(l) l.innerHTML='<b>'+fmt(TOWER_TIERS[p[1]].hp/2)+'</b>';
+  });
+  var cs=document.getElementById('compareTowerSpec'); if(cs) cs.textContent='タワー1基（T1：HP'+fmt(TOWER_HP)+'・攻撃'+fmt(TOWER_ATK1)+'）';
+}
+function isDefaultLord(){ return LORD_DEF.hp===DEFAULT_LORD.hp && LORD_DEF.atk===DEFAULT_LORD.atk && LORD_DEF.def===DEFAULT_LORD.def; }
+function isDefaultBuffs(){ return BUFF.hpMul===DEFAULT_BUFF.hpMul && BUFF.atkMul===DEFAULT_BUFF.atkMul && BUFF.defAdd===DEFAULT_BUFF.defAdd && T3_BUFF.hpMul===DEFAULT_T3_BUFF.hpMul && T3_BUFF.atkMul===DEFAULT_T3_BUFF.atkMul && T3_BUFF.defAdd===DEFAULT_T3_BUFF.defAdd; }
+function refreshLordBuffDisplays(){
+  /* ロードパネル */
+  var lh=document.getElementById('lordDisplayHp'); if(lh) lh.textContent=fmt(LORD_DEF.hp);
+  var la=document.getElementById('lordDisplayAtk'); if(la) la.textContent=fmt(LORD_DEF.atk)+'（タワーにも有効）';
+  var ld=document.getElementById('lordDisplayDef'); if(ld) ld.textContent=fmt(LORD_DEF.def);
+  var lbh=document.getElementById('lordBuffDisplayHp'); if(lbh) lbh.innerHTML='<b>'+fmtMul2(BUFF.hpMul)+'</b>';
+  var lbd=document.getElementById('lordBuffDisplayDef'); if(lbd) lbd.innerHTML='<b>+'+BUFF.defAdd+'</b>';
+  var lba=document.getElementById('lordBuffDisplayAtk'); if(lba) lba.innerHTML='<b>'+fmtMul2(BUFF.atkMul)+'</b>';
+  /* ロード live */
+  var lordLive=document.getElementById('lordStatsLiveAux');
+  if(lordLive) lordLive.innerHTML='現在のロード：HP <b>'+fmt(LORD_DEF.hp)+'</b>・攻撃 <b>'+fmt(LORD_DEF.atk)+'</b>・防御 <b>'+fmt(LORD_DEF.def)+'</b>'+(isDefaultLord()?'（デフォルト）':'（カスタム — 次に出現するロードから反映）')+'<br><span style="color:var(--muted)">タワー（T1）攻撃'+fmt(TOWER_ATK1)+'に対する被ダメージ目安：'+fmt(effDmg(TOWER_ATK1,LORD_DEF.def))+'/発（'+hitsToDie(LORD_DEF.hp,LORD_DEF.def)+'発で撃破）／ ロードのタワーへの通常攻撃目安：'+fmt(effDmg(LORD_DEF.atk*1.2,TOWER_DEF1))+'/発</span>';
+  /* 強化 live */
+  var buffLive=document.getElementById('buffStatsLiveAux');
+  if(buffLive) buffLive.innerHTML='ロード強化：HP<b>'+fmtMul2(BUFF.hpMul)+'</b>・攻撃<b>'+fmtMul2(BUFF.atkMul)+'</b>・防御<b>+'+BUFF.defAdd+'</b> ／ 3本目破壊強化：HP<b>'+fmtMul2(T3_BUFF.hpMul)+'</b>・攻撃<b>'+fmtMul2(T3_BUFF.atkMul)+'</b>・防御<b>+'+T3_BUFF.defAdd+'</b>'+(isDefaultBuffs()?'（デフォルト）':'（カスタム — 次のウェーブから反映）');
+  /* 詳細設定の注記・T3説明・重ね掛け式 */
+  var note=document.getElementById('detailBuffNote'); if(note) note.textContent='ロード強化（HP'+fmtMul2(BUFF.hpMul)+'・攻撃'+fmtMul2(BUFF.atkMul)+'・防御+'+BUFF.defAdd+'）と3本目破壊強化（HP'+fmtMul2(T3_BUFF.hpMul)+'・攻撃'+fmtMul2(T3_BUFF.atkMul)+'・防御+'+T3_BUFF.defAdd+'）は、この詳細設定の基礎ステータスに対して重ねて計算されます。範囲外の値は自動で範囲内に収められます。';
+  var t3d=document.getElementById('t3BuffDesc'); if(t3d) t3d.innerHTML='3本目タワーを破壊したチームは、<b>次のウェーブからそのレーン限定</b>でミニオンが強化されます。新しい種類のミニオンが増えるのではなく、<b>通常の3体（前衛・後衛・キャノン）自体</b>のステータスが HP'+fmtMul2(T3_BUFF.hpMul)+'・攻撃'+fmtMul2(T3_BUFF.atkMul)+'・防御+'+T3_BUFF.defAdd+' に上がります。ロード強化とは別枠で、両方かかると重なります。倍率は補助の「⚙️ 詳細設定 — 強化ミニオン」で変更できます。';
+  var fh=document.getElementById('stackFormulaHp'); if(fh) fh.textContent='基本 '+fmtMul2(BUFF.hpMul)+'（ロード）×'+fmtMul2(T3_BUFF.hpMul).replace('×','')+'（3本目破壊）';
+  var fa=document.getElementById('stackFormulaAtk'); if(fa) fa.textContent='基本 '+fmtMul2(BUFF.atkMul)+'（ロード）×'+fmtMul2(T3_BUFF.atkMul).replace('×','')+'（3本目破壊）';
+  var fd=document.getElementById('stackFormulaDef'); if(fd) fd.textContent='基本 +'+BUFF.defAdd+'（ロード）+'+T3_BUFF.defAdd+'（3本目破壊）';
+  /* 入力欄の同期（入力中は上書きしない） */
+  document.querySelectorAll('[data-lord-stat]').forEach(function(inp){ if(document.activeElement===inp) return; var cur=LORD_DEF[inp.dataset.lordStat]; if(parseFloat(inp.value)!==cur) inp.value=cur; });
+  document.querySelectorAll('[data-buff-stat]').forEach(function(inp){ if(document.activeElement===inp) return; var p=inp.dataset.buffStat.split(':'); var obj=p[0]==='lord'?BUFF:T3_BUFF; var cur=obj[p[1]]; if(parseFloat(inp.value)!==cur) inp.value=cur; });
+  /* 強化プレビュー表 */
+  var prev=document.getElementById('enhancedPreviewAux');
+  if(prev){
+    var rows=ORDER.map(function(k){ var T=TYPES[k]; var L=stackedStats(T,true,false); var S3=stackedStats(T,false,true); var B=stackedStats(T,true,true);
+      function cell(st){ return fmt(st.hp)+' / '+ (Math.round(st.atk*10)/10).toLocaleString('ja-JP') +' / '+fmt(st.def); }
+      return '<tr><td><b>'+T.label+'</b><br><span style="color:var(--muted);font-size:11px">HP / 攻撃 / 防御</span></td><td>'+cell(T)+'</td><td>'+cell(L)+'</td><td>'+cell(S3)+'</td><td><b>'+cell(B)+'</b></td></tr>'; }).join('');
+    var lordRow='<tr><td><b>ロード本体</b></td><td colspan="4">HP '+fmt(LORD_DEF.hp)+' ／ 攻撃 '+fmt(LORD_DEF.atk)+' ／ 防御 '+fmt(LORD_DEF.def)+'（タワー '+hitsToDie(LORD_DEF.hp,LORD_DEF.def)+'発で撃破）</td></tr>';
+    prev.innerHTML='<table><tr><th>種類</th><th>通常</th><th>ロード強化のみ</th><th>3本目破壊のみ</th><th>両方（重ね掛け）</th></tr>'+rows+lordRow+'</table>';
+  }
+  /* ロード／強化 boxの派生表示 */
+  var ld2=document.querySelector('[data-lord-derived]');
+  if(ld2) ld2.innerHTML='<span>タワー '+hitsToDie(LORD_DEF.hp,LORD_DEF.def)+'発で撃破</span><span>タワーへの通常攻撃 '+fmt(effDmg(LORD_DEF.atk*1.2,TOWER_DEF1))+'/発</span>';
+  [['lord',true,false],['t3',false,true]].forEach(function(cfg){
+    var el=document.querySelector('[data-buff-derived="'+cfg[0]+'"]'); if(!el) return;
+    var st=stackedStats(TYPES.melee,cfg[1],cfg[2]);
+    el.innerHTML='<span>前衛の例：HP '+fmt(st.hp)+' / 攻撃 '+(Math.round(st.atk*10)/10).toLocaleString('ja-JP')+' / 防御 '+fmt(st.def)+'</span><span>タワー '+hitsToDie(st.hp,st.def)+'発で撃破</span>';
+  });
+  /* 各ミニオンboxの派生表示は refreshMinionStatDisplays 側で stackedStats を使うため最新倍率が反映される */
+}
+function refreshMinionStatDisplays(){
+  /* 図鑑 */
+  ORDER.forEach(function(k){
+    var T=TYPES[k];
+    var hpEl=document.querySelector('[data-enc="'+k+'-hp"]'); if(hpEl) hpEl.textContent=fmt(T.hp);
+    var atkEl=document.querySelector('[data-enc="'+k+'-atk"]'); if(atkEl) atkEl.textContent=fmt(T.atk);
+    var defEl=document.querySelector('[data-enc="'+k+'-def"]'); if(defEl) defEl.textContent=fmt(T.def);
+    var bBefore=document.querySelector('[data-barrier-before="'+k+'"]'); if(bBefore) bBefore.textContent=fmt(T.hp);
+    var bAfter=document.querySelector('[data-barrier-after="'+k+'"]'); if(bAfter) bAfter.textContent=fmt(T.hp*0.2);
+  });
+  /* T3テーブル：前衛の例 */
+  var melee=TYPES.melee;
+  var nHp=document.getElementById('t3TableNormalHp'); if(nHp) nHp.textContent=fmt(melee.hp);
+  var bHp=document.getElementById('t3TableBuffHp'); if(bHp) bHp.innerHTML='<b>'+fmt(melee.hp*T3_BUFF.hpMul)+'</b>';
+  var bothMelee=stackedStats(melee,true,true);
+  var sHp=document.getElementById('stackHpCell'); if(sHp) sHp.innerHTML=fmt(melee.hp)+' → <b>'+fmt(bothMelee.hp)+'</b>';
+  var sAtk=document.getElementById('stackAtkCell'); if(sAtk) sAtk.innerHTML=fmt(melee.atk)+' → <b>'+(Math.round(bothMelee.atk*10)/10).toLocaleString('ja-JP')+'</b>';
+  var sDef=document.getElementById('stackDefCell'); if(sDef) sDef.innerHTML=fmt(melee.def)+' → <b>'+fmt(bothMelee.def)+'</b>';
+  /* ライブ表示 */
+  var liveHtml='現在の設定：前衛 HP <b>'+fmt(TYPES.melee.hp)+'</b>・攻撃 <b>'+fmt(TYPES.melee.atk)+'</b>・防御 <b>'+fmt(TYPES.melee.def)+'</b> ／ 後衛 HP <b>'+fmt(TYPES.ranged.hp)+'</b>・攻撃 <b>'+fmt(TYPES.ranged.atk)+'</b>・防御 <b>'+fmt(TYPES.ranged.def)+'</b> ／ キャノン HP <b>'+fmt(TYPES.cannon.hp)+'</b>・攻撃 <b>'+fmt(TYPES.cannon.atk)+'</b>・防御 <b>'+fmt(TYPES.cannon.def)+'</b>'+(isDefaultStats()?'（デフォルト）':'（カスタム — 次のウェーブから反映）')+'<br><span style="color:var(--muted)">タワー（T1）攻撃'+fmt(TOWER_ATK1)+'に対する被ダメージ目安：前衛 '+fmt(effDmg(TOWER_ATK1,TYPES.melee.def))+'/発（'+hitsToDie(TYPES.melee.hp,TYPES.melee.def)+'発で撃破）／ 後衛 '+fmt(effDmg(TOWER_ATK1,TYPES.ranged.def))+'/発（'+hitsToDie(TYPES.ranged.hp,TYPES.ranged.def)+'発）／ キャノン '+fmt(effDmg(TOWER_ATK1,TYPES.cannon.def))+'/発（'+hitsToDie(TYPES.cannon.hp,TYPES.cannon.def)+'発）</span>';
+  var liveEl=document.getElementById('minionStatsLiveAux'); if(liveEl) liveEl.innerHTML=liveHtml;
+  /* 入力欄の同期（入力中は上書きしない） */
+  document.querySelectorAll('[data-minion-stat]').forEach(function(inp){
+    if(document.activeElement===inp) return;
+    var parts=inp.dataset.minionStat.split(':');
+    var cur=TYPES[parts[0]][parts[1]];
+    if(parseFloat(inp.value)!==cur) inp.value=cur;
+  });
+  /* 各statbox内の派生表示 */
+  ORDER.forEach(function(k){
+    var T=TYPES[k];
+    var lordSt=stackedStats(T,true,false); var bothSt=stackedStats(T,true,true);
+    var html='<span>タワー '+hitsToDie(T.hp,T.def)+'発で撃破</span><span>ロード時 HP '+fmt(lordSt.hp)+' / 防御 '+fmt(lordSt.def)+'</span><span>重ね掛け HP '+fmt(bothSt.hp)+'</span>';
+    document.querySelectorAll('[data-derived="'+k+'"]').forEach(function(el){ el.innerHTML=html; });
+  });
+  refreshLordBuffDisplays();
+  refreshTowerDisplays();
+  buildHitsTable();
+}
+/* 詳細設定（補助パネル内）のミニオンステータス編集UIを生成する。
+   編集できるのはここだけで、パネルの外に編集欄は置かない。 */
+function renderMinionStatsEditor(){
+  var host=document.getElementById('minionStatsGridAux');
+  if(!host) return;
+  var roles={melee:'近接・前線の盾',ranged:'遠隔・ミニオン戦の火力',cannon:'攻城・タワーへのダメージ 1.6倍'};
+  host.innerHTML='';
+  ORDER.forEach(function(k){
+    var T=TYPES[k]; var D=DEFAULT_STATS[k];
+    var box=document.createElement('div'); box.className='statbox';
+    box.innerHTML='<h4>'+T.mark+' '+T.label+' <span class="stat-role">'+roles[k]+'</span></h4>'+
+      '<p class="stat-default">デフォルト：HP '+fmt(D.hp)+' ／ 攻撃 '+fmt(D.atk)+' ／ 防御 '+fmt(D.def)+'</p>'+
+      '<div class="stat-fields">'+
+        '<div class="stat-field"><label for="'+'ms-aux-'+k+'-hp">HP（体力）</label><input type="number" id="'+'ms-aux-'+k+'-hp" data-minion-stat="'+k+':hp" min="50" max="9999" step="10" value="'+T.hp+'"><div class="range-hint">50〜9,999</div></div>'+
+        '<div class="stat-field"><label for="'+'ms-aux-'+k+'-atk">攻撃力</label><input type="number" id="'+'ms-aux-'+k+'-atk" data-minion-stat="'+k+':atk" min="1" max="300" step="1" value="'+T.atk+'"><div class="range-hint">1〜300</div></div>'+
+        '<div class="stat-field"><label for="'+'ms-aux-'+k+'-def">防御力</label><input type="number" id="'+'ms-aux-'+k+'-def" data-minion-stat="'+k+':def" min="0" max="120" step="1" value="'+T.def+'"><div class="range-hint">0〜120</div></div>'+
+      '</div>'+
+      '<div class="stat-derived" data-derived="'+k+'"></div>';
+    host.appendChild(box);
+  });
+  document.querySelectorAll('[data-minion-stat]').forEach(function(inp){
+    if(inp.dataset.boundMinionStat) return;
+    inp.dataset.boundMinionStat='1';
+    inp.addEventListener('input',function(){
+      var parts=inp.dataset.minionStat.split(':'); var key=parts[0], stat=parts[1];
+      var v=parseFloat(inp.value); if(isNaN(v)) return;
+      TYPES[key][stat]=clampStat(key,stat,v);
+      refreshMinionStatDisplays();
+    });
+    inp.addEventListener('change',function(){
+      var parts=inp.dataset.minionStat.split(':'); var key=parts[0], stat=parts[1];
+      var clamped=clampStat(key,stat,parseFloat(inp.value));
+      TYPES[key][stat]=clamped;
+      document.querySelectorAll('[data-minion-stat="'+key+':'+stat+'"]').forEach(function(o){ o.value=clamped; });
+      refreshMinionStatDisplays();
+    });
+  });
+  refreshMinionStatDisplays();
+}
+function setMinionStats(stats, label){
+  ORDER.forEach(function(k){ TYPES[k].hp=stats[k].hp; TYPES[k].atk=stats[k].atk; TYPES[k].def=stats[k].def; });
+  renderMinionStatsEditor();
+  if(label) log('⚙️ ミニオンステータスを「'+label+'」に設定しました（前衛 HP '+fmt(TYPES.melee.hp)+'・攻撃 '+fmt(TYPES.melee.atk)+'・防御 '+fmt(TYPES.melee.def)+' ／ 後衛 HP '+fmt(TYPES.ranged.hp)+'・攻撃 '+fmt(TYPES.ranged.atk)+'・防御 '+fmt(TYPES.ranged.def)+' ／ キャノン HP '+fmt(TYPES.cannon.hp)+'・攻撃 '+fmt(TYPES.cannon.atk)+'・防御 '+fmt(TYPES.cannon.def)+'）。次のウェーブから反映されます。');
+}
+/* 詳細設定の全入力（ミニオン／ロード／強化／タワー）を確定する。
+   どの「リスタート」ボタンからでも全設定が反映されるよう、確定処理はここに集約する。 */
+function commitMinionStatInputs(){
+  /* 詳細設定の入力値を種類ごとに確定する */
+  var seen={};
+  document.querySelectorAll('[data-minion-stat]').forEach(function(inp){
+    var parts=inp.dataset.minionStat.split(':'); var key=parts[0]+':'+parts[1];
+    if(seen[key]) return; seen[key]=true;
+    TYPES[parts[0]][parts[1]]=clampStat(parts[0],parts[1],parseFloat(inp.value));
+  });
+  document.querySelectorAll('[data-minion-stat]').forEach(function(inp){ var parts=inp.dataset.minionStat.split(':'); inp.value=TYPES[parts[0]][parts[1]]; });
+  /* ロード／強化／タワーも同じ確定処理に含める（どの「リスタート」ボタンからでも全設定が反映される） */
+  var seenL={};
+  document.querySelectorAll('[data-lord-stat]').forEach(function(inp){ var f=inp.dataset.lordStat; if(seenL[f]) return; seenL[f]=true; LORD_DEF[f]=clampLordStat(f,parseFloat(inp.value)); });
+  document.querySelectorAll('[data-lord-stat]').forEach(function(inp){ inp.value=LORD_DEF[inp.dataset.lordStat]; });
+  var seenB={};
+  document.querySelectorAll('[data-buff-stat]').forEach(function(inp){ var p=inp.dataset.buffStat.split(':'); var key=p[0]+':'+p[1]; if(seenB[key]) return; seenB[key]=true; var obj=p[0]==='lord'?BUFF:T3_BUFF; obj[p[1]]=clampBuffVal(p[1],parseFloat(inp.value)); });
+  document.querySelectorAll('[data-buff-stat]').forEach(function(inp){ var p=inp.dataset.buffStat.split(':'); inp.value=(p[0]==='lord'?BUFF:T3_BUFF)[p[1]]; });
+  var seenT={};
+  document.querySelectorAll('[data-tower-stat]').forEach(function(inp){ var f=inp.dataset.towerStat; if(seenT[f]) return; seenT[f]=true; setTowerVal(f,clampTowerVal(f,parseFloat(inp.value))); });
+  document.querySelectorAll('[data-tower-stat]').forEach(function(inp){ inp.value=getTowerVal(inp.dataset.towerStat); });
+  refreshMinionStatDisplays();
+}
+function applyMinionStatsAndRestart(){
+  commitMinionStatInputs();
+  resetSim(true);
+  log('⚙️ カスタムミニオンステータスでリスタートしました（前衛 HP '+fmt(TYPES.melee.hp)+'・攻撃 '+fmt(TYPES.melee.atk)+'・防御 '+fmt(TYPES.melee.def)+' ／ 後衛 HP '+fmt(TYPES.ranged.hp)+'・攻撃 '+fmt(TYPES.ranged.atk)+'・防御 '+fmt(TYPES.ranged.def)+' ／ キャノン HP '+fmt(TYPES.cannon.hp)+'・攻撃 '+fmt(TYPES.cannon.atk)+'・防御 '+fmt(TYPES.cannon.def)+'）。');
+}
+function spawnWaveWithCurrentStats(){
+  commitMinionStatInputs();
+  queueWave(); S.nextSpawn=nextSpawnAfter(S.time);
+  log('⚙️ 現在のミニオンステータスでウェーブを出撃させました。');
+}
+var btnResetMinionStats=document.getElementById('btnResetMinionStatsAux'); if(btnResetMinionStats) btnResetMinionStats.addEventListener('click',function(){ setMinionStats(DEFAULT_STATS,'デフォルト'); });
+var btnApplyMinionStats=document.getElementById('btnApplyMinionStatsAux'); if(btnApplyMinionStats) btnApplyMinionStats.addEventListener('click',applyMinionStatsAndRestart);
+var btnSpawnWithStats=document.getElementById('btnSpawnWithStatsAux'); if(btnSpawnWithStats) btnSpawnWithStats.addEventListener('click',spawnWaveWithCurrentStats);
+document.querySelectorAll('[data-stat-preset]').forEach(function(b){
+  b.addEventListener('click',function(){
+    var p=b.dataset.statPreset; var preset=STAT_PRESETS[p]; if(!preset) return;
+    setMinionStats(preset,b.textContent);
+  });
+});
+
+/* ============ ロード／強化／タワー ステータス設定 ============ */
+/* 詳細設定の入力欄へのイベント登録の共通処理。二重登録を防ぎ、
+   入力中は即時反映、確定時に範囲制限と表示同期を行う。 */
+function bindStatInputs(selector,boundKey,applyFn,syncFn){
+  document.querySelectorAll(selector).forEach(function(inp){
+    if(inp.dataset[boundKey]) return; inp.dataset[boundKey]='1';
+    inp.addEventListener('input',function(){ applyFn(inp,false); });
+    inp.addEventListener('change',function(){ applyFn(inp,true); if(syncFn) syncFn(inp); refreshMinionStatDisplays(); });
+  });
+}
+function renderLordStatsEditor(){
+  var host=document.getElementById('lordStatsGridAux'); if(!host) return;
+  host.innerHTML='';
+  var box=document.createElement('div'); box.className='statbox';
+  box.innerHTML='<h4>👑 ロード <span class="stat-role">タワーの盾＋高火力／特攻は割合ダメージで不変</span></h4>'+
+    '<p class="stat-default">デフォルト：HP '+fmt(DEFAULT_LORD.hp)+' ／ 攻撃 '+fmt(DEFAULT_LORD.atk)+' ／ 防御 '+fmt(DEFAULT_LORD.def)+'</p>'+
+    '<div class="stat-fields">'+
+      '<div class="stat-field"><label for="lord-aux-hp">HP（体力）</label><input type="number" id="lord-aux-hp" data-lord-stat="hp" min="1000" max="50000" step="100" value="'+LORD_DEF.hp+'"><div class="range-hint">1,000〜50,000</div></div>'+
+      '<div class="stat-field"><label for="lord-aux-atk">攻撃力</label><input type="number" id="lord-aux-atk" data-lord-stat="atk" min="10" max="1000" step="10" value="'+LORD_DEF.atk+'"><div class="range-hint">10〜1,000</div></div>'+
+      '<div class="stat-field"><label for="lord-aux-def">防御力</label><input type="number" id="lord-aux-def" data-lord-stat="def" min="0" max="200" step="1" value="'+LORD_DEF.def+'"><div class="range-hint">0〜200</div></div>'+
+    '</div><div class="stat-derived" data-lord-derived=""></div>';
+  host.appendChild(box);
+  bindStatInputs('[data-lord-stat]','boundLordStat',function(inp,clamp){
+    var f=inp.dataset.lordStat; var v=parseFloat(inp.value); if(isNaN(v)) return;
+    LORD_DEF[f]=clampLordStat(f,v); refreshMinionStatDisplays();
+  },function(inp){ document.querySelectorAll('[data-lord-stat="'+inp.dataset.lordStat+'"]').forEach(function(o){ o.value=LORD_DEF[inp.dataset.lordStat]; }); });
+  refreshMinionStatDisplays();
+}
+function renderBuffStatsEditor(){
+  var host=document.getElementById('buffStatsGridAux'); if(!host) return;
+  host.innerHTML='';
+  [{key:'lord',title:'👑 ロード強化',role:'取得後の全レーンの新規ウェーブ',obj:BUFF,def:DEFAULT_BUFF},
+   {key:'t3',title:'🏰 3本目破壊強化',role:'そのレーン限定の新規ウェーブ',obj:T3_BUFF,def:DEFAULT_T3_BUFF}].forEach(function(cfg){
+    var box=document.createElement('div'); box.className='statbox';
+    box.innerHTML='<h4>'+cfg.title+' <span class="stat-role">'+cfg.role+'</span></h4>'+
+      '<p class="stat-default">デフォルト：HP '+fmtMul2(cfg.def.hpMul)+' ／ 攻撃 '+fmtMul2(cfg.def.atkMul)+' ／ 防御 +'+cfg.def.defAdd+'</p>'+
+      '<div class="stat-fields">'+
+        '<div class="stat-field"><label for="buff-aux-'+cfg.key+'-hpMul">HP倍率</label><input type="number" id="buff-aux-'+cfg.key+'-hpMul" data-buff-stat="'+cfg.key+':hpMul" min="1" max="3" step="0.05" value="'+cfg.obj.hpMul+'"><div class="range-hint">1.00〜3.00</div></div>'+
+        '<div class="stat-field"><label for="buff-aux-'+cfg.key+'-atkMul">攻撃倍率</label><input type="number" id="buff-aux-'+cfg.key+'-atkMul" data-buff-stat="'+cfg.key+':atkMul" min="1" max="3" step="0.05" value="'+cfg.obj.atkMul+'"><div class="range-hint">1.00〜3.00</div></div>'+
+        '<div class="stat-field"><label for="buff-aux-'+cfg.key+'-defAdd">防御加算</label><input type="number" id="buff-aux-'+cfg.key+'-defAdd" data-buff-stat="'+cfg.key+':defAdd" min="0" max="100" step="1" value="'+cfg.obj.defAdd+'"><div class="range-hint">0〜100</div></div>'+
+      '</div><div class="stat-derived" data-buff-derived="'+cfg.key+'"></div>';
+    host.appendChild(box);
+  });
+  bindStatInputs('[data-buff-stat]','boundBuffStat',function(inp){
+    var p=inp.dataset.buffStat.split(':'); var v=parseFloat(inp.value); if(isNaN(v)) return;
+    (p[0]==='lord'?BUFF:T3_BUFF)[p[1]]=clampBuffVal(p[1],v); refreshMinionStatDisplays();
+  },function(inp){ var p=inp.dataset.buffStat.split(':'); document.querySelectorAll('[data-buff-stat="'+inp.dataset.buffStat+'"]').forEach(function(o){ o.value=(p[0]==='lord'?BUFF:T3_BUFF)[p[1]]; }); });
+  refreshMinionStatDisplays();
+}
+function renderTowerStatsEditor(){
+  var host=document.getElementById('towerStatsGridAux'); if(!host) return;
+  host.innerHTML='';
+  var fields=[
+    {f:'t1hp',label:'T1 HP',min:500,max:20000,step:100,hint:'500〜20,000'},
+    {f:'t2hp',label:'T2 HP',min:500,max:20000,step:100,hint:'500〜20,000'},
+    {f:'t3hp',label:'T3 HP',min:500,max:20000,step:100,hint:'500〜20,000'},
+    {f:'basehp',label:'本拠地 HP',min:1000,max:30000,step:100,hint:'1,000〜30,000'},
+    {f:'atk1',label:'T1 攻撃力',min:10,max:600,step:10,hint:'10〜600'},
+    {f:'atk2',label:'T2 攻撃力',min:10,max:600,step:10,hint:'10〜600'},
+    {f:'atk3',label:'T3 攻撃力',min:10,max:600,step:10,hint:'10〜600・初期値高め'},
+    {f:'baseAtk',label:'本拠地 攻撃力',min:10,max:600,step:10,hint:'10〜600・初期値高め'},
+    {f:'def1',label:'T1 防御力',min:0,max:200,step:1,hint:'0〜200'},
+    {f:'def2',label:'T2 防御力',min:0,max:200,step:1,hint:'0〜200'},
+    {f:'def3',label:'T3 防御力',min:0,max:200,step:1,hint:'0〜200・初期値高め'},
+    {f:'baseDef',label:'本拠地 防御力',min:0,max:200,step:1,hint:'0〜200・初期値高め'},
+    {f:'range1',label:'T1 射程',min:80,max:250,step:5,hint:'80〜250'},
+    {f:'range2',label:'T2 射程',min:80,max:250,step:5,hint:'80〜250'},
+    {f:'range3',label:'T3 射程',min:80,max:250,step:5,hint:'80〜250・バリア連動'},
+    {f:'baseRange',label:'本拠地 射程',min:80,max:250,step:5,hint:'80〜250'},
+    {f:'interval1',label:'T1 攻撃間隔',min:0.5,max:3,step:0.1,hint:'0.5〜3.0秒'},
+    {f:'interval2',label:'T2 攻撃間隔',min:0.5,max:3,step:0.1,hint:'0.5〜3.0秒'},
+    {f:'interval3',label:'T3 攻撃間隔',min:0.5,max:3,step:0.1,hint:'0.5〜3.0秒'},
+    {f:'baseInterval',label:'本拠地 攻撃間隔',min:0.5,max:3,step:0.1,hint:'0.5〜3.0秒'}
+  ];
+  var box=document.createElement('div'); box.className='statbox';
+  box.innerHTML='<h4>🏰 タワー・本拠地 <span class="stat-role">グループ化なし：HP・攻撃・防御・射程・間隔すべて個別設定</span></h4>'+
+    '<p class="stat-default">デフォルト：HP T1 '+fmt(DEFAULT_TOWER.t1hp)+' ／ T2 '+fmt(DEFAULT_TOWER.t2hp)+' ／ T3 '+fmt(DEFAULT_TOWER.t3hp)+' ／ 本拠地 '+fmt(DEFAULT_TOWER.basehp)+' ／ 攻撃 T1 '+fmt(DEFAULT_TOWER.atk1)+'・T2 '+fmt(DEFAULT_TOWER.atk2)+'・T3 '+fmt(DEFAULT_TOWER.atk3)+'（高め）・本拠地 '+fmt(DEFAULT_TOWER.baseAtk)+'（高め） ／ 防御 T1 '+fmt(DEFAULT_TOWER.def1)+'・T2 '+fmt(DEFAULT_TOWER.def2)+'・T3 '+fmt(DEFAULT_TOWER.def3)+'（高め）・本拠地 '+fmt(DEFAULT_TOWER.baseDef)+'（高め） ／ 射程 各'+fmt(DEFAULT_TOWER.range1)+' ／ 間隔 各'+DEFAULT_TOWER.interval1.toFixed(1)+'秒</p>'+
+    '<div class="stat-fields">'+fields.map(function(x){ return '<div class="stat-field"><label for="tw-aux-'+x.f+'">'+x.label+'</label><input type="number" id="tw-aux-'+x.f+'" data-tower-stat="'+x.f+'" min="'+x.min+'" max="'+x.max+'" step="'+x.step+'" value="'+getTowerVal(x.f)+'"><div class="range-hint">'+x.hint+'</div></div>'; }).join('')+'</div>'+
+    '<div class="stat-derived" data-tower-derived=""></div>';
+  host.appendChild(box);
+  bindStatInputs('[data-tower-stat]','boundTowerStat',function(inp){
+    var f=inp.dataset.towerStat; var v=parseFloat(inp.value); if(isNaN(v)) return;
+    setTowerVal(f,clampTowerVal(f,v)); refreshMinionStatDisplays();
+  },function(inp){ document.querySelectorAll('[data-tower-stat="'+inp.dataset.towerStat+'"]').forEach(function(o){ o.value=getTowerVal(inp.dataset.towerStat); }); });
+  refreshMinionStatDisplays();
+}
+function setLordStats(stats,label){
+  LORD_DEF.hp=stats.hp; LORD_DEF.atk=stats.atk; LORD_DEF.def=stats.def;
+  renderLordStatsEditor();
+  if(label) log('⚙️ ロードステータスを「'+label+'」に設定しました（HP '+fmt(LORD_DEF.hp)+'・攻撃 '+fmt(LORD_DEF.atk)+'・防御 '+fmt(LORD_DEF.def)+'）。次に出現するロードから反映されます。');
+}
+function setBuffStats(preset,label){
+  BUFF.hpMul=preset.lord.hpMul; BUFF.atkMul=preset.lord.atkMul; BUFF.defAdd=preset.lord.defAdd;
+  T3_BUFF.hpMul=preset.t3.hpMul; T3_BUFF.atkMul=preset.t3.atkMul; T3_BUFF.defAdd=preset.t3.defAdd;
+  renderBuffStatsEditor();
+  if(label) log('⚙️ 強化ミニオンステータスを「'+label+'」に設定しました（ロード強化 HP'+fmtMul2(BUFF.hpMul)+'・攻撃'+fmtMul2(BUFF.atkMul)+'・防御+'+BUFF.defAdd+' ／ 3本目破壊強化 HP'+fmtMul2(T3_BUFF.hpMul)+'・攻撃'+fmtMul2(T3_BUFF.atkMul)+'・防御+'+T3_BUFF.defAdd+'）。次のウェーブから反映されます。');
+}
+function setTowerStats(cfg,label){
+  Object.keys(DEFAULT_TOWER).forEach(function(f){ setTowerVal(f,cfg[f]); });
+  renderTowerStatsEditor();
+  if(label) log('⚙️ タワーステータスを「'+label+'」に設定しました（HP T1 '+fmt(TOWER_TIERS[0].hp)+' ／ T2 '+fmt(TOWER_TIERS[1].hp)+' ／ T3 '+fmt(TOWER_TIERS[2].hp)+' ／ 本拠地 '+fmt(BASE_HP)+'・攻撃 T1 '+fmt(TOWER_ATK1)+'／T2 '+fmt(TOWER_ATK2)+'／T3 '+fmt(TOWER_ATK3)+'／本拠地 '+fmt(BASE_ATK)+'・防御 T1 '+fmt(TOWER_DEF1)+'／T2 '+fmt(TOWER_DEF2)+'／T3 '+fmt(TOWER_DEF3)+'／本拠地 '+fmt(BASE_DEF)+'）。HPはリスタート後に反映されます。');
+}
+function applyLordStatsAndRestart(){ commitMinionStatInputs(); resetSim(true); log('⚙️ カスタムロードステータスでリスタートしました（HP '+fmt(LORD_DEF.hp)+'・攻撃 '+fmt(LORD_DEF.atk)+'・防御 '+fmt(LORD_DEF.def)+'）。'); }
+function applyBuffStatsAndRestart(){ commitMinionStatInputs(); resetSim(true); log('⚙️ カスタム強化設定でリスタートしました（ロード強化 HP'+fmtMul2(BUFF.hpMul)+'・攻撃'+fmtMul2(BUFF.atkMul)+'・防御+'+BUFF.defAdd+' ／ 3本目破壊強化 HP'+fmtMul2(T3_BUFF.hpMul)+'・攻撃'+fmtMul2(T3_BUFF.atkMul)+'・防御+'+T3_BUFF.defAdd+'）。'); }
+function applyTowerStatsAndRestart(){ commitMinionStatInputs(); resetSim(true); log('🏰 カスタムタワーステータスでリスタートしました（HP T1 '+fmt(TOWER_TIERS[0].hp)+' ／ T2 '+fmt(TOWER_TIERS[1].hp)+' ／ T3 '+fmt(TOWER_TIERS[2].hp)+' ／ 本拠地 '+fmt(BASE_HP)+'・攻撃 T1 '+fmt(TOWER_ATK1)+'／T2 '+fmt(TOWER_ATK2)+'／T3 '+fmt(TOWER_ATK3)+'／本拠地 '+fmt(BASE_ATK)+'・防御 T1 '+fmt(TOWER_DEF1)+'／T2 '+fmt(TOWER_DEF2)+'／T3 '+fmt(TOWER_DEF3)+'／本拠地 '+fmt(BASE_DEF)+'）。全タワーに新しい最大HPが適用されています。'); }
+(function(){
+  var b;
+  b=document.getElementById('btnApplyLordStatsAux'); if(b) b.addEventListener('click',applyLordStatsAndRestart);
+  b=document.getElementById('btnResetLordStatsAux'); if(b) b.addEventListener('click',function(){ setLordStats(DEFAULT_LORD,'デフォルト'); });
+  b=document.getElementById('btnApplyBuffStatsAux'); if(b) b.addEventListener('click',applyBuffStatsAndRestart);
+  b=document.getElementById('btnResetBuffStatsAux'); if(b) b.addEventListener('click',function(){ setBuffStats(BUFF_PRESETS.default,'デフォルト'); });
+  b=document.getElementById('btnSpawnWithBuffAux'); if(b) b.addEventListener('click',spawnWaveWithCurrentStats);
+  b=document.getElementById('btnApplyTowerStatsAux'); if(b) b.addEventListener('click',applyTowerStatsAndRestart);
+  b=document.getElementById('btnResetTowerStatsAux'); if(b) b.addEventListener('click',function(){ setTowerStats(DEFAULT_TOWER,'デフォルト'); });
+  b=document.getElementById('btnOpenDetailFromLord'); if(b) b.addEventListener('click',function(){ var d=document.getElementById('auxDetailSettings'); if(d){ d.open=true; d.scrollIntoView({behavior:'smooth',block:'start'}); } });
+  document.querySelectorAll('[data-lord-preset]').forEach(function(x){ x.addEventListener('click',function(){ var p=LORD_PRESETS[x.dataset.lordPreset]; if(p) setLordStats(p,x.textContent); }); });
+  document.querySelectorAll('[data-buff-preset]').forEach(function(x){ x.addEventListener('click',function(){ var p=BUFF_PRESETS[x.dataset.buffPreset]; if(p) setBuffStats(p,x.textContent); }); });
+  document.querySelectorAll('[data-tower-preset]').forEach(function(x){ x.addEventListener('click',function(){ var p=TOWER_PRESETS[x.dataset.towerPreset]; if(p) setTowerStats(p,x.textContent); }); });
+})();
+
+/* 初期化。状態を作り、各編集UIを生成して、メインループを開始する */
+/* ============ 初期化 ============ */
+S=newState(); S.nextSpawn=nextSpawnAfter(S.time);
+renderEditor(); renderMinionStatsEditor(); renderLordStatsEditor(); renderBuffStatsEditor(); renderTowerStatsEditor(); updateLordUI();
+log('シミュレーション開始。最初のウェーブは 0:10 に出撃します（毎分 :10 / :40）。');
+requestAnimationFrame(loop);
+})();
+</script>
+<script>
+(function(){
+  /* 補助パネル（折りたたみ）をまとめて開く／閉じるボタン用。初期状態はすべて閉じている */
+  var details=document.querySelectorAll('details.aux-card');
+  var openBtn=document.getElementById('auxOpenAll');
+  var closeBtn=document.getElementById('auxCloseAll');
+  if(openBtn) openBtn.addEventListener('click',function(){ details.forEach(function(d){ d.open=true; }); });
+  if(closeBtn) closeBtn.addEventListener('click',function(){ details.forEach(function(d){ d.open=false; }); });
+})();
+</script>
+</body>
+</html>
