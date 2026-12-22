@@ -7,8 +7,8 @@
         昇順・降順の切替）、ヒーロー名検索（和名・英名・カタカナ・ひらがな）で絞り込める。
   数える対象: patches.json の buffs / nerfs / adjustments の3種のみ。それ以外の項目は数えない。
   データ源: GitHub の patches.json（スクリプト冒頭の DATA_URL）を開くたびにライブ取得する。
-  内蔵データ: ライブ取得に失敗したときは EMBEDDED_* の内蔵スナップショットで表示する。
-              公開リンク（共有ページ）では外部取得が遮断されるため、そちらでは常に内蔵データ表示になる。
+  内蔵データ: GitHub Pages版では通常ライブ取得で表示され、EMBEDDED_* は
+              ライブ取得に失敗したときのフォールバック。
   週次更新: 差し替えるのは EMBEDDED_UPDATED_AT / EMBEDDED_PATCH_DATES / EMBEDDED_ENTRIES の3定数だけ。
             内蔵データは集計に使う項目だけの抽出形式で、EMBEDDED_ENTRIES の各要素は
             [日付, 種別(b=バフ / n=ナーフ / a=調整), ヒーロー名]。

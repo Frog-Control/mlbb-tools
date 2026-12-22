@@ -11,8 +11,8 @@
   データ:
     GitHub Frog-Control/mlbb-draft-data の all-heroes.json（ヒーロー一覧）/
     counters.json（相性）/ statistics.json（勝率等）を開くたびに取得する
-    live-fetch-first 方式。公開リンクなど外部取得が遮断される環境向けに、
-    同じ3ファイルを変換せず内蔵した EMBEDDED_SNAPSHOT をフォールバックに持つ。
+    live-fetch-first 方式。GitHub Pages版では通常ライブ取得で表示され、
+    同じ3ファイルを変換せず内蔵した EMBEDDED_SNAPSHOT は取得失敗時のフォールバック。
 
   相性データの向き（取り違え注意）:
     counters[X]    = X を脅かすカウンター側（X に不利な相手）
@@ -671,7 +671,7 @@ function applyData(countersJson, heroesJson, statsJson, source){
 }
 
 /* 起動処理。3ファイルを並行取得し、形式を確かめてからライブ表示する。どれか失敗したら
-   内蔵スナップショットで表示する（公開リンクなど外部取得が遮断される環境向け） */
+   内蔵スナップショットで表示する（取得失敗時のフォールバック） */
 function load(){
   document.getElementById("app").innerHTML = '<div class="status">データを読み込んでいます…</div>';
   Promise.all([fetchJson(COUNTERS_URL), fetchJson(HEROES_URL), fetchJson(STATS_URL)])
