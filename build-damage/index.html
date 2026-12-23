@@ -1,0 +1,822 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>モバレ ビルドダメージ計算</title>
+<style>
+  :root{
+    --bg:#eef1f7; --card:#ffffff; --ink:#17203a; --sub:#5b6a8c; --line:#d7deee;
+    --atk:#c2410c; --atk-bg:#fff3ea; --def:#1d4ed8; --def-bg:#eaf0ff;
+    --accent:#b45309; --good:#047857; --warn-bg:#fef3c7; --warn-ink:#92400e;
+    --input-bg:#f7f9fd; --chip:#eef2fa; --result-bg:#17203a; --result-ink:#ffffff;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0d1220; --card:#161e33; --ink:#e8edfa; --sub:#9fb0d4; --line:#2a3757;
+      --atk:#fb923c; --atk-bg:#2a1c10; --def:#7aa5ff; --def-bg:#14244d;
+      --accent:#fbbf24; --good:#34d399; --warn-bg:#3a2c07; --warn-ink:#fcd34d;
+      --input-bg:#101830; --chip:#1e2a4a; --result-bg:#e8edfa; --result-ink:#17203a;
+    }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+    padding-bottom:calc(max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 76px);}
+  main{max-width:1180px;margin:0 auto;padding:14px 12px 28px}
+  .lead{color:var(--sub);font-size:13px;line-height:1.6;margin:2px 2px 12px}
+  .panels{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+  @media (max-width:860px){.panels{grid-template-columns:1fr}}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+  .panel h2{margin:0 0 10px;font-size:18px;display:flex;align-items:center;gap:8px}
+  .panel.atk h2{color:var(--atk)} .panel.def h2{color:var(--def)}
+  .panel h3{margin:16px 0 8px;font-size:13px;color:var(--sub);letter-spacing:.04em}
+  label.f{display:block;font-size:12px;color:var(--sub);margin:0 0 4px}
+  input[type="text"],input[type="number"],select{
+    width:100%;min-height:40px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;
+    background:var(--input-bg);color:var(--ink);font-size:15px}
+  input[type="range"]{width:100%;min-height:36px;accent-color:var(--accent)}
+  .row{display:flex;gap:8px;align-items:end}
+  .row>*{flex:1;min-width:0}
+  .row .narrow{flex:0 0 84px}
+  .search{position:relative}
+  .dropdown{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:40;background:var(--card);
+    border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.22);
+    max-height:300px;overflow:auto;display:none}
+  .dropdown.open{display:block}
+  .dropdown button{display:block;width:100%;text-align:left;
+    background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);
+    padding:9px 12px;min-height:44px;font-size:14px;cursor:pointer;line-height:1.35}
+  .dropdown button:last-child{border-bottom:0}
+  .dropdown .en{display:block;color:var(--sub);font-size:12px}
+  .dropdown .none{padding:12px;color:var(--sub);font-size:13px}
+  .slot{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+  .slot .num{flex:0 0 20px;text-align:center;color:var(--sub);font-size:12px;font-weight:700}
+  .slot .search{flex:1;min-width:0}
+  .slot .price{flex:0 0 62px;text-align:right;color:var(--sub);font-size:12px;font-variant-numeric:tabular-nums}
+  .clear{flex:0 0 38px;min-height:40px;border:1px solid var(--line);border-radius:10px;
+    background:var(--chip);color:var(--sub);font-size:16px;cursor:pointer}
+  .price-total{font-size:13px;color:var(--sub);margin-top:6px;text-align:right}
+  .price-total b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .desc{font-size:12px;color:var(--sub);line-height:1.55;margin-top:4px}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;margin-top:4px}
+  @media (max-width:420px){.stats{grid-template-columns:1fr 1fr;gap:4px 8px}}
+  .stat{display:flex;justify-content:space-between;gap:6px;padding:5px 8px;border-radius:8px;background:var(--chip);font-size:13px}
+  .stat .k{color:var(--sub)}
+  .stat .v{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .stat .plus{color:var(--good);font-weight:600;font-size:12px}
+  .note{font-size:12px;color:var(--sub);line-height:1.6;margin-top:8px}
+  .warn{background:var(--warn-bg);color:var(--warn-ink);border-radius:10px;padding:8px 10px;
+    font-size:12.5px;line-height:1.55;margin-top:8px}
+  .cond{display:flex;flex-direction:column;gap:6px}
+  .cond label{display:flex;align-items:center;gap:8px;background:var(--chip);border-radius:10px;
+    padding:8px 10px;font-size:13.5px;min-height:44px;cursor:pointer}
+  .cond input[type="checkbox"]{width:20px;height:20px;flex:0 0 auto;accent-color:var(--accent)}
+  .cond input[type="number"]{width:72px;flex:0 0 72px;min-height:36px;margin-left:auto}
+  .cond .grow{flex:1}
+  details.passives{margin-top:12px}
+  details.passives summary{cursor:pointer;font-size:13px;color:var(--sub);min-height:36px;
+    display:flex;align-items:center}
+  .passive{font-size:12.5px;line-height:1.6;border-top:1px solid var(--line);padding:8px 2px}
+  .passive b{font-size:13px}
+  .passive .en{color:var(--sub);font-size:11.5px}
+  .damage{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-top:14px}
+  .damage h2{margin:0 0 10px;font-size:18px}
+  .seg{display:flex;gap:6px;margin-bottom:12px}
+  .seg button{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line);
+    background:var(--chip);color:var(--sub);font-size:15px;font-weight:700;cursor:pointer}
+  .seg button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  @media (prefers-color-scheme: dark){.seg button.on{color:#17203a}}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  @media (max-width:700px){.grid3{grid-template-columns:1fr 1fr}.grid4{grid-template-columns:1fr 1fr}}
+  .result{background:var(--result-bg);color:var(--result-ink);border-radius:14px;padding:14px;margin-top:14px}
+  .result .big{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15}
+  .result .sub{opacity:.75;font-size:12.5px;margin-top:2px}
+  .result .cols{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px}
+  .result .cols div{font-size:13px}
+  .result .cols b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+  .process{font-size:13px;line-height:1.75;margin-top:10px;font-variant-numeric:tabular-nums}
+  details.adv{margin-top:12px}
+  details.adv summary{cursor:pointer;font-size:13.5px;color:var(--sub);min-height:40px;display:flex;align-items:center}
+  footer{color:var(--sub);font-size:12px;line-height:1.75;margin-top:18px;padding:0 2px}
+  footer h3{font-size:13px;color:var(--ink);margin:14px 0 4px}
+  footer ul{margin:4px 0;padding-left:18px}
+  .sticky{position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--result-bg);color:var(--result-ink);
+    padding:10px 16px calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    display:flex;gap:16px;align-items:center;justify-content:center;flex-wrap:wrap;
+    box-shadow:0 -6px 24px rgba(0,0,0,.25);font-size:12.5px}
+  .sticky b{font-size:20px;font-variant-numeric:tabular-nums}
+  .swap{display:flex;justify-content:center;margin:10px 0 0}
+  .swap button{min-height:40px;padding:6px 18px;border-radius:999px;border:1px solid var(--line);
+    background:var(--card);color:var(--ink);font-size:13.5px;cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+  <p class="lead">ヒーロー・レベル・装備・エンブレム・タレントを選ぶとステータスを合算し、攻撃側から防御側へのダメージを計算します。条件付きパッシブは自動では足さず、各パネルのトグルで指定できます。</p>
+  <div class="panels">
+    <section class="panel atk" id="panel-atk"></section>
+    <section class="panel def" id="panel-def"></section>
+  </div>
+  <div class="swap"><button type="button" id="swapBtn">⇅ 攻撃側と防御側を入れ替え</button></div>
+
+  <section class="damage" id="damageSec">
+    <h2>ダメージ計算</h2>
+    <div class="seg" role="tablist">
+      <button type="button" id="modeBasic" class="on">通常攻撃（物理）</button>
+      <button type="button" id="modeSkill">スキル手入力</button>
+    </div>
+    <div id="skillInputs" style="display:none">
+      <div class="grid4">
+        <div><label class="f" for="skBase">スキル基礎値</label><input type="number" id="skBase" value="300" step="any"></div>
+        <div><label class="f" for="skRatio">倍率（%）</label><input type="number" id="skRatio" value="100" step="any"></div>
+        <div><label class="f" for="skRef">倍率の参照</label>
+          <select id="skRef">
+            <option value="paTotal">総物理攻撃</option>
+            <option value="paExtra">追加物理攻撃</option>
+            <option value="maTotal">総魔法攻撃</option>
+            <option value="maExtra">追加魔法攻撃</option>
+            <option value="hpTotal">最大HP</option>
+            <option value="hpExtra">追加HP</option>
+          </select></div>
+        <div><label class="f" for="skType">ダメージ種別</label>
+          <select id="skType">
+            <option value="phys">物理</option>
+            <option value="magic">魔法</option>
+            <option value="true">確定（防御無視）</option>
+          </select></div>
+      </div>
+    </div>
+    <h3 style="margin:14px 0 8px;font-size:13px;color:var(--sub)">条件付き効果</h3>
+    <div class="cond" id="dmgCond"></div>
+    <details class="adv">
+      <summary>詳細補正（ダメージ増減・防御増減・貫通の上書き）</summary>
+      <div class="grid4">
+        <div><label class="f" for="dmgInc">ダメージ増加（%）</label><input type="number" id="dmgInc" value="0" step="any"></div>
+        <div><label class="f" for="dmgRed">ダメージ軽減（%）</label><input type="number" id="dmgRed" value="0" step="any"></div>
+        <div><label class="f" for="flatUp">固定上昇</label><input type="number" id="flatUp" value="0" step="any"></div>
+        <div><label class="f" for="flatDown">固定減少</label><input type="number" id="flatDown" value="0" step="any"></div>
+        <div><label class="f" for="defPctInc">防御 割合増加（%）</label><input type="number" id="defPctInc" value="0" step="any"></div>
+        <div><label class="f" for="defPctDec">防御 割合減少（%）</label><input type="number" id="defPctDec" value="0" step="any"></div>
+        <div><label class="f" for="defFlatInc">防御 固定増加</label><input type="number" id="defFlatInc" value="0" step="any"></div>
+        <div><label class="f" for="defFlatDec">防御 固定減少</label><input type="number" id="defFlatDec" value="0" step="any"></div>
+        <div><label class="f" for="penPctOver">割合貫通 上書き（%・空欄=自動）</label><input type="number" id="penPctOver" step="any" placeholder="自動"></div>
+        <div><label class="f" for="penFlatOver">固定貫通 上書き（空欄=自動）</label><input type="number" id="penFlatOver" step="any" placeholder="自動"></div>
+        <div><label class="f" for="ignorePct">割合防御無視（%）</label><input type="number" id="ignorePct" value="0" step="any"></div>
+        <div><label class="f" for="ignoreFlat">固定防御無視</label><input type="number" id="ignoreFlat" value="0" step="any"></div>
+      </div>
+      <p class="note">割合貫通・防御の割合増減は加算で扱います。防御がマイナスの段階では割合貫通・割合防御無視は0扱い（防御を0方向へ戻しません）。実効防御の下限は-60です。</p>
+    </details>
+    <div class="result" id="resultBox"></div>
+    <div class="process" id="processBox"></div>
+  </section>
+
+  <footer>
+    <h3>計算の前提・注記</h3>
+    <ul>
+      <li>適応攻撃／適応貫通は、追加物理攻撃と追加魔法攻撃の高い方へ変換します（同値は物理）。変換先は各パネルに表示します。</li>
+      <li>武器マスターは（基礎＋追加）合計×1.08で計算します。実際のゲーム内では基礎込みで倍率がかかり、ディスペアブレイドのパッシブ発動時には武器マスターが二重に適用される場合があると把握されていますが、本ツールでは二重適用を再現していません（仕様未確定）。ディスペア（物理攻撃+25%）とガーディアンレリック（魔法攻撃+21〜35%、レベル連動）はトグルONで合計に素直に掛け算します。</li>
+      <li>攻撃速度は「基礎攻速（レベル成長込み）＋ Lv1基礎攻速 × 攻速%」で近似しています。攻撃速度比率は追加分にのみかかりますが、比率データが未取得のため全ヒーロー比率1として計算しています。</li>
+      <li>クリティカルダメージの基礎値は200%です。CD短縮の上限は40%（タリスマン装備時のみ45%）で、超過分も表示します。</li>
+      <li>希望の花（適応攻撃+5%）は変換先の合計攻撃への+5%として計算しています。希望のランタンはレベルスケール式（魔攻20+2×Lv、移動4+0.4×Lv%、CD2+0.2×Lv%）を適用します。どちらも6枠外の追加枠です。</li>
+      <li>同名ユニークパッシブは重複しません（例: スピリットシャウトとマジックガンのArmor Busterは割合貫通30%が1回だけ）。同じ装備を複数積んだ場合もユニーク分のステータスは1回だけ数えます。ポーションは同時1つまでです。</li>
+      <li>条件付きパッシブ（スタック系・発動系）は自動合算せず、トグル／スタック数で指定した分だけ反映します。説明文は各パネル下部の折りたたみに表示します。</li>
+      <li>エンブレムは最大レベル前提です。ジャングルブレッシングは1スタックごとに適応攻撃+2（タンク／サポートは最大HP+25）。ロームのEncourageは混合防御+20を反映します。</li>
+    </ul>
+    <h3>データ出典（2026-12-24時点）</h3>
+    <ul>
+      <li>ヒーロー基礎値: ゲーム内スクリーンショット由来のユーザーCSV（134体）。</li>
+      <li>装備: MLBBDex（CC BY-SA）のデータを基に、ゲーム内スクリーンショットで確認した値を優先して修正（タリスマン魔攻+75、ヒートロッド2,050G、廃止装備の除外など）。</li>
+      <li>エンブレム・タレント: mlbb.io等の外部データを基に、ゲーム内スクリーンショットで確認した値を優先（ファイター／ハンターエンブレム、頑丈+8、致命クリダメ+5%、強靭はダメージ軽減+5%、ブラッディディナー最大12スタック、武器マスター+8%、啓発MP回復+2）。</li>
+    </ul>
+  </footer>
+</main>
+<div class="sticky" id="stickyBar"></div>
+
+<script>
+var DATA = {"heroes":[{"no":83.0,"ja":"エックス","en":"X.Borg","growth":{"hp":116.5,"mp":116.5,"pa":8.214285714,"ma":0.0,"pd":4.642857143,"md":2.5,"as":0.01,"hpRegen":0.4142857143},"lv1":{"hp":917.0,"mp":1967.0,"pa":117.0,"ma":0.0,"pd":25.0,"md":15.0,"as":1.08,"hpRegen":7.8,"mpRegen":3.0,"ms":260.0,"range":1.8},"lv15":{"hp":2548.0,"mp":3598.0,"pa":232.0,"ma":0.0,"pd":90.0,"md":50.0,"as":1.22,"hpRegen":13.6,"mpRegen":3.0,"ms":260.0,"range":1.8}},{"no":88.0,"ja":"マーシャ","en":"Masha","growth":{"hp":120.0,"mp":0.0,"pa":9.714285714,"ma":0.0,"pd":3.785714286,"md":2.5,"as":0.01,"hpRegen":0.4428571429},"lv1":{"hp":1100.0,"mp":0.0,"pa":110.0,"ma":0.0,"pd":15.0,"md":15.0,"as":1.0,"hpRegen":3.8,"mpRegen":0.0,"ms":250.0,"range":1.6},"lv15":{"hp":2780.0,"mp":0.0,"pa":246.0,"ma":0.0,"pd":68.0,"md":50.0,"as":1.14,"hpRegen":10.0,"mpRegen":0.0,"ms":250.0,"range":1.6}},{"no":60.0,"ja":"ハナビ","en":"Hanabi","growth":{"hp":130.0,"mp":100.0,"pa":10.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.025,"hpRegen":0.2142857143},"lv1":{"hp":2260.0,"mp":500.0,"pa":111.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.06,"hpRegen":6.0,"mpRegen":4.0,"ms":245.0,"range":4.8},"lv15":{"hp":4080.0,"mp":1900.0,"pa":251.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.41,"hpRegen":9.0,"mpRegen":6.8,"ms":245.0,"range":4.8}},{"no":34.0,"ja":"エスタス","en":"Estes","growth":{"hp":135.0,"mp":100.0,"pa":7.214285714,"ma":0.0,"pd":2.785714286,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2260.0,"mp":500.0,"pa":120.0,"ma":0.0,"pd":30.0,"md":15.0,"as":1.0,"hpRegen":7.2,"mpRegen":4.0,"ms":240.0,"range":4.7},"lv15":{"hp":4150.0,"mp":1900.0,"pa":221.0,"ma":0.0,"pd":69.0,"md":50.0,"as":1.14,"hpRegen":11.4,"mpRegen":6.8,"ms":240.0,"range":4.7}},{"no":119.0,"ja":"ノヴァリア","en":"Novaria","growth":{"hp":135.0,"mp":100.0,"pa":6.214285714,"ma":0.0,"pd":3.5,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2260.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":15.0,"md":15.0,"as":1.01,"hpRegen":6.8,"mpRegen":4.0,"ms":240.0,"range":5.0},"lv15":{"hp":4150.0,"mp":1900.0,"pa":202.0,"ma":0.0,"pd":64.0,"md":50.0,"as":1.15,"hpRegen":11.0,"mpRegen":6.8,"ms":240.0,"range":5.0}},{"no":65.0,"ja":"クラウド","en":"Claude","growth":{"hp":130.0,"mp":100.0,"pa":7.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.015,"hpRegen":0.2285714286},"lv1":{"hp":2380.0,"mp":500.0,"pa":100.0,"ma":0.0,"pd":18.0,"md":15.0,"as":1.03,"hpRegen":8.0,"mpRegen":4.0,"ms":240.0,"range":4.2},"lv15":{"hp":4200.0,"mp":1900.0,"pa":198.0,"ma":0.0,"pd":74.0,"md":50.0,"as":1.24,"hpRegen":11.2,"mpRegen":6.8,"ms":240.0,"range":4.2}},{"no":43.0,"ja":"エレシル","en":"Irithel","growth":{"hp":140.0,"mp":0.0,"pa":10.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.015,"hpRegen":0.2285714286},"lv1":{"hp":2260.0,"mp":0.0,"pa":125.0,"ma":0.0,"pd":16.0,"md":15.0,"as":1.03,"hpRegen":7.0,"mpRegen":0.0,"ms":260.0,"range":4.9},"lv15":{"hp":4220.0,"mp":0.0,"pa":265.0,"ma":0.0,"pd":72.0,"md":50.0,"as":1.24,"hpRegen":10.2,"mpRegen":0.0,"ms":260.0,"range":4.9}},{"no":53.0,"ja":"ラズリー","en":"Lesley","growth":{"hp":140.0,"mp":0.0,"pa":7.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.015,"hpRegen":0.2285714286},"lv1":{"hp":2260.0,"mp":100.0,"pa":145.0,"ma":0.0,"pd":15.0,"md":15.0,"as":1.04,"hpRegen":7.2,"mpRegen":3.0,"ms":240.0,"range":4.9},"lv15":{"hp":4220.0,"mp":100.0,"pa":243.0,"ma":0.0,"pd":71.0,"md":50.0,"as":1.25,"hpRegen":10.4,"mpRegen":3.0,"ms":240.0,"range":4.9}},{"no":79.0,"ja":"グレンジャー","en":"Granger","growth":{"hp":140.0,"mp":0.0,"pa":15.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.015,"hpRegen":0.2},"lv1":{"hp":2260.0,"mp":800.0,"pa":116.0,"ma":0.0,"pd":15.0,"md":15.0,"as":1.02,"hpRegen":5.4,"mpRegen":0.0,"ms":240.0,"range":4.5},"lv15":{"hp":4220.0,"mp":800.0,"pa":326.0,"ma":0.0,"pd":71.0,"md":50.0,"as":1.23,"hpRegen":8.2,"mpRegen":0.0,"ms":240.0,"range":4.5}},{"no":94.0,"ja":"ボボル＆クバ","en":"Popol and Kupa","growth":{"hp":140.0,"mp":100.0,"pa":7.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.2142857143},"lv1":{"hp":2260.0,"mp":500.0,"pa":100.0,"ma":0.0,"pd":16.0,"md":15.0,"as":1.0,"hpRegen":6.0,"mpRegen":4.0,"ms":250.0,"range":4.5},"lv15":{"hp":4220.0,"mp":1900.0,"pa":198.0,"ma":0.0,"pd":72.0,"md":50.0,"as":1.14,"hpRegen":9.0,"mpRegen":6.8,"ms":250.0,"range":4.5}},{"no":55.0,"ja":"アンジェラ","en":"Angela","growth":{"hp":140.0,"mp":100.0,"pa":7.214285714,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2300.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":15.0,"md":15.0,"as":0.99,"hpRegen":6.8,"mpRegen":4.0,"ms":240.0,"range":4.9},"lv15":{"hp":4260.0,"mp":1900.0,"pa":216.0,"ma":0.0,"pd":71.0,"md":50.0,"as":1.13,"hpRegen":11.0,"mpRegen":6.8,"ms":240.0,"range":4.9}},{"no":48.0,"ja":"ディガー","en":"Diggie","growth":{"hp":140.0,"mp":100.0,"pa":7.214285714,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2320.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":15.0,"md":15.0,"as":1.0,"hpRegen":7.2,"mpRegen":4.0,"ms":250.0,"range":4.5},"lv15":{"hp":4280.0,"mp":1900.0,"pa":216.0,"ma":0.0,"pd":71.0,"md":50.0,"as":1.14,"hpRegen":11.4,"mpRegen":6.8,"ms":250.0,"range":4.5}},{"no":112.0,"ja":"フローラ","en":"Floryn","growth":{"hp":145.0,"mp":100.0,"pa":7.357142857,"ma":0.0,"pd":2.857142857,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2280.0,"mp":500.0,"pa":119.0,"ma":0.0,"pd":28.0,"md":15.0,"as":0.97,"hpRegen":7.6,"mpRegen":4.0,"ms":240.0,"range":4.5},"lv15":{"hp":4310.0,"mp":1900.0,"pa":222.0,"ma":0.0,"pd":68.0,"md":50.0,"as":1.11,"hpRegen":11.8,"mpRegen":6.8,"ms":240.0,"range":4.5}},{"no":14.0,"ja":"ラファエル","en":"Rafaela","growth":{"hp":143.0,"mp":100.0,"pa":7.214285714,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2320.0,"mp":500.0,"pa":117.0,"ma":0.0,"pd":15.0,"md":15.0,"as":0.99,"hpRegen":7.2,"mpRegen":4.0,"ms":245.0,"range":4.5},"lv15":{"hp":4322.0,"mp":1900.0,"pa":218.0,"ma":0.0,"pd":71.0,"md":50.0,"as":1.13,"hpRegen":11.4,"mpRegen":6.8,"ms":245.0,"range":4.5}},{"no":31.0,"ja":"モスコブ","en":"Moskov","growth":{"hp":140.0,"mp":100.0,"pa":10.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.005,"hpRegen":0.2142857143},"lv1":{"hp":2380.0,"mp":500.0,"pa":125.0,"ma":0.0,"pd":18.0,"md":15.0,"as":1.01,"hpRegen":6.4,"mpRegen":4.0,"ms":240.0,"range":4.5},"lv15":{"hp":4340.0,"mp":1900.0,"pa":265.0,"ma":0.0,"pd":74.0,"md":50.0,"as":1.08,"hpRegen":9.4,"mpRegen":6.8,"ms":240.0,"range":4.5}},{"no":52.0,"ja":"ファーサ","en":"Pharsa","growth":{"hp":145.0,"mp":100.0,"pa":6.428571429,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2320.0,"mp":500.0,"pa":109.0,"ma":0.0,"pd":16.0,"md":15.0,"as":0.98,"hpRegen":6.8,"mpRegen":4.0,"ms":240.0,"range":4.7},"lv15":{"hp":4350.0,"mp":1900.0,"pa":199.0,"ma":0.0,"pd":72.0,"md":50.0,"as":1.12,"hpRegen":11.0,"mpRegen":6.8,"ms":240.0,"range":4.7}},{"no":61.0,"ja":"嫦娥","en":"Chang'e","growth":{"hp":145.0,"mp":100.0,"pa":7.642857143,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2320.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.01,"hpRegen":6.8,"mpRegen":4.0,"ms":240.0,"range":4.7},"lv15":{"hp":4350.0,"mp":1900.0,"pa":222.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.15,"hpRegen":11.0,"mpRegen":6.8,"ms":240.0,"range":4.7}},{"no":101.0,"ja":"イヴ","en":"Yve","growth":{"hp":145.0,"mp":100.0,"pa":6.428571429,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2320.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":16.0,"md":15.0,"as":0.98,"hpRegen":7.2,"mpRegen":4.0,"ms":245.0,"range":4.7},"lv15":{"hp":4350.0,"mp":1900.0,"pa":205.0,"ma":0.0,"pd":72.0,"md":50.0,"as":1.12,"hpRegen":11.4,"mpRegen":6.8,"ms":245.0,"range":4.7}},{"no":107.0,"ja":"ニュート","en":"Natan","growth":{"hp":150.0,"mp":100.0,"pa":12.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.2142857143},"lv1":{"hp":2260.0,"mp":500.0,"pa":107.0,"ma":0.0,"pd":16.0,"md":15.0,"as":0.87,"hpRegen":6.0,"mpRegen":4.0,"ms":245.0,"range":4.6},"lv15":{"hp":4360.0,"mp":1900.0,"pa":275.0,"ma":0.0,"pd":72.0,"md":50.0,"as":1.01,"hpRegen":9.0,"mpRegen":6.8,"ms":245.0,"range":4.6}},{"no":23.0,"ja":"グールド","en":"Gord","growth":{"hp":145.0,"mp":100.0,"pa":6.142857143,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2380.0,"mp":500.0,"pa":110.0,"ma":0.0,"pd":17.0,"md":15.0,"as":0.96,"hpRegen":6.4,"mpRegen":4.0,"ms":250.0,"range":4.5},"lv15":{"hp":4410.0,"mp":1900.0,"pa":196.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.1,"hpRegen":10.6,"mpRegen":6.8,"ms":250.0,"range":4.5}},{"no":25.0,"ja":"カグラ","en":"Kagura","growth":{"hp":145.0,"mp":100.0,"pa":8.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.4142857143},"lv1":{"hp":2380.0,"mp":500.0,"pa":118.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.02,"hpRegen":7.0,"mpRegen":4.0,"ms":240.0,"range":4.5},"lv15":{"hp":4410.0,"mp":1900.0,"pa":230.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.16,"hpRegen":12.8,"mpRegen":6.8,"ms":240.0,"range":4.5}},{"no":42.0,"ja":"ハーリー","en":"Harley","growth":{"hp":145.0,"mp":100.0,"pa":6.214285714,"ma":0.0,"pd":3.785714286,"md":2.5,"as":0.015,"hpRegen":0.3},"lv1":{"hp":2380.0,"mp":500.0,"pa":114.0,"ma":0.0,"pd":19.0,"md":15.0,"as":1.06,"hpRegen":7.2,"mpRegen":4.0,"ms":240.0,"range":4.5},"lv15":{"hp":4410.0,"mp":1900.0,"pa":201.0,"ma":0.0,"pd":72.0,"md":50.0,"as":1.27,"hpRegen":11.4,"mpRegen":6.8,"ms":240.0,"range":4.5}},{"no":50.0,"ja":"ザスク","en":"Zhask","growth":{"hp":145.0,"mp":100.0,"pa":7.214285714,"ma":0.0,"pd":4.0,"md":2.5,"as":0.0,"hpRegen":0.3},"lv1":{"hp":2380.0,"mp":500.0,"pa":107.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.0,"hpRegen":6.8,"mpRegen":4.0,"ms":250.0,"range":4.5},"lv15":{"hp":4410.0,"mp":1900.0,"pa":208.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.0,"hpRegen":11.0,"mpRegen":6.8,"ms":250.0,"range":4.5}},{"no":66.0,"ja":"ヴェル","en":"Vale","growth":{"hp":145.0,"mp":100.0,"pa":7.142857143,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2380.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.0,"hpRegen":6.8,"mpRegen":4.0,"ms":250.0,"range":4.7},"lv15":{"hp":4410.0,"mp":1900.0,"pa":215.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.14,"hpRegen":11.0,"mpRegen":6.8,"ms":250.0,"range":4.7}},{"no":71.0,"ja":"ジミー","en":"Kimmy","growth":{"hp":145.0,"mp":0.0,"pa":10.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.0,"hpRegen":0.2285714286},"lv1":{"hp":2380.0,"mp":100.0,"pa":100.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.0,"hpRegen":8.0,"mpRegen":0.0,"ms":245.0,"range":5.3},"lv15":{"hp":4410.0,"mp":100.0,"pa":240.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.0,"hpRegen":11.2,"mpRegen":0.0,"ms":245.0,"range":5.3}},{"no":86.0,"ja":"リリア","en":"Lylia","growth":{"hp":145.0,"mp":100.0,"pa":6.714285714,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2380.0,"mp":500.0,"pa":113.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.01,"hpRegen":6.8,"mpRegen":4.0,"ms":245.0,"range":4.5},"lv15":{"hp":4410.0,"mp":1900.0,"pa":207.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.15,"hpRegen":11.0,"mpRegen":6.8,"ms":245.0,"range":4.5}},{"no":1.0,"ja":"マイヤ","en":"Miya","growth":{"hp":150.0,"mp":100.0,"pa":8.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.015,"hpRegen":0.2142857143},"lv1":{"hp":2320.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.06,"hpRegen":6.0,"mpRegen":4.0,"ms":250.0,"range":4.8},"lv15":{"hp":4420.0,"mp":1900.0,"pa":227.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.27,"hpRegen":9.0,"mpRegen":6.8,"ms":250.0,"range":4.8}},{"no":12.0,"ja":"ブルーノ","en":"Bruno","growth":{"hp":150.0,"mp":100.0,"pa":14.5,"ma":0.0,"pd":4.0,"md":2.5,"as":0.02,"hpRegen":0.2142857143},"lv1":{"hp":2320.0,"mp":500.0,"pa":145.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.01,"hpRegen":6.0,"mpRegen":4.0,"ms":245.0,"range":4.8},"lv15":{"hp":4420.0,"mp":1900.0,"pa":348.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.29,"hpRegen":9.0,"mpRegen":6.8,"ms":245.0,"range":4.8}},{"no":18.0,"ja":"ライラ","en":"Layla","growth":{"hp":150.0,"mp":100.0,"pa":9.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.02,"hpRegen":0.2},"lv1":{"hp":2320.0,"mp":500.0,"pa":133.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.06,"hpRegen":5.4,"mpRegen":4.0,"ms":250.0,"range":4.3},"lv15":{"hp":4420.0,"mp":1900.0,"pa":259.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.34,"hpRegen":8.2,"mpRegen":6.8,"ms":250.0,"range":6.1}},{"no":30.0,"ja":"イスンシン","en":"Yi Sun-shin","growth":{"hp":150.0,"mp":100.0,"pa":8.0,"ma":0.0,"pd":4.285714286,"md":2.5,"as":0.01,"hpRegen":0.2285714286},"lv1":{"hp":2320.0,"mp":500.0,"pa":110.0,"ma":0.0,"pd":22.0,"md":10.0,"as":1.03,"hpRegen":7.2,"mpRegen":4.0,"ms":250.0,"range":4.5},"lv15":{"hp":4420.0,"mp":1900.0,"pa":222.0,"ma":0.0,"pd":82.0,"md":45.0,"as":1.17,"hpRegen":10.4,"mpRegen":6.8,"ms":250.0,"range":4.5}},{"no":89.0,"ja":"琥珀","en":"Wanwan","growth":{"hp":150.0,"mp":100.0,"pa":7.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.02,"hpRegen":0.2},"lv1":{"hp":2320.0,"mp":500.0,"pa":110.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.08,"hpRegen":5.4,"mpRegen":4.0,"ms":240.0,"range":4.4},"lv15":{"hp":4420.0,"mp":1900.0,"pa":208.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.36,"hpRegen":8.2,"mpRegen":6.8,"ms":240.0,"range":4.4}},{"no":130.0,"ja":"アイーダ","en":"Obsidia","growth":{"hp":150.0,"mp":100.0,"pa":5.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.015,"hpRegen":0.2142857143},"lv1":{"hp":2320.0,"mp":500.0,"pa":112.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.0,"hpRegen":6.0,"mpRegen":4.0,"ms":240.0,"range":4.6},"lv15":{"hp":4420.0,"mp":1900.0,"pa":182.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.21,"hpRegen":9.0,"mpRegen":6.8,"ms":240.0,"range":4.6}},{"no":121.0,"ja":"イクシア","en":"Ixia","growth":{"hp":155.0,"mp":100.0,"pa":8.5,"ma":0.0,"pd":4.0,"md":2.5,"as":0.02,"hpRegen":0.2142857143},"lv1":{"hp":2260.0,"mp":500.0,"pa":100.0,"ma":0.0,"pd":16.0,"md":15.0,"as":1.04,"hpRegen":8.0,"mpRegen":4.0,"ms":250.0,"range":4.8},"lv15":{"hp":4430.0,"mp":1900.0,"pa":219.0,"ma":0.0,"pd":72.0,"md":50.0,"as":1.32,"hpRegen":11.0,"mpRegen":6.8,"ms":250.0,"range":4.8}},{"no":17.0,"ja":"ファニー","en":"Fanny","growth":{"hp":156.0,"mp":0.0,"pa":10.21428571,"ma":0.0,"pd":3.785714286,"md":2.5,"as":0.02,"hpRegen":0.4142857143},"lv1":{"hp":2267.0,"mp":100.0,"pa":126.0,"ma":0.0,"pd":16.0,"md":15.0,"as":1.11,"hpRegen":6.6,"mpRegen":4.0,"ms":265.0,"range":1.8},"lv15":{"hp":4451.0,"mp":100.0,"pa":269.0,"ma":0.0,"pd":69.0,"md":50.0,"as":1.39,"hpRegen":12.4,"mpRegen":4.0,"ms":265.0,"range":1.8}},{"no":84.0,"ja":"リン","en":"Ling","growth":{"hp":150.0,"mp":0.0,"pa":6.0,"ma":0.0,"pd":4.5,"md":2.5,"as":0.02,"hpRegen":0.4428571429},"lv1":{"hp":2369.0,"mp":100.0,"pa":125.0,"ma":0.0,"pd":18.0,"md":15.0,"as":1.15,"hpRegen":7.8,"mpRegen":4.0,"ms":260.0,"range":1.8},"lv15":{"hp":4469.0,"mp":100.0,"pa":209.0,"ma":0.0,"pd":81.0,"md":50.0,"as":1.43,"hpRegen":14.0,"mpRegen":4.0,"ms":260.0,"range":1.8}},{"no":69.0,"ja":"半蔵","en":"Hanzo","growth":{"hp":145.0,"mp":0.0,"pa":8.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.4428571429},"lv1":{"hp":2440.0,"mp":0.0,"pa":108.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.08,"hpRegen":7.0,"mpRegen":0.0,"ms":260.0,"range":1.8},"lv15":{"hp":4470.0,"mp":0.0,"pa":220.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.22,"hpRegen":13.2,"mpRegen":0.0,"ms":260.0,"range":1.8}},{"no":114.0,"ja":"メリッサ","en":"Melissa","growth":{"hp":155.0,"mp":100.0,"pa":7.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.2142857143},"lv1":{"hp":2320.0,"mp":500.0,"pa":123.0,"ma":0.0,"pd":17.0,"md":15.0,"as":0.94,"hpRegen":6.6,"mpRegen":4.0,"ms":240.0,"range":4.6},"lv15":{"hp":4490.0,"mp":1900.0,"pa":221.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.08,"hpRegen":9.6,"mpRegen":6.8,"ms":240.0,"range":4.6}},{"no":13.0,"ja":"クリント","en":"Clint","growth":{"hp":160.0,"mp":100.0,"pa":12.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.025,"hpRegen":0.2142857143},"lv1":{"hp":2260.0,"mp":500.0,"pa":120.0,"ma":0.0,"pd":16.0,"md":15.0,"as":1.05,"hpRegen":7.2,"mpRegen":4.0,"ms":245.0,"range":4.8},"lv15":{"hp":4500.0,"mp":1900.0,"pa":288.0,"ma":0.0,"pd":72.0,"md":50.0,"as":1.4,"hpRegen":10.2,"mpRegen":6.8,"ms":245.0,"range":4.8}},{"no":73.0,"ja":"ハリス","en":"Harith","growth":{"hp":160.0,"mp":100.0,"pa":5.0,"ma":0.0,"pd":4.5,"md":2.5,"as":0.015,"hpRegen":0.3},"lv1":{"hp":2260.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.05,"hpRegen":7.2,"mpRegen":4.0,"ms":240.0,"range":4.3},"lv15":{"hp":4500.0,"mp":1900.0,"pa":185.0,"ma":0.0,"pd":80.0,"md":50.0,"as":1.26,"hpRegen":11.4,"mpRegen":6.8,"ms":240.0,"range":4.3}},{"no":100.0,"ja":"ブロディ","en":"Brody","growth":{"hp":160.0,"mp":100.0,"pa":14.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.05,"hpRegen":0.2285714286},"lv1":{"hp":2260.0,"mp":500.0,"pa":105.0,"ma":0.0,"pd":16.0,"md":15.0,"as":1.2,"hpRegen":7.2,"mpRegen":4.0,"ms":250.0,"range":4.9},"lv15":{"hp":4500.0,"mp":1900.0,"pa":301.0,"ma":0.0,"pd":72.0,"md":50.0,"as":1.9,"hpRegen":10.4,"mpRegen":6.8,"ms":250.0,"range":4.9}},{"no":5.0,"ja":"ナナ","en":"Nana","growth":{"hp":155.0,"mp":100.0,"pa":7.285714286,"ma":0.0,"pd":4.0,"md":2.5,"as":0.025,"hpRegen":0.3},"lv1":{"hp":2380.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.08,"hpRegen":6.8,"mpRegen":4.0,"ms":250.0,"range":4.7},"lv15":{"hp":4550.0,"mp":1900.0,"pa":217.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.43,"hpRegen":11.0,"mpRegen":6.8,"ms":250.0,"range":4.7}},{"no":36.0,"ja":"オーロラ","en":"Aurora","growth":{"hp":155.0,"mp":100.0,"pa":8.214285714,"ma":0.0,"pd":4.0,"md":2.5,"as":0.015,"hpRegen":0.3},"lv1":{"hp":2380.0,"mp":500.0,"pa":110.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.0,"hpRegen":6.8,"mpRegen":4.0,"ms":250.0,"range":4.7},"lv15":{"hp":4550.0,"mp":1900.0,"pa":225.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.21,"hpRegen":11.0,"mpRegen":6.8,"ms":250.0,"range":4.7}},{"no":38.0,"ja":"サナ","en":"Vexana","growth":{"hp":155.0,"mp":100.0,"pa":5.785714286,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2380.0,"mp":500.0,"pa":112.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.0,"hpRegen":7.6,"mpRegen":4.0,"ms":250.0,"range":4.8},"lv15":{"hp":4550.0,"mp":1900.0,"pa":193.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.14,"hpRegen":11.8,"mpRegen":6.8,"ms":250.0,"range":4.8}},{"no":57.0,"ja":"ヴァリル","en":"Valir","growth":{"hp":155.0,"mp":100.0,"pa":4.714285714,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2380.0,"mp":500.0,"pa":105.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.0,"hpRegen":6.8,"mpRegen":4.0,"ms":250.0,"range":4.7},"lv15":{"hp":4550.0,"mp":1900.0,"pa":171.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.14,"hpRegen":11.0,"mpRegen":6.8,"ms":250.0,"range":4.7}},{"no":91.0,"ja":"セシリオン","en":"Cecilion","growth":{"hp":155.0,"mp":140.0,"pa":4.714285714,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2380.0,"mp":700.0,"pa":105.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.0,"hpRegen":6.8,"mpRegen":5.6,"ms":250.0,"range":5.0},"lv15":{"hp":4550.0,"mp":2660.0,"pa":171.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.14,"hpRegen":11.0,"mpRegen":9.4,"ms":250.0,"range":5.0}},{"no":115.0,"ja":"ザビエル","en":"Xavier","growth":{"hp":155.0,"mp":100.0,"pa":6.214285714,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2380.0,"mp":500.0,"pa":111.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.0,"hpRegen":6.8,"mpRegen":4.0,"ms":250.0,"range":4.6},"lv15":{"hp":4550.0,"mp":1900.0,"pa":198.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.14,"hpRegen":11.0,"mpRegen":6.8,"ms":250.0,"range":4.6}},{"no":129.0,"ja":"則天","en":"Zetian","growth":{"hp":155.0,"mp":100.0,"pa":5.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2380.0,"mp":500.0,"pa":95.0,"ma":0.0,"pd":17.0,"md":15.0,"as":0.9,"hpRegen":6.8,"mpRegen":4.0,"ms":240.0,"range":5.0},"lv15":{"hp":4550.0,"mp":1900.0,"pa":165.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.04,"hpRegen":11.0,"mpRegen":6.8,"ms":240.0,"range":5.0}},{"no":40.0,"ja":"キャリー","en":"Karrie","growth":{"hp":160.0,"mp":100.0,"pa":12.5,"ma":0.0,"pd":4.0,"md":2.5,"as":0.02,"hpRegen":0.2142857143},"lv1":{"hp":2320.0,"mp":500.0,"pa":120.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.04,"hpRegen":8.0,"mpRegen":4.0,"ms":240.0,"range":4.4},"lv15":{"hp":4560.0,"mp":1900.0,"pa":295.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.32,"hpRegen":11.0,"mpRegen":6.8,"ms":240.0,"range":4.4}},{"no":105.0,"ja":"ビアトリクス","en":"Beatrix","growth":{"hp":160.0,"mp":0.0,"pa":11.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.025,"hpRegen":0.2},"lv1":{"hp":2380.0,"mp":0.0,"pa":115.0,"ma":0.0,"pd":18.0,"md":15.0,"as":1.07,"hpRegen":7.2,"mpRegen":0.0,"ms":245.0,"range":4.3},"lv15":{"hp":4620.0,"mp":0.0,"pa":269.0,"ma":0.0,"pd":74.0,"md":50.0,"as":1.42,"hpRegen":10.0,"mpRegen":0.0,"ms":245.0,"range":4.3}},{"no":47.0,"ja":"ランスロット","en":"Lancelot","growth":{"hp":162.0,"mp":100.0,"pa":11.78571429,"ma":0.0,"pd":4.0,"md":2.5,"as":0.015,"hpRegen":0.4428571429},"lv1":{"hp":2390.0,"mp":500.0,"pa":124.0,"ma":0.0,"pd":16.0,"md":15.0,"as":1.08,"hpRegen":7.0,"mpRegen":4.0,"ms":260.0,"range":1.7},"lv15":{"hp":4658.0,"mp":1900.0,"pa":289.0,"ma":0.0,"pd":72.0,"md":50.0,"as":1.29,"hpRegen":13.2,"mpRegen":6.8,"ms":260.0,"range":1.7}},{"no":122.0,"ja":"ノーラン","en":"Nolan","growth":{"hp":162.0,"mp":0.0,"pa":11.78571429,"ma":0.0,"pd":4.0,"md":2.5,"as":0.02,"hpRegen":0.4428571429},"lv1":{"hp":2390.0,"mp":100.0,"pa":124.0,"ma":0.0,"pd":16.0,"md":15.0,"as":1.08,"hpRegen":7.0,"mpRegen":5.0,"ms":260.0,"range":2.0},"lv15":{"hp":4658.0,"mp":100.0,"pa":289.0,"ma":0.0,"pd":72.0,"md":50.0,"as":1.36,"hpRegen":13.2,"mpRegen":5.0,"ms":260.0,"range":2.0}},{"no":126.0,"ja":"粛遊","en":"Suyou","growth":{"hp":162.0,"mp":0.0,"pa":11.78571429,"ma":0.0,"pd":4.0,"md":2.5,"as":0.02,"hpRegen":0.4428571429},"lv1":{"hp":2390.0,"mp":0.0,"pa":124.0,"ma":0.0,"pd":16.0,"md":15.0,"as":1.08,"hpRegen":7.0,"mpRegen":0.0,"ms":225.0,"range":1.7},"lv15":{"hp":4658.0,"mp":0.0,"pa":289.0,"ma":0.0,"pd":72.0,"md":50.0,"as":1.36,"hpRegen":13.2,"mpRegen":0.0,"ms":225.0,"range":1.7}},{"no":21.0,"ja":"隼","en":"Hayabusa","growth":{"hp":171.5,"mp":0.0,"pa":9.571428571,"ma":0.0,"pd":4.142857143,"md":2.5,"as":0.015,"hpRegen":0.4428571429},"lv1":{"hp":2270.0,"mp":100.0,"pa":117.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.06,"hpRegen":7.4,"mpRegen":4.0,"ms":260.0,"range":1.8},"lv15":{"hp":4671.0,"mp":100.0,"pa":251.0,"ma":0.0,"pd":75.0,"md":50.0,"as":1.27,"hpRegen":13.6,"mpRegen":4.0,"ms":260.0,"range":1.8}},{"no":68.0,"ja":"星夢","en":"Lunox","growth":{"hp":165.0,"mp":100.0,"pa":6.214285714,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2440.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":18.0,"md":15.0,"as":1.01,"hpRegen":6.8,"mpRegen":4.0,"ms":240.0,"range":5.0},"lv15":{"hp":4750.0,"mp":1900.0,"pa":202.0,"ma":0.0,"pd":74.0,"md":50.0,"as":1.15,"hpRegen":11.0,"mpRegen":6.8,"ms":240.0,"range":5.0}},{"no":75.0,"ja":"カティタ","en":"Kadita","growth":{"hp":165.0,"mp":100.0,"pa":5.214285714,"ma":0.0,"pd":4.0,"md":2.5,"as":0.015,"hpRegen":0.3142857143},"lv1":{"hp":2440.0,"mp":500.0,"pa":105.0,"ma":0.0,"pd":18.0,"md":15.0,"as":1.0,"hpRegen":7.2,"mpRegen":4.0,"ms":240.0,"range":4.5},"lv15":{"hp":4750.0,"mp":1900.0,"pa":178.0,"ma":0.0,"pd":74.0,"md":50.0,"as":1.21,"hpRegen":11.6,"mpRegen":6.8,"ms":240.0,"range":4.5}},{"no":125.0,"ja":"燭心","en":"Zhuxin","growth":{"hp":165.0,"mp":0.0,"pa":6.428571429,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2440.0,"mp":1200.0,"pa":115.0,"ma":0.0,"pd":18.0,"md":15.0,"as":0.98,"hpRegen":7.2,"mpRegen":9.6,"ms":245.0,"range":4.7},"lv15":{"hp":4750.0,"mp":1200.0,"pa":205.0,"ma":0.0,"pd":74.0,"md":50.0,"as":1.12,"hpRegen":11.4,"mpRegen":9.6,"ms":245.0,"range":4.7}},{"no":133.0,"ja":"ヒララ","en":"Hirara","growth":{"hp":165.0,"mp":0.0,"pa":10.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.4142857143},"lv1":{"hp":2440.0,"mp":0.0,"pa":125.0,"ma":0.0,"pd":18.0,"md":15.0,"as":1.0,"hpRegen":6.6,"mpRegen":0.0,"ms":260.0,"range":1.8},"lv15":{"hp":4750.0,"mp":0.0,"pa":265.0,"ma":0.0,"pd":74.0,"md":50.0,"as":1.14,"hpRegen":12.4,"mpRegen":0.0,"ms":260.0,"range":1.8}},{"no":109.0,"ja":"アモン","en":"Aamon","growth":{"hp":167.0,"mp":100.0,"pa":10.0,"ma":0.0,"pd":4.285714286,"md":2.5,"as":0.015,"hpRegen":0.4428571429},"lv1":{"hp":2455.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":19.0,"md":15.0,"as":1.09,"hpRegen":8.0,"mpRegen":4.0,"ms":250.0,"range":2.0},"lv15":{"hp":4793.0,"mp":1900.0,"pa":255.0,"ma":0.0,"pd":79.0,"md":50.0,"as":1.3,"hpRegen":14.2,"mpRegen":6.8,"ms":250.0,"range":2.0}},{"no":39.0,"ja":"ロジャー","en":"Roger","growth":{"hp":168.5,"mp":100.0,"pa":13.5,"ma":0.0,"pd":4.285714286,"md":2.5,"as":0.015,"hpRegen":0.2142857143},"lv1":{"hp":2530.0,"mp":500.0,"pa":128.0,"ma":0.0,"pd":22.0,"md":15.0,"as":1.05,"hpRegen":7.2,"mpRegen":4.0,"ms":240.0,"range":4.1},"lv15":{"hp":4889.0,"mp":1900.0,"pa":317.0,"ma":0.0,"pd":82.0,"md":50.0,"as":1.26,"hpRegen":10.2,"mpRegen":6.8,"ms":240.0,"range":4.1}},{"no":15.0,"ja":"エウドラ","en":"Eudora","growth":{"hp":175.0,"mp":100.0,"pa":5.785714286,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3142857143},"lv1":{"hp":2440.0,"mp":500.0,"pa":112.0,"ma":0.0,"pd":18.0,"md":15.0,"as":1.0,"hpRegen":7.6,"mpRegen":4.0,"ms":250.0,"range":4.7},"lv15":{"hp":4890.0,"mp":1900.0,"pa":193.0,"ma":0.0,"pd":74.0,"md":50.0,"as":1.14,"hpRegen":12.0,"mpRegen":6.8,"ms":250.0,"range":4.7}},{"no":33.0,"ja":"サイクロプス","en":"Cyclops","growth":{"hp":175.0,"mp":100.0,"pa":5.785714286,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3142857143},"lv1":{"hp":2440.0,"mp":500.0,"pa":112.0,"ma":0.0,"pd":18.0,"md":15.0,"as":1.0,"hpRegen":7.6,"mpRegen":4.0,"ms":240.0,"range":4.7},"lv15":{"hp":4890.0,"mp":1900.0,"pa":193.0,"ma":0.0,"pd":74.0,"md":50.0,"as":1.14,"hpRegen":12.0,"mpRegen":6.8,"ms":240.0,"range":4.7}},{"no":46.0,"ja":"オデット","en":"Odette","growth":{"hp":175.0,"mp":100.0,"pa":5.214285714,"ma":0.0,"pd":4.0,"md":2.5,"as":0.015,"hpRegen":0.3},"lv1":{"hp":2440.0,"mp":500.0,"pa":105.0,"ma":0.0,"pd":18.0,"md":15.0,"as":1.0,"hpRegen":6.8,"mpRegen":4.0,"ms":250.0,"range":4.7},"lv15":{"hp":4890.0,"mp":1900.0,"pa":178.0,"ma":0.0,"pd":74.0,"md":50.0,"as":1.21,"hpRegen":11.0,"mpRegen":6.8,"ms":250.0,"range":4.7}},{"no":96.0,"ja":"ローイー","en":"Luo Yi","growth":{"hp":175.0,"mp":100.0,"pa":6.142857143,"ma":0.0,"pd":4.0,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2440.0,"mp":500.0,"pa":107.0,"ma":0.0,"pd":18.0,"md":15.0,"as":0.99,"hpRegen":7.2,"mpRegen":4.0,"ms":250.0,"range":4.7},"lv15":{"hp":4890.0,"mp":1900.0,"pa":193.0,"ma":0.0,"pd":74.0,"md":50.0,"as":1.13,"hpRegen":11.4,"mpRegen":6.8,"ms":250.0,"range":4.7}},{"no":97.0,"ja":"ベラ","en":"Benedetta","growth":{"hp":178.0,"mp":100.0,"pa":10.21428571,"ma":0.0,"pd":4.0,"md":2.5,"as":0.02,"hpRegen":0.4428571429},"lv1":{"hp":2410.0,"mp":500.0,"pa":113.0,"ma":0.0,"pd":18.0,"md":15.0,"as":1.1,"hpRegen":6.6,"mpRegen":4.0,"ms":255.0,"range":1.9},"lv15":{"hp":4902.0,"mp":1900.0,"pa":256.0,"ma":0.0,"pd":74.0,"md":50.0,"as":1.38,"hpRegen":12.8,"mpRegen":6.8,"ms":255.0,"range":1.9}},{"no":20.0,"ja":"ロイン","en":"Lolita","growth":{"hp":183.0,"mp":100.0,"pa":6.857142857,"ma":0.0,"pd":6.5,"md":4.0,"as":0.015,"hpRegen":0.6},"lv1":{"hp":2342.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":20.0,"md":15.0,"as":0.98,"hpRegen":9.6,"mpRegen":4.0,"ms":260.0,"range":1.8},"lv15":{"hp":4904.0,"mp":1900.0,"pa":211.0,"ma":0.0,"pd":111.0,"md":71.0,"as":1.19,"hpRegen":18.0,"mpRegen":6.8,"ms":260.0,"range":1.8}},{"no":51.0,"ja":"ハカート","en":"Helcurt","growth":{"hp":176.0,"mp":0.0,"pa":8.0,"ma":0.0,"pd":4.0,"md":2.5,"as":0.02,"hpRegen":0.4428571429},"lv1":{"hp":2440.0,"mp":0.0,"pa":121.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.16,"hpRegen":7.0,"mpRegen":0.0,"ms":255.0,"range":1.8},"lv15":{"hp":4904.0,"mp":0.0,"pa":233.0,"ma":0.0,"pd":73.0,"md":50.0,"as":1.44,"hpRegen":13.2,"mpRegen":0.0,"ms":255.0,"range":1.8}},{"no":29.0,"ja":"ルビー","en":"Ruby","growth":{"hp":185.0,"mp":100.0,"pa":6.928571429,"ma":0.0,"pd":4.0,"md":2.5,"as":0.02,"hpRegen":0.5714285714},"lv1":{"hp":2331.0,"mp":500.0,"pa":129.0,"ma":0.0,"pd":18.0,"md":10.0,"as":1.07,"hpRegen":6.0,"mpRegen":6.0,"ms":260.0,"range":2.0},"lv15":{"hp":4921.0,"mp":1900.0,"pa":226.0,"ma":0.0,"pd":74.0,"md":45.0,"as":1.35,"hpRegen":14.0,"mpRegen":8.8,"ms":260.0,"range":2.0}},{"no":56.0,"ja":"ゴセン","en":"Gusion","growth":{"hp":180.0,"mp":100.0,"pa":8.214285714,"ma":0.0,"pd":4.357142857,"md":2.5,"as":0.025,"hpRegen":0.4428571429},"lv1":{"hp":2419.0,"mp":500.0,"pa":119.0,"ma":0.0,"pd":18.0,"md":15.0,"as":1.11,"hpRegen":7.8,"mpRegen":4.0,"ms":260.0,"range":1.7},"lv15":{"hp":4939.0,"mp":1900.0,"pa":234.0,"ma":0.0,"pd":79.0,"md":50.0,"as":1.46,"hpRegen":14.0,"mpRegen":6.8,"ms":260.0,"range":1.7}},{"no":24.0,"ja":"ナタリア","en":"Natalia","growth":{"hp":179.0,"mp":0.0,"pa":8.714285714,"ma":0.0,"pd":4.071428571,"md":2.5,"as":0.015,"hpRegen":0.4428571429},"lv1":{"hp":2480.0,"mp":0.0,"pa":121.0,"ma":0.0,"pd":18.0,"md":15.0,"as":1.1,"hpRegen":7.0,"mpRegen":0.0,"ms":260.0,"range":2.0},"lv15":{"hp":4986.0,"mp":0.0,"pa":243.0,"ma":0.0,"pd":75.0,"md":50.0,"as":1.31,"hpRegen":13.2,"mpRegen":0.0,"ms":260.0,"range":2.0}},{"no":4.0,"ja":"アリス","en":"Alice","growth":{"hp":182.0,"mp":0.0,"pa":5.5,"ma":0.0,"pd":4.0,"md":2.5,"as":0.025,"hpRegen":0.3},"lv1":{"hp":2452.0,"mp":0.0,"pa":114.0,"ma":0.0,"pd":25.0,"md":15.0,"as":1.0,"hpRegen":7.2,"mpRegen":0.0,"ms":240.0,"range":3.0},"lv15":{"hp":5000.0,"mp":0.0,"pa":191.0,"ma":0.0,"pd":81.0,"md":50.0,"as":1.35,"hpRegen":11.4,"mpRegen":0.0,"ms":240.0,"range":3.0}},{"no":27.0,"ja":"悟空","en":"Sun","growth":{"hp":180.0,"mp":100.0,"pa":5.5,"ma":0.0,"pd":4.5,"md":2.5,"as":0.02,"hpRegen":0.5428571429},"lv1":{"hp":2600.0,"mp":500.0,"pa":121.0,"ma":0.0,"pd":23.0,"md":15.0,"as":1.14,"hpRegen":8.2,"mpRegen":4.0,"ms":260.0,"range":1.8},"lv15":{"hp":5120.0,"mp":1900.0,"pa":198.0,"ma":0.0,"pd":86.0,"md":50.0,"as":1.42,"hpRegen":15.8,"mpRegen":6.8,"ms":260.0,"range":1.8}},{"no":63.0,"ja":"セリナ","en":"Selena","growth":{"hp":197.0,"mp":100.0,"pa":6.714285714,"ma":1.071428571,"pd":4.071428571,"md":2.5,"as":0.015,"hpRegen":0.3},"lv1":{"hp":2280.0,"mp":500.0,"pa":110.0,"ma":5.0,"pd":15.0,"md":15.0,"as":1.0,"hpRegen":6.8,"mpRegen":4.0,"ms":240.0,"range":4.3},"lv15":{"hp":5038.0,"mp":1900.0,"pa":204.0,"ma":20.0,"pd":72.0,"md":50.0,"as":1.21,"hpRegen":11.0,"mpRegen":6.8,"ms":240.0,"range":4.3}},{"no":76.0,"ja":"ファラミス","en":"Faramis","growth":{"hp":185.0,"mp":100.0,"pa":7.0,"ma":0.0,"pd":4.5,"md":2.5,"as":0.01,"hpRegen":0.2857142857},"lv1":{"hp":2500.0,"mp":500.0,"pa":118.0,"ma":0.0,"pd":20.0,"md":15.0,"as":0.98,"hpRegen":6.8,"mpRegen":4.0,"ms":240.0,"range":3.8},"lv15":{"hp":5090.0,"mp":1900.0,"pa":216.0,"ma":0.0,"pd":83.0,"md":50.0,"as":1.12,"hpRegen":10.8,"mpRegen":6.8,"ms":240.0,"range":3.8}},{"no":110.0,"ja":"バレンティナ","en":"Valentina","growth":{"hp":185.0,"mp":100.0,"pa":6.428571429,"ma":0.0,"pd":4.5,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2500.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":20.0,"md":15.0,"as":0.98,"hpRegen":7.2,"mpRegen":4.0,"ms":240.0,"range":4.5},"lv15":{"hp":5090.0,"mp":1900.0,"pa":205.0,"ma":0.0,"pd":83.0,"md":50.0,"as":1.12,"hpRegen":11.4,"mpRegen":6.8,"ms":240.0,"range":4.5}},{"no":59.0,"ja":"ウラノス","en":"Uranus","growth":{"hp":195.0,"mp":100.0,"pa":7.285714286,"ma":0.0,"pd":6.142857143,"md":2.5,"as":0.02,"hpRegen":0.5714285714},"lv1":{"hp":2380.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":19.0,"md":15.0,"as":1.04,"hpRegen":6.4,"mpRegen":4.0,"ms":260.0,"range":1.5},"lv15":{"hp":5110.0,"mp":1900.0,"pa":217.0,"ma":0.0,"pd":105.0,"md":50.0,"as":1.32,"hpRegen":14.4,"mpRegen":6.8,"ms":260.0,"range":1.5}},{"no":123.0,"ja":"シーシー","en":"Cici","growth":{"hp":195.0,"mp":0.0,"pa":6.928571429,"ma":0.0,"pd":4.0,"md":2.5,"as":0.02,"hpRegen":0.5714285714},"lv1":{"hp":2431.0,"mp":0.0,"pa":129.0,"ma":0.0,"pd":23.0,"md":15.0,"as":1.07,"hpRegen":6.0,"mpRegen":0.0,"ms":250.0,"range":3.8},"lv15":{"hp":5161.0,"mp":0.0,"pa":226.0,"ma":0.0,"pd":79.0,"md":50.0,"as":1.35,"hpRegen":14.0,"mpRegen":0.0,"ms":250.0,"range":3.8}},{"no":132.0,"ja":"マルセル","en":"Marcel","growth":{"hp":160.0,"mp":100.0,"pa":7.214285714,"ma":0.0,"pd":1.5,"md":0.5,"as":0.02,"hpRegen":0.7},"lv1":{"hp":2950.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":30.0,"md":20.0,"as":1.0,"hpRegen":22.4,"mpRegen":4.0,"ms":260.0,"range":2.0},"lv15":{"hp":5190.0,"mp":1900.0,"pa":216.0,"ma":0.0,"pd":51.0,"md":27.0,"as":1.28,"hpRegen":32.2,"mpRegen":6.8,"ms":260.0,"range":2.0}},{"no":3.0,"ja":"セイバー","en":"Saber","growth":{"hp":195.0,"mp":100.0,"pa":9.714285714,"ma":0.0,"pd":4.5,"md":2.5,"as":0.02,"hpRegen":0.4428571429},"lv1":{"hp":2500.0,"mp":500.0,"pa":118.0,"ma":0.0,"pd":20.0,"md":15.0,"as":1.08,"hpRegen":7.0,"mpRegen":4.0,"ms":260.0,"range":1.8},"lv15":{"hp":5230.0,"mp":1900.0,"pa":254.0,"ma":0.0,"pd":83.0,"md":50.0,"as":1.36,"hpRegen":13.2,"mpRegen":6.8,"ms":260.0,"range":1.8}},{"no":113.0,"ja":"イン","en":"Yin","growth":{"hp":205.0,"mp":0.0,"pa":7.214285714,"ma":0.0,"pd":4.5,"md":2.5,"as":0.025,"hpRegen":0.4428571429},"lv1":{"hp":2400.0,"mp":0.0,"pa":109.0,"ma":0.0,"pd":21.0,"md":15.0,"as":1.07,"hpRegen":9.8,"mpRegen":0.0,"ms":252.0,"range":1.6},"lv15":{"hp":5270.0,"mp":0.0,"pa":210.0,"ma":0.0,"pd":84.0,"md":50.0,"as":1.42,"hpRegen":16.0,"mpRegen":0.0,"ms":252.0,"range":1.6}},{"no":8.0,"ja":"カリナ","en":"Karina","growth":{"hp":202.7857143,"mp":100.0,"pa":8.214285714,"ma":0.0,"pd":4.571428571,"md":2.5,"as":0.03,"hpRegen":0.4428571429},"lv1":{"hp":2474.0,"mp":500.0,"pa":121.0,"ma":0.0,"pd":20.0,"md":15.0,"as":1.12,"hpRegen":7.8,"mpRegen":4.0,"ms":260.0,"range":1.8},"lv15":{"hp":5313.0,"mp":1900.0,"pa":236.0,"ma":0.0,"pd":84.0,"md":50.0,"as":1.54,"hpRegen":14.0,"mpRegen":6.8,"ms":260.0,"range":1.8}},{"no":80.0,"ja":"グィネヴィア","en":"Guinevere","growth":{"hp":212.0,"mp":0.0,"pa":9.214285714,"ma":0.0,"pd":4.5,"md":2.5,"as":0.03,"hpRegen":0.4428571429},"lv1":{"hp":2350.0,"mp":0.0,"pa":126.0,"ma":0.0,"pd":18.0,"md":15.0,"as":1.14,"hpRegen":7.8,"mpRegen":0.0,"ms":260.0,"range":1.8},"lv15":{"hp":5318.0,"mp":0.0,"pa":255.0,"ma":0.0,"pd":81.0,"md":50.0,"as":1.56,"hpRegen":14.0,"mpRegen":0.0,"ms":260.0,"range":1.8}},{"no":102.0,"ja":"マチルダ","en":"Mathilda","growth":{"hp":201.0,"mp":100.0,"pa":6.714285714,"ma":0.0,"pd":4.5,"md":2.5,"as":0.005,"hpRegen":0.2857142857},"lv1":{"hp":2530.0,"mp":500.0,"pa":120.0,"ma":0.0,"pd":22.0,"md":15.0,"as":1.0,"hpRegen":6.8,"mpRegen":4.0,"ms":252.0,"range":4.1},"lv15":{"hp":5344.0,"mp":1900.0,"pa":214.0,"ma":0.0,"pd":85.0,"md":50.0,"as":1.07,"hpRegen":10.8,"mpRegen":6.8,"ms":252.0,"range":4.1}},{"no":64.0,"ja":"アルダス","en":"Aldous","growth":{"hp":205.0,"mp":100.0,"pa":10.71428571,"ma":0.0,"pd":4.5,"md":2.5,"as":0.01,"hpRegen":0.4857142857},"lv1":{"hp":2490.0,"mp":500.0,"pa":129.0,"ma":0.0,"pd":21.0,"md":15.0,"as":1.04,"hpRegen":9.8,"mpRegen":4.0,"ms":260.0,"range":1.4},"lv15":{"hp":5360.0,"mp":1900.0,"pa":279.0,"ma":0.0,"pd":84.0,"md":50.0,"as":1.18,"hpRegen":16.6,"mpRegen":6.8,"ms":260.0,"range":1.4}},{"no":45.0,"ja":"アルゴス","en":"Argus","growth":{"hp":198.0,"mp":0.0,"pa":8.0,"ma":0.0,"pd":4.071428571,"md":2.5,"as":0.01,"hpRegen":0.4},"lv1":{"hp":2600.0,"mp":0.0,"pa":120.0,"ma":0.0,"pd":21.0,"md":15.0,"as":1.09,"hpRegen":8.0,"mpRegen":0.0,"ms":260.0,"range":1.9},"lv15":{"hp":5372.0,"mp":0.0,"pa":232.0,"ma":0.0,"pd":78.0,"md":50.0,"as":1.23,"hpRegen":13.6,"mpRegen":0.0,"ms":260.0,"range":1.9}},{"no":127.0,"ja":"ルーカス","en":"Lukas","growth":{"hp":202.0,"mp":0.0,"pa":9.214285714,"ma":0.0,"pd":4.428571429,"md":2.5,"as":0.01,"hpRegen":0.4428571429},"lv1":{"hp":2620.0,"mp":0.0,"pa":119.0,"ma":0.0,"pd":23.0,"md":15.0,"as":1.0,"hpRegen":8.0,"mpRegen":0.0,"ms":260.0,"range":1.8},"lv15":{"hp":5448.0,"mp":0.0,"pa":248.0,"ma":0.0,"pd":85.0,"md":50.0,"as":1.14,"hpRegen":14.2,"mpRegen":0.0,"ms":260.0,"range":1.8}},{"no":108.0,"ja":"アウルス","en":"Aulus","growth":{"hp":210.0,"mp":0.0,"pa":8.0,"ma":0.0,"pd":4.5,"md":2.5,"as":0.02,"hpRegen":0.4571428571},"lv1":{"hp":2500.0,"mp":0.0,"pa":90.0,"ma":0.0,"pd":20.0,"md":15.0,"as":1.0,"hpRegen":10.2,"mpRegen":0.0,"ms":250.0,"range":1.9},"lv15":{"hp":5440.0,"mp":0.0,"pa":202.0,"ma":0.0,"pd":83.0,"md":50.0,"as":1.28,"hpRegen":16.6,"mpRegen":0.0,"ms":250.0,"range":1.9}},{"no":118.0,"ja":"ジョイ","en":"Joy","growth":{"hp":210.0,"mp":0.0,"pa":9.714285714,"ma":0.0,"pd":4.5,"md":2.5,"as":0.02,"hpRegen":0.4428571429},"lv1":{"hp":2519.0,"mp":0.0,"pa":119.0,"ma":0.0,"pd":20.0,"md":15.0,"as":1.12,"hpRegen":7.8,"mpRegen":0.0,"ms":260.0,"range":1.8},"lv15":{"hp":5459.0,"mp":0.0,"pa":255.0,"ma":0.0,"pd":83.0,"md":50.0,"as":1.4,"hpRegen":14.0,"mpRegen":0.0,"ms":260.0,"range":1.8}},{"no":95.0,"ja":"ゾン","en":"Yu Zhong","growth":{"hp":210.0,"mp":0.0,"pa":11.71428571,"ma":0.0,"pd":4.5,"md":2.5,"as":0.01,"hpRegen":0.4857142857},"lv1":{"hp":2520.0,"mp":0.0,"pa":129.0,"ma":0.0,"pd":21.0,"md":15.0,"as":1.0,"hpRegen":11.8,"mpRegen":0.0,"ms":245.0,"range":1.8},"lv15":{"hp":5460.0,"mp":0.0,"pa":293.0,"ma":0.0,"pd":84.0,"md":50.0,"as":1.14,"hpRegen":18.6,"mpRegen":0.0,"ms":245.0,"range":1.8}},{"no":120.0,"ja":"アーロット","en":"Arlott","growth":{"hp":215.0,"mp":0.0,"pa":10.0,"ma":0.0,"pd":4.357142857,"md":2.5,"as":0.01,"hpRegen":0.4428571429},"lv1":{"hp":2450.0,"mp":0.0,"pa":120.0,"ma":0.0,"pd":21.0,"md":15.0,"as":1.09,"hpRegen":8.0,"mpRegen":0.0,"ms":260.0,"range":2.0},"lv15":{"hp":5460.0,"mp":0.0,"pa":260.0,"ma":0.0,"pd":82.0,"md":50.0,"as":1.23,"hpRegen":14.2,"mpRegen":0.0,"ms":260.0,"range":2.0}},{"no":103.0,"ja":"パキート","en":"Paquito","growth":{"hp":205.0,"mp":0.0,"pa":10.07142857,"ma":0.0,"pd":4.571428571,"md":2.5,"as":0.025,"hpRegen":0.4428571429},"lv1":{"hp":2620.0,"mp":0.0,"pa":121.0,"ma":0.0,"pd":22.0,"md":15.0,"as":1.22,"hpRegen":9.8,"mpRegen":0.0,"ms":260.0,"range":1.6},"lv15":{"hp":5490.0,"mp":0.0,"pa":262.0,"ma":0.0,"pd":86.0,"md":50.0,"as":1.57,"hpRegen":16.0,"mpRegen":0.0,"ms":260.0,"range":1.6}},{"no":74.0,"ja":"マイシータール","en":"Minsitthar","growth":{"hp":213.0,"mp":100.0,"pa":9.214285714,"ma":0.0,"pd":4.5,"md":2.5,"as":0.03,"hpRegen":0.4142857143},"lv1":{"hp":2520.0,"mp":500.0,"pa":121.0,"ma":0.0,"pd":23.0,"md":15.0,"as":1.06,"hpRegen":7.4,"mpRegen":4.0,"ms":260.0,"range":1.8},"lv15":{"hp":5502.0,"mp":1900.0,"pa":250.0,"ma":0.0,"pd":86.0,"md":50.0,"as":1.48,"hpRegen":13.2,"mpRegen":6.8,"ms":260.0,"range":1.8}},{"no":62.0,"ja":"カチャ","en":"Kaja","growth":{"hp":220.0,"mp":0.0,"pa":7.0,"ma":0.0,"pd":4.5,"md":2.5,"as":0.01,"hpRegen":0.6},"lv1":{"hp":2440.0,"mp":0.0,"pa":120.0,"ma":0.0,"pd":22.0,"md":15.0,"as":1.05,"hpRegen":10.4,"mpRegen":0.0,"ms":240.0,"range":2.8},"lv15":{"hp":5520.0,"mp":0.0,"pa":218.0,"ma":0.0,"pd":85.0,"md":50.0,"as":1.19,"hpRegen":18.8,"mpRegen":0.0,"ms":240.0,"range":2.8}},{"no":16.0,"ja":"子龍","en":"Zilong","growth":{"hp":217.0,"mp":100.0,"pa":9.0,"ma":0.0,"pd":4.642857143,"md":2.5,"as":0.02,"hpRegen":0.4},"lv1":{"hp":2511.0,"mp":500.0,"pa":123.0,"ma":0.0,"pd":25.0,"md":15.0,"as":1.05,"hpRegen":7.0,"mpRegen":4.0,"ms":265.0,"range":1.8},"lv15":{"hp":5549.0,"mp":1900.0,"pa":249.0,"ma":0.0,"pd":90.0,"md":50.0,"as":1.33,"hpRegen":12.6,"mpRegen":6.8,"ms":265.0,"range":1.8}},{"no":81.0,"ja":"エスメラルダ","en":"Esmeralda","growth":{"hp":206.5,"mp":100.0,"pa":5.5,"ma":0.0,"pd":6.285714286,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2660.0,"mp":500.0,"pa":114.0,"ma":0.0,"pd":25.0,"md":15.0,"as":1.0,"hpRegen":7.2,"mpRegen":4.0,"ms":240.0,"range":2.5},"lv15":{"hp":5551.0,"mp":1900.0,"pa":191.0,"ma":0.0,"pd":113.0,"md":50.0,"as":1.14,"hpRegen":11.4,"mpRegen":6.8,"ms":240.0,"range":2.5}},{"no":22.0,"ja":"フレイヤ","en":"Freya","growth":{"hp":215.0,"mp":0.0,"pa":8.714285714,"ma":0.0,"pd":4.357142857,"md":2.5,"as":0.02,"hpRegen":0.4571428571},"lv1":{"hp":2550.0,"mp":0.0,"pa":120.0,"ma":0.0,"pd":22.0,"md":15.0,"as":1.0,"hpRegen":9.8,"mpRegen":0.0,"ms":260.0,"range":1.5},"lv15":{"hp":5560.0,"mp":0.0,"pa":242.0,"ma":0.0,"pd":83.0,"md":50.0,"as":1.28,"hpRegen":16.2,"mpRegen":0.0,"ms":260.0,"range":1.5}},{"no":26.0,"ja":"シュウ","en":"Chou","growth":{"hp":217.0,"mp":0.0,"pa":10.07142857,"ma":0.0,"pd":4.5,"md":2.5,"as":0.025,"hpRegen":0.4428571429},"lv1":{"hp":2530.0,"mp":0.0,"pa":121.0,"ma":0.0,"pd":23.0,"md":15.0,"as":1.1,"hpRegen":7.8,"mpRegen":0.0,"ms":260.0,"range":1.6},"lv15":{"hp":5568.0,"mp":0.0,"pa":262.0,"ma":0.0,"pd":86.0,"md":50.0,"as":1.45,"hpRegen":14.0,"mpRegen":0.0,"ms":260.0,"range":1.6}},{"no":87.0,"ja":"玄覇","en":"Baxia","growth":{"hp":208.0,"mp":100.0,"pa":5.642857143,"ma":0.0,"pd":6.0,"md":2.5,"as":0.02,"hpRegen":0.6},"lv1":{"hp":2660.0,"mp":500.0,"pa":125.0,"ma":0.0,"pd":23.0,"md":15.0,"as":1.0,"hpRegen":8.4,"mpRegen":4.0,"ms":240.0,"range":2.0},"lv15":{"hp":5572.0,"mp":1900.0,"pa":204.0,"ma":0.0,"pd":107.0,"md":50.0,"as":1.28,"hpRegen":16.8,"mpRegen":6.8,"ms":240.0,"range":2.0}},{"no":111.0,"ja":"イーディス","en":"Edith","growth":{"hp":225.0,"mp":0.0,"pa":5.714285714,"ma":0.0,"pd":6.785714286,"md":4.0,"as":0.0,"hpRegen":0.6},"lv1":{"hp":2440.0,"mp":0.0,"pa":110.0,"ma":0.0,"pd":17.0,"md":15.0,"as":0.94,"hpRegen":9.0,"mpRegen":0.0,"ms":255.0,"range":1.8},"lv15":{"hp":5590.0,"mp":0.0,"pa":190.0,"ma":0.0,"pd":112.0,"md":71.0,"as":0.94,"hpRegen":17.4,"mpRegen":0.0,"ms":255.0,"range":1.8}},{"no":7.0,"ja":"アルカード","en":"Alucard","growth":{"hp":225.0,"mp":0.0,"pa":8.642857143,"ma":0.0,"pd":4.571428571,"md":2.5,"as":0.03,"hpRegen":0.4428571429},"lv1":{"hp":2443.0,"mp":0.0,"pa":123.0,"ma":0.0,"pd":21.0,"md":15.0,"as":1.12,"hpRegen":7.8,"mpRegen":0.0,"ms":260.0,"range":1.8},"lv15":{"hp":5593.0,"mp":0.0,"pa":244.0,"ma":0.0,"pd":85.0,"md":50.0,"as":1.54,"hpRegen":14.0,"mpRegen":0.0,"ms":260.0,"range":1.8}},{"no":90.0,"ja":"シルバンナ","en":"Silvanna","growth":{"hp":212.0,"mp":100.0,"pa":9.214285714,"ma":0.0,"pd":4.5,"md":2.5,"as":0.03,"hpRegen":0.4428571429},"lv1":{"hp":2650.0,"mp":500.0,"pa":126.0,"ma":0.0,"pd":22.0,"md":15.0,"as":1.14,"hpRegen":7.8,"mpRegen":4.0,"ms":255.0,"range":1.8},"lv15":{"hp":5618.0,"mp":1900.0,"pa":255.0,"ma":0.0,"pd":85.0,"md":50.0,"as":1.56,"hpRegen":14.0,"mpRegen":6.8,"ms":255.0,"range":1.8}},{"no":58.0,"ja":"マーティス","en":"Martis","growth":{"hp":219.0,"mp":0.0,"pa":8.714285714,"ma":0.0,"pd":4.571428571,"md":2.5,"as":0.025,"hpRegen":0.4},"lv1":{"hp":2560.0,"mp":0.0,"pa":128.0,"ma":0.0,"pd":25.0,"md":15.0,"as":1.08,"hpRegen":7.0,"mpRegen":0.0,"ms":260.0,"range":1.8},"lv15":{"hp":5626.0,"mp":0.0,"pa":250.0,"ma":0.0,"pd":89.0,"md":50.0,"as":1.43,"hpRegen":12.6,"mpRegen":0.0,"ms":260.0,"range":1.8}},{"no":106.0,"ja":"フォヴィウス","en":"Phoveus","growth":{"hp":220.0,"mp":0.0,"pa":7.714285714,"ma":0.0,"pd":4.428571429,"md":2.5,"as":0.01,"hpRegen":0.4857142857},"lv1":{"hp":2550.0,"mp":0.0,"pa":120.0,"ma":0.0,"pd":22.0,"md":15.0,"as":1.02,"hpRegen":10.8,"mpRegen":0.0,"ms":252.0,"range":2.3},"lv15":{"hp":5630.0,"mp":0.0,"pa":228.0,"ma":0.0,"pd":84.0,"md":50.0,"as":1.16,"hpRegen":17.6,"mpRegen":0.0,"ms":252.0,"range":2.3}},{"no":37.0,"ja":"ラプラプ","en":"Lapu-Lapu","growth":{"hp":228.2857143,"mp":0.0,"pa":8.214285714,"ma":0.0,"pd":4.5,"md":2.5,"as":0.02,"hpRegen":0.4},"lv1":{"hp":2450.0,"mp":0.0,"pa":119.0,"ma":0.0,"pd":21.0,"md":15.0,"as":1.12,"hpRegen":7.0,"mpRegen":0.0,"ms":260.0,"range":1.8},"lv15":{"hp":5646.0,"mp":0.0,"pa":234.0,"ma":0.0,"pd":84.0,"md":50.0,"as":1.4,"hpRegen":12.6,"mpRegen":0.0,"ms":260.0,"range":1.8}},{"no":28.0,"ja":"アルファ","en":"Alpha","growth":{"hp":234.0,"mp":100.0,"pa":8.357142857,"ma":0.0,"pd":4.357142857,"md":2.5,"as":0.03,"hpRegen":0.5142857143},"lv1":{"hp":2468.0,"mp":500.0,"pa":121.0,"ma":0.0,"pd":25.0,"md":15.0,"as":1.14,"hpRegen":7.8,"mpRegen":6.0,"ms":260.0,"range":1.8},"lv15":{"hp":5744.0,"mp":1900.0,"pa":238.0,"ma":0.0,"pd":86.0,"md":50.0,"as":1.56,"hpRegen":15.0,"mpRegen":8.8,"ms":260.0,"range":1.8}},{"no":41.0,"ja":"ガトートカチャ","en":"Gatotkaca","growth":{"hp":225.0,"mp":0.0,"pa":7.142857143,"ma":0.0,"pd":6.5,"md":4.0,"as":0.015,"hpRegen":0.6},"lv1":{"hp":2600.0,"mp":0.0,"pa":128.0,"ma":0.0,"pd":15.0,"md":15.0,"as":1.02,"hpRegen":8.4,"mpRegen":0.0,"ms":260.0,"range":1.4},"lv15":{"hp":5750.0,"mp":0.0,"pa":228.0,"ma":0.0,"pd":106.0,"md":71.0,"as":1.23,"hpRegen":16.8,"mpRegen":0.0,"ms":260.0,"range":1.4}},{"no":98.0,"ja":"カレード","en":"Khaleed","growth":{"hp":225.0,"mp":0.0,"pa":9.5,"ma":0.0,"pd":4.5,"md":2.5,"as":0.015,"hpRegen":0.4428571429},"lv1":{"hp":2600.0,"mp":0.0,"pa":109.0,"ma":0.0,"pd":23.0,"md":15.0,"as":1.05,"hpRegen":7.0,"mpRegen":0.0,"ms":250.0,"range":2.0},"lv15":{"hp":5750.0,"mp":0.0,"pa":242.0,"ma":0.0,"pd":86.0,"md":50.0,"as":1.26,"hpRegen":13.2,"mpRegen":0.0,"ms":250.0,"range":2.0}},{"no":124.0,"ja":"チップ","en":"Chip","growth":{"hp":225.0,"mp":100.0,"pa":6.785714286,"ma":0.0,"pd":6.0,"md":4.0,"as":0.02,"hpRegen":0.6},"lv1":{"hp":2600.0,"mp":500.0,"pa":112.0,"ma":0.0,"pd":20.0,"md":15.0,"as":1.03,"hpRegen":8.4,"mpRegen":4.0,"ms":260.0,"range":1.8},"lv15":{"hp":5750.0,"mp":1900.0,"pa":207.0,"ma":0.0,"pd":104.0,"md":71.0,"as":1.31,"hpRegen":16.8,"mpRegen":6.8,"ms":260.0,"range":1.8}},{"no":72.0,"ja":"デームス","en":"Thamuz","growth":{"hp":228.0,"mp":0.0,"pa":8.214285714,"ma":0.0,"pd":4.5,"md":2.5,"as":0.015,"hpRegen":0.4},"lv1":{"hp":2580.0,"mp":0.0,"pa":107.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.05,"hpRegen":7.4,"mpRegen":0.0,"ms":250.0,"range":1.8},"lv15":{"hp":5772.0,"mp":0.0,"pa":222.0,"ma":0.0,"pd":80.0,"md":50.0,"as":1.26,"hpRegen":13.0,"mpRegen":0.0,"ms":250.0,"range":1.8}},{"no":67.0,"ja":"レオモルド","en":"Leomord","growth":{"hp":230.0,"mp":0.0,"pa":10.21428571,"ma":0.0,"pd":4.571428571,"md":2.5,"as":0.015,"hpRegen":0.4428571429},"lv1":{"hp":2560.0,"mp":0.0,"pa":126.0,"ma":0.0,"pd":21.0,"md":15.0,"as":1.05,"hpRegen":7.0,"mpRegen":0.0,"ms":240.0,"range":1.6},"lv15":{"hp":5780.0,"mp":0.0,"pa":269.0,"ma":0.0,"pd":85.0,"md":50.0,"as":1.26,"hpRegen":13.2,"mpRegen":0.0,"ms":240.0,"range":1.6}},{"no":85.0,"ja":"ディアス","en":"Dyrroth","growth":{"hp":230.0,"mp":0.0,"pa":10.64285714,"ma":0.0,"pd":4.642857143,"md":2.5,"as":0.03,"hpRegen":0.4857142857},"lv1":{"hp":2580.0,"mp":0.0,"pa":117.0,"ma":0.0,"pd":22.0,"md":15.0,"as":1.14,"hpRegen":8.2,"mpRegen":0.0,"ms":265.0,"range":1.7},"lv15":{"hp":5800.0,"mp":0.0,"pa":266.0,"ma":0.0,"pd":87.0,"md":50.0,"as":1.56,"hpRegen":15.0,"mpRegen":0.0,"ms":265.0,"range":1.7}},{"no":92.0,"ja":"カーミラ","en":"Carmilla","growth":{"hp":242.0,"mp":100.0,"pa":9.214285714,"ma":0.0,"pd":7.5,"md":4.0,"as":0.03,"hpRegen":0.4428571429},"lv1":{"hp":2419.0,"mp":500.0,"pa":126.0,"ma":0.0,"pd":25.0,"md":15.0,"as":1.14,"hpRegen":7.8,"mpRegen":4.0,"ms":255.0,"range":1.6},"lv15":{"hp":5807.0,"mp":1900.0,"pa":255.0,"ma":0.0,"pd":130.0,"md":71.0,"as":1.56,"hpRegen":14.0,"mpRegen":6.8,"ms":255.0,"range":1.6}},{"no":11.0,"ja":"ベイン","en":"Bane","growth":{"hp":245.0,"mp":100.0,"pa":10.85714286,"ma":0.0,"pd":4.357142857,"md":2.5,"as":0.02,"hpRegen":0.6},"lv1":{"hp":2381.0,"mp":500.0,"pa":117.0,"ma":0.0,"pd":23.0,"md":15.0,"as":1.06,"hpRegen":8.4,"mpRegen":4.0,"ms":260.0,"range":1.8},"lv15":{"hp":5811.0,"mp":1900.0,"pa":269.0,"ma":0.0,"pd":84.0,"md":50.0,"as":1.34,"hpRegen":16.8,"mpRegen":6.8,"ms":260.0,"range":1.8}},{"no":54.0,"ja":"メタルヘッド","en":"Jawhead","growth":{"hp":238.0,"mp":100.0,"pa":8.214285714,"ma":0.0,"pd":4.5,"md":2.5,"as":0.02,"hpRegen":0.5142857143},"lv1":{"hp":2480.0,"mp":500.0,"pa":119.0,"ma":0.0,"pd":24.0,"md":15.0,"as":1.12,"hpRegen":7.8,"mpRegen":4.0,"ms":255.0,"range":1.5},"lv15":{"hp":5812.0,"mp":1900.0,"pa":234.0,"ma":0.0,"pd":87.0,"md":50.0,"as":1.4,"hpRegen":15.0,"mpRegen":6.8,"ms":255.0,"range":1.5}},{"no":77.0,"ja":"バターン","en":"Badang","growth":{"hp":235.0,"mp":0.0,"pa":9.5,"ma":0.0,"pd":4.5,"md":2.5,"as":0.03,"hpRegen":0.4142857143},"lv1":{"hp":2530.0,"mp":0.0,"pa":111.0,"ma":0.0,"pd":23.0,"md":15.0,"as":1.13,"hpRegen":8.0,"mpRegen":0.0,"ms":255.0,"range":1.8},"lv15":{"hp":5820.0,"mp":0.0,"pa":244.0,"ma":0.0,"pd":86.0,"md":50.0,"as":1.55,"hpRegen":13.8,"mpRegen":0.0,"ms":255.0,"range":1.8}},{"no":82.0,"ja":"ディスラー","en":"Terizla","growth":{"hp":230.0,"mp":0.0,"pa":12.71428571,"ma":0.0,"pd":7.357142857,"md":4.0,"as":0.0,"hpRegen":0.4857142857},"lv1":{"hp":2619.0,"mp":0.0,"pa":129.0,"ma":0.0,"pd":19.0,"md":15.0,"as":1.0,"hpRegen":10.8,"mpRegen":0.0,"ms":255.0,"range":2.0},"lv15":{"hp":5839.0,"mp":0.0,"pa":307.0,"ma":0.0,"pd":122.0,"md":71.0,"as":1.0,"hpRegen":17.6,"mpRegen":0.0,"ms":255.0,"range":2.0}},{"no":128.0,"ja":"カレア","en":"Kalea","growth":{"hp":240.0,"mp":0.0,"pa":9.214285714,"ma":0.0,"pd":5.5,"md":4.0,"as":0.02,"hpRegen":0.6},"lv1":{"hp":2500.0,"mp":0.0,"pa":126.0,"ma":0.0,"pd":18.0,"md":15.0,"as":1.14,"hpRegen":7.8,"mpRegen":0.0,"ms":260.0,"range":1.4},"lv15":{"hp":5860.0,"mp":0.0,"pa":255.0,"ma":0.0,"pd":95.0,"md":71.0,"as":1.42,"hpRegen":16.2,"mpRegen":0.0,"ms":260.0,"range":1.4}},{"no":99.0,"ja":"バラッツ","en":"Barats","growth":{"hp":244.0,"mp":100.0,"pa":5.142857143,"ma":0.0,"pd":6.0,"md":2.5,"as":0.01,"hpRegen":0.6},"lv1":{"hp":2450.0,"mp":500.0,"pa":135.0,"ma":0.0,"pd":23.0,"md":15.0,"as":1.01,"hpRegen":8.8,"mpRegen":4.0,"ms":268.0,"range":1.7},"lv15":{"hp":5866.0,"mp":1900.0,"pa":207.0,"ma":0.0,"pd":107.0,"md":50.0,"as":1.15,"hpRegen":17.2,"mpRegen":6.8,"ms":268.0,"range":1.7}},{"no":131.0,"ja":"ソラ","en":"Sora","growth":{"hp":220.0,"mp":0.0,"pa":7.714285714,"ma":0.0,"pd":4.428571429,"md":2.5,"as":0.01,"hpRegen":0.4857142857},"lv1":{"hp":2800.0,"mp":0.0,"pa":132.0,"ma":0.0,"pd":25.0,"md":15.0,"as":1.02,"hpRegen":10.8,"mpRegen":0.0,"ms":252.0,"range":1.4},"lv15":{"hp":5880.0,"mp":0.0,"pa":240.0,"ma":0.0,"pd":87.0,"md":50.0,"as":1.16,"hpRegen":17.6,"mpRegen":0.0,"ms":252.0,"range":1.4}},{"no":116.0,"ja":"ジュリアン","en":"Julian","growth":{"hp":230.0,"mp":100.0,"pa":9.214285714,"ma":0.0,"pd":4.5,"md":2.5,"as":0.025,"hpRegen":0.4571428571},"lv1":{"hp":2700.0,"mp":500.0,"pa":128.0,"ma":0.0,"pd":24.0,"md":15.0,"as":1.1,"hpRegen":7.8,"mpRegen":4.0,"ms":262.0,"range":2.8},"lv15":{"hp":5920.0,"mp":1900.0,"pa":257.0,"ma":0.0,"pd":87.0,"md":50.0,"as":1.45,"hpRegen":14.2,"mpRegen":6.8,"ms":262.0,"range":2.8}},{"no":70.0,"ja":"ベレリック","en":"Belerick","growth":{"hp":240.0,"mp":100.0,"pa":7.0,"ma":0.0,"pd":6.5,"md":4.0,"as":0.01,"hpRegen":0.6},"lv1":{"hp":2600.0,"mp":500.0,"pa":110.0,"ma":0.0,"pd":20.0,"md":15.0,"as":1.01,"hpRegen":8.4,"mpRegen":4.0,"ms":250.0,"range":1.8},"lv15":{"hp":5960.0,"mp":1900.0,"pa":208.0,"ma":0.0,"pd":111.0,"md":71.0,"as":1.15,"hpRegen":16.8,"mpRegen":6.8,"ms":250.0,"range":1.8}},{"no":9.0,"ja":"ガイ","en":"Akai","growth":{"hp":240.0,"mp":100.0,"pa":5.642857143,"ma":0.0,"pd":6.5,"md":4.0,"as":0.02,"hpRegen":0.6},"lv1":{"hp":2660.0,"mp":500.0,"pa":115.0,"ma":0.0,"pd":24.0,"md":15.0,"as":1.06,"hpRegen":8.4,"mpRegen":4.0,"ms":260.0,"range":2.1},"lv15":{"hp":6020.0,"mp":1900.0,"pa":194.0,"ma":0.0,"pd":115.0,"md":71.0,"as":1.34,"hpRegen":16.8,"mpRegen":6.8,"ms":260.0,"range":2.1}},{"no":44.0,"ja":"ガレック","en":"Grock","growth":{"hp":240.0,"mp":0.0,"pa":8.214285714,"ma":0.0,"pd":6.0,"md":4.0,"as":0.01,"hpRegen":0.6},"lv1":{"hp":2700.0,"mp":0.0,"pa":135.0,"ma":0.0,"pd":21.0,"md":15.0,"as":1.01,"hpRegen":8.4,"mpRegen":0.0,"ms":260.0,"range":2.3},"lv15":{"hp":6060.0,"mp":0.0,"pa":250.0,"ma":0.0,"pd":105.0,"md":71.0,"as":1.15,"hpRegen":16.8,"mpRegen":0.0,"ms":260.0,"range":2.3}},{"no":117.0,"ja":"フレッドリン","en":"Fredrinn","growth":{"hp":255.0,"mp":0.0,"pa":8.214285714,"ma":0.0,"pd":5.785714286,"md":2.5,"as":0.02,"hpRegen":0.6},"lv1":{"hp":2500.0,"mp":0.0,"pa":125.0,"ma":0.0,"pd":20.0,"md":15.0,"as":1.06,"hpRegen":6.4,"mpRegen":0.0,"ms":260.0,"range":2.0},"lv15":{"hp":6070.0,"mp":0.0,"pa":240.0,"ma":0.0,"pd":101.0,"md":50.0,"as":1.34,"hpRegen":14.8,"mpRegen":0.0,"ms":260.0,"range":2.0}},{"no":35.0,"ja":"ヒルダ","en":"Hilda","growth":{"hp":255.0,"mp":0.0,"pa":6.785714286,"ma":0.0,"pd":7.0,"md":4.0,"as":0.02,"hpRegen":0.6285714286},"lv1":{"hp":2600.0,"mp":0.0,"pa":123.0,"ma":0.0,"pd":24.0,"md":15.0,"as":1.05,"hpRegen":8.4,"mpRegen":0.0,"ms":260.0,"range":1.8},"lv15":{"hp":6170.0,"mp":0.0,"pa":218.0,"ma":0.0,"pd":122.0,"md":71.0,"as":1.33,"hpRegen":17.2,"mpRegen":0.0,"ms":260.0,"range":1.8}},{"no":32.0,"ja":"ジェイソン","en":"Johnson","growth":{"hp":250.0,"mp":0.0,"pa":6.357142857,"ma":0.0,"pd":8.0,"md":4.0,"as":0.015,"hpRegen":0.6},"lv1":{"hp":2700.0,"mp":0.0,"pa":120.0,"ma":0.0,"pd":30.0,"md":15.0,"as":1.03,"hpRegen":8.4,"mpRegen":0.0,"ms":255.0,"range":1.4},"lv15":{"hp":6200.0,"mp":0.0,"pa":209.0,"ma":0.0,"pd":142.0,"md":71.0,"as":1.24,"hpRegen":16.8,"mpRegen":0.0,"ms":255.0,"range":1.4}},{"no":2.0,"ja":"バルモンド","en":"Balmond","growth":{"hp":261.0,"mp":0.0,"pa":8.428571429,"ma":0.0,"pd":4.642857143,"md":2.5,"as":0.02,"hpRegen":0.6},"lv1":{"hp":2558.0,"mp":0.0,"pa":119.0,"ma":0.0,"pd":25.0,"md":15.0,"as":1.06,"hpRegen":9.4,"mpRegen":0.0,"ms":260.0,"range":1.8},"lv15":{"hp":6212.0,"mp":0.0,"pa":237.0,"ma":0.0,"pd":90.0,"md":50.0,"as":1.34,"hpRegen":17.8,"mpRegen":0.0,"ms":260.0,"range":1.8}},{"no":78.0,"ja":"クッフラー","en":"Khufra","growth":{"hp":255.0,"mp":100.0,"pa":6.214285714,"ma":0.0,"pd":7.0,"md":4.0,"as":0.015,"hpRegen":0.6285714286},"lv1":{"hp":2670.0,"mp":500.0,"pa":117.0,"ma":0.0,"pd":19.0,"md":15.0,"as":0.98,"hpRegen":9.4,"mpRegen":4.0,"ms":255.0,"range":2.0},"lv15":{"hp":6240.0,"mp":1900.0,"pa":204.0,"ma":0.0,"pd":117.0,"md":71.0,"as":1.19,"hpRegen":18.2,"mpRegen":6.8,"ms":255.0,"range":2.0}},{"no":104.0,"ja":"グルー","en":"Gloo","growth":{"hp":255.0,"mp":100.0,"pa":6.428571429,"ma":0.0,"pd":7.0,"md":4.0,"as":0.01,"hpRegen":0.6},"lv1":{"hp":2710.0,"mp":500.0,"pa":120.0,"ma":0.0,"pd":18.0,"md":15.0,"as":0.98,"hpRegen":12.4,"mpRegen":4.0,"ms":245.0,"range":2.0},"lv15":{"hp":6280.0,"mp":1900.0,"pa":210.0,"ma":0.0,"pd":116.0,"md":71.0,"as":1.12,"hpRegen":20.8,"mpRegen":6.8,"ms":245.0,"range":2.0}},{"no":19.0,"ja":"ミノタウル","en":"Minotaur","growth":{"hp":264.0,"mp":0.0,"pa":5.142857143,"ma":0.0,"pd":6.5,"md":4.0,"as":0.02,"hpRegen":0.6},"lv1":{"hp":2750.0,"mp":0.0,"pa":123.0,"ma":0.0,"pd":23.0,"md":15.0,"as":0.91,"hpRegen":8.8,"mpRegen":0.0,"ms":260.0,"range":1.8},"lv15":{"hp":6446.0,"mp":0.0,"pa":195.0,"ma":0.0,"pd":114.0,"md":71.0,"as":1.19,"hpRegen":17.2,"mpRegen":0.0,"ms":260.0,"range":1.8}},{"no":10.0,"ja":"フランコ","en":"Franco","growth":{"hp":280.0,"mp":100.0,"pa":7.214285714,"ma":0.0,"pd":7.5,"md":4.0,"as":0.015,"hpRegen":0.6714285714},"lv1":{"hp":2600.0,"mp":500.0,"pa":116.0,"ma":0.0,"pd":25.0,"md":15.0,"as":1.03,"hpRegen":9.2,"mpRegen":4.0,"ms":260.0,"range":1.8},"lv15":{"hp":6520.0,"mp":1900.0,"pa":217.0,"ma":0.0,"pd":130.0,"md":71.0,"as":1.24,"hpRegen":18.6,"mpRegen":6.8,"ms":260.0,"range":1.8}},{"no":93.0,"ja":"アテラス","en":"Atlas","growth":{"hp":280.0,"mp":100.0,"pa":8.214285714,"ma":0.0,"pd":7.0,"md":4.0,"as":0.01,"hpRegen":0.6},"lv1":{"hp":2800.0,"mp":500.0,"pa":135.0,"ma":0.0,"pd":25.0,"md":15.0,"as":0.98,"hpRegen":8.4,"mpRegen":4.0,"ms":240.0,"range":2.0},"lv15":{"hp":6720.0,"mp":1900.0,"pa":250.0,"ma":0.0,"pd":123.0,"md":71.0,"as":1.12,"hpRegen":16.8,"mpRegen":6.8,"ms":240.0,"range":2.0}},{"no":6.0,"ja":"ティグラル","en":"Tigreal","growth":{"hp":290.0,"mp":100.0,"pa":6.785714286,"ma":0.0,"pd":7.0,"md":4.0,"as":0.02,"hpRegen":0.6},"lv1":{"hp":2700.0,"mp":500.0,"pa":112.0,"ma":0.0,"pd":25.0,"md":15.0,"as":1.03,"hpRegen":8.4,"mpRegen":4.0,"ms":260.0,"range":1.8},"lv15":{"hp":6760.0,"mp":1900.0,"pa":207.0,"ma":0.0,"pd":123.0,"md":71.0,"as":1.31,"hpRegen":16.8,"mpRegen":6.8,"ms":260.0,"range":1.8}},{"no":49.0,"ja":"ヒロス","en":"Hylos","growth":{"hp":300.0,"mp":100.0,"pa":6.642857143,"ma":0.0,"pd":5.5,"md":4.0,"as":0.02,"hpRegen":1.6},"lv1":{"hp":2700.0,"mp":500.0,"pa":105.0,"ma":0.0,"pd":22.0,"md":15.0,"as":1.03,"hpRegen":18.4,"mpRegen":4.0,"ms":260.0,"range":2.0},"lv15":{"hp":6900.0,"mp":1900.0,"pa":198.0,"ma":0.0,"pd":99.0,"md":71.0,"as":1.31,"hpRegen":40.8,"mpRegen":6.8,"ms":260.0,"range":2.0}},{"no":134.0,"ja":"ドリー","en":"Dori","growth":{"hp":150.0,"mp":100.0,"pa":5.785714286,"ma":0.0,"pd":4.142857143,"md":2.5,"as":0.01,"hpRegen":0.3},"lv1":{"hp":2360.0,"mp":500.0,"pa":112.0,"ma":0.0,"pd":17.0,"md":15.0,"as":1.0,"hpRegen":7.6,"mpRegen":4.0,"ms":245.0,"range":4.8},"lv15":{"hp":4460.0,"mp":1900.0,"pa":193.0,"ma":0.0,"pd":75.0,"md":50.0,"as":1.14,"hpRegen":11.8,"mpRegen":6.8,"ms":245.0,"range":4.8}}],"items":[{"en":"Antique Cuirass","ja":"上古の鎧","category":"Defense","price":2170,"stats":{"hp":920.0,"pd":40.0,"hpRegen":4.0},"bonusText":"+920 HP, +40 Physical Defense, +4 HP Regen","passive":"Deter: When hit by a skill, reduces the attacker's Physical Damage by 8% for 2 seconds (this effect stacks up to 3 times).","active":null,"extraSlot":false,"passiveNames":["Deter"]},{"en":"Arcane Boots","ja":"アーケインブーツ","category":"Movement","price":720,"stats":{"msFlat":40.0,"ma":15.0,"magicPenFlat":10.0},"bonusText":"+40 Movement Speed, +15 Magic Power, +10 Magic Penetration","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Ares Belt","ja":"アレスベルト","category":"Defense","price":700,"stats":{"hp":600.0},"bonusText":"+600 HP","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Azure Blade","ja":"アズールブレイド","category":"Magic","price":600,"stats":{"mpRegen":5.0,"cdr":5.0},"bonusText":"+5 Mana Regen, +5% Cooldown Reduction","passive":"Judgement: After casting a skill, the next Basic Attack within 3 seconds deals 50 extra True Damage (1.5 seconds cooldown).","active":null,"extraSlot":false,"passiveNames":["Judgement"]},{"en":"Berserker's Fury","ja":"バーサーク","category":"Attack","price":2390,"stats":{"pa":60.0,"critChance":25.0,"critDamage":30.0},"bonusText":"+60 Physical Attack, +25% Crit Chance","passive":"Doom: When Basic Attacks Crit, they deal extra True Damage equal to 12% of the damage before reduction.","active":null,"extraSlot":false,"passiveNames":["Doom"]},{"en":"Black Ice Shield","ja":"アイスシールド","category":"Defense","price":780,"stats":{"pd":20.0,"md":20.0},"bonusText":"+20 Physical Defense, +20 Magic Defense","passive":"Fortress Shield: For each enemy hero within 3.55 units, Hybrid Defense is increased by 4, up to 20.","active":null,"extraSlot":false,"passiveNames":["Fortress Shield"]},{"en":"Blade Armor","ja":"ブレイドアーマー","category":"Defense","price":1910,"stats":{"pd":80.0,"critDamageReduction":20.0},"bonusText":"+80 Physical Defense","passive":"Bladed Armor: When struck by a Basic Attack, deals Physical Damage equal to 30 (+2% Total Physical Defense)% of the incoming damage (calculated before Damage Reduction) to the attacker and slows them by 15% for 1 second.","active":null,"extraSlot":false,"passiveNames":["Bladed Armor"]},{"en":"Blade of Despair","ja":"ディスペアブレイド","category":"Attack","price":3010,"stats":{"pa":160.0,"msPct":5.0},"bonusText":"+160 Physical Attack, +5% Movement Speed","passive":"Despair: Dealing damage to non-Minion enemies below 50% HP increases Physical Attack by 25% for 2 seconds (takes effect before the damage is dealt).","active":null,"extraSlot":false,"passiveNames":["Despair"]},{"en":"Blade of the Heptaseas","ja":"オーシャンエッジ","category":"Attack","price":1950,"stats":{"pa":70.0,"hp":250.0,"physPenFlat":15.0},"bonusText":"+70 Physical Attack, +250 HP","passive":"Ambush: If no damage is taken or dealt within 5 seconds (excluding from Minions or Creeps), the next Basic Attack will deal an additional 160 (+40% Total Physical Attack) Physical Damage and slow the target by 40% for 1.5 seconds.","active":null,"extraSlot":false,"passiveNames":["Ambush"]},{"en":"Blood Wings","ja":"ブラッドウイング","category":"Magic","price":2100,"stats":{"ma":90.0},"bonusText":"+90 Magic Power","passive":"Guard: Gains a 800 (+100% Magic Power) Shield that will regenerate 20 seconds after being damaged. The Shield also grants 30 Movement Speed while it lasts and 150 Movement Speed for 1 second after it breaks.","active":null,"extraSlot":false,"passiveNames":["Guard"]},{"en":"Book of Sages","ja":"賢者の書","category":"Magic","price":450,"stats":{"ma":8.0,"cdr":5.0},"bonusText":"+8 Magic Power, +5% Cooldown Reduction","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Boots","ja":"スピードブーツ","category":"Movement","price":250,"stats":{"msFlat":20.0},"bonusText":"+20 Movement Speed","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Brute Force Breastplate","ja":"ブレストプレート","category":"Defense","price":2070,"stats":{"hp":800.0,"pd":20.0,"cdr":10.0},"bonusText":"+800 HP, +20 Physical Defense, +10% Cooldown Reduction","passive":"Brute Force: Each second after dealing damage, gain 8 extra Adaptive Attack and 2% extra Movement Speed for 4 seconds, up to 6 stacks. Gain 25% extra Control Duration Reduction at full stacks.","active":null,"extraSlot":false,"passiveNames":["Brute Force"]},{"en":"Chastise Pauldron","ja":"懲罰の肩甲","category":"Defense","price":2100,"stats":{"hp":900.0,"pd":40.0},"bonusText":"+900 HP, +40 Physical Defense","passive":"Chastise: Taking damage will reduce the Attack Speed and Attack Speed cap of the attacker to 80% of normal for 2 seconds. Redemption: When incoming damage reduces HP below 30%, recover 20% Max HP over the next 2 seconds. This effect has a 60 seconds cooldown.","active":null,"extraSlot":false,"passiveNames":["Chastise","Redemption"]},{"en":"Clock of Destiny","ja":"デスティニー","category":"Magic","price":2030,"stats":{"ma":45.0,"hp":400.0,"mp":400.0,"cdr":10.0},"bonusText":"+45 Magic Power, +400 HP, +400 Mana, +10% Cooldown Reduction","passive":"Destiny: Gains 4.5(+0.5*Hero Level) Hybrid Defense for 5 seconds when dealing Magic Damage to enemy heroes, stacking up to 6 times (can gain 1 stack every 0.4 seconds). Gift: When HP drops below 50%, recovers 15% of HP over the next 3 seconds. When Mana drops below 50%, restores 15% of Mana over the next 3 seconds. Cooldown: 60 seconds.","active":null,"extraSlot":false,"passiveNames":["Destiny","Gift","Cooldown"]},{"en":"Concentrated Energy","ja":"濃縮エネルギー","category":"Magic","price":2020,"stats":{"ma":75.0,"hp":400.0,"hybridLifesteal":20.0},"bonusText":"+75 Magic Power, +400 HP","passive":"Recharge: Increases Magic Power by 5 after dealing Magic Damage (this effect stacks up to 6 times and can only gain 1 stack every 0.4 seconds). When reaching full stacks, increases Magic Damage by 12% for 5 seconds.","active":null,"extraSlot":false,"passiveNames":["Recharge"]},{"en":"Corrosion Scythe","ja":"ラスティサイズ","category":"Attack","price":2050,"stats":{"pa":30.0,"asPct":30.0,"msPct":5.0},"bonusText":"+30 Physical Attack, +30% Attack Speed, +5% Movement Speed","passive":"Corrosive: Basic Attacks gain 80 extra Physical Damage and slow the target by 8% (halved for ranged Basic Attacks) for 1.5 seconds. Stacks up to 5 times. Impulse: Basic Attacks grant 6% extra Attack Speed for 3 seconds, capped at 5 stacks.","active":null,"extraSlot":false,"passiveNames":["Corrosive","Impulse"]},{"en":"Cursed Helmet","ja":"カースヘルム","category":"Defense","price":1910,"stats":{"hp":1200.0,"md":20.0},"bonusText":"+1200 HP, +20 Magic Defense","passive":"Burning Soul: Deals (1.2% Total HP) Magic Damage to nearby enemies per second. This damage is increased by 125(+15*Hero Level)% against creeps and minions. Curse: Dealing damage with Burning Soul will reduce the target's Hybrid Defense by 3 for 3 seconds. Stacks up to 3 times.","active":null,"extraSlot":false,"passiveNames":["Burning Soul","Curse"]},{"en":"Dagger","ja":"ダガー","category":"Attack","price":250,"stats":{"pa":15.0},"bonusText":"+15 Physical Attack","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Demon Hunter Sword","ja":"デモンハント","category":"Attack","price":2180,"stats":{"pa":35.0,"asPct":20.0},"bonusText":"+35 Physical Attack, +20% Attack Speed","passive":"Engulf: Basic Attacks deal 8% of the target's current HP as extra Physical Damage (capped at 60 against minions). Devour: Each Basic Attack recovers 10(+4*Hero Level) HP. This effect is halved against minions.","active":null,"extraSlot":false,"passiveNames":["Engulf","Devour"]},{"en":"Demon Shoes","ja":"デモンブーツ","category":"Movement","price":720,"stats":{"msFlat":40.0,"mpRegen":10.0},"bonusText":"+40 Movement Speed, +10 Mana Regen","passive":"Mysticism: Getting a kill or assist on an enemy Minion will restore 4% Mana. (An assist occurs when a Minion dies within 2 seconds after taking damage from the hero.)","active":null,"extraSlot":false,"passiveNames":["Mysticism"]},{"en":"Divine Glaive","ja":"魔法の聖剣","category":"Magic","price":1970,"stats":{"ma":65.0,"magicPenPct":40.0},"bonusText":"+65 Magic Power","passive":"Spellbreaker: When attacking an enemy, gains 0.1% extra Magic Penetration for each point of the enemy's Magic Defense, capped at 20%.","active":null,"extraSlot":false,"passiveNames":["Spellbreaker"]},{"en":"Dominance Ice","ja":"ドミナントシールド","category":"Defense","price":2010,"stats":{"pd":40.0,"md":40.0,"msPct":5.0},"bonusText":"+40 Physical Defense, +40 Magic Defense, +5% Movement Speed","passive":"Fortress Shield: For each enemy hero within 5 units, Hybrid Defense is increased by 8, up to 40. Lifebane: Reduces Shield and HP Regen effects of nearby enemies within 5 units to 60% of normal for 1 second.","active":null,"extraSlot":false,"passiveNames":["Fortress Shield","Lifebane"]},{"en":"Dreadnaught Armor","ja":"ドレッドノートメイル","category":"Defense","price":730,"stats":{"pd":30.0},"bonusText":"+30 Physical Defense","passive":"Deter: When hit by a skill, reduces the attacker's Physical Damage by 4% for 2 seconds (this effect stacks up to 3 times).","active":null,"extraSlot":false,"passiveNames":["Deter"]},{"en":"Elegant Gem","ja":"エレガントジェム","category":"Magic","price":700,"stats":{"hp":300.0,"mp":380.0},"bonusText":"+300 HP, +380 Mana","passive":"Gift: When HP drops below 50%, recovers 15% of HP over the next 3 seconds. When Mana drops below 50%, restores 15% of Mana over the next 3 seconds. Cooldown: 60 seconds.","active":null,"extraSlot":false,"passiveNames":["Gift","Cooldown"]},{"en":"Enchanted Talisman","ja":"タリスマン","category":"Magic","price":2070,"stats":{"ma":75,"hp":300.0,"cdr":15.0},"bonusText":"+70 Magic Power, +300 HP, +15% Cooldown Reduction","passive":"Mana Spring: Regenerates 15% of Max Mana every 10 seconds. Magic Mastery: Max Cooldown Reduction is increased by 5%.","active":null,"extraSlot":false,"passiveNames":["Mana Spring","Magic Mastery"]},{"en":"Endless Battle","ja":"エンドレスバトル","category":"Attack","price":2330,"stats":{"pa":60.0,"hp":250.0,"cdr":10.0,"msPct":5.0,"mpRegen":5.0},"bonusText":"+60 Physical Attack, +250 HP, +10% Cooldown Reduction, +5% Movement Speed, +5 Mana Regen","passive":"Divine Justice: After casting a skill, the next Basic Attack within 3 seconds deals (60% Total Physical Attack) extra True Damage and recovers 80 (+40% of Total Physical Attack) HP (1.5 seconds cooldown).","active":null,"extraSlot":false,"passiveNames":["Divine Justice"]},{"en":"Exotic Veil","ja":"エキゾチックベール","category":"Magic","price":600,"stats":{"ma":30.0,"msPct":5.0},"bonusText":"+30 Magic Power, +5% Movement Speed","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Expert Gloves","ja":"エキスパートグローブ","category":"Attack & Magic","price":500,"stats":{"adaptiveAtk":30.0},"bonusText":"+30 Adaptive Attack,","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Feather of Heaven","ja":"ヘヴンウィング","category":"Magic","price":2030,"stats":{"ma":60.0,"asPct":20.0,"lifesteal":10.0,"cdr":5.0},"bonusText":"+60 Magic Power, +20% Attack Speed, +10% Lifesteal, +5% Cooldown Reduction","passive":"Affliction: Each Basic Attack deals extra 50 (+30% Total Magic Power) Magic Damage. Impulse: Basic Attacks grant 6% extra Attack Speed for 3 seconds, capped at 5 stacks.","active":null,"extraSlot":false,"passiveNames":["Affliction","Impulse"]},{"en":"Flask of the Oasis","ja":"オアシスのフラスコ","category":"Magic","price":1850,"stats":{"ma":60.0,"hp":300.0,"cdr":10.0,"healingEffect":12.0},"bonusText":"+60 Magic Power, +300 HP, +10% Cooldown Reduction","passive":"Blessing: When casting a healing or shield skill, if the target's HP is below 35%, or falls below 35% within 3 seconds, they will get a (100*Hero Level) shield that lasts 3 seconds. When this effect triggers, it also reduces the cooldown of the caster's skills by 2 seconds. (This effect can only trigger once every 60 seconds on the same target, and will not trigger on self-only healing and shield skills.)","active":null,"extraSlot":false,"passiveNames":["Blessing"]},{"en":"Fleeting Time","ja":"フリーティングタイム","category":"Attack, Magic & Defense","price":2050,"stats":{"adaptiveAtk":30.0,"hp":600.0,"cdr":15.0},"bonusText":"+30 Adaptive Attack, +600 HP, +15% Cooldown Reduction","passive":"Timestream: Hero kills or assists reduce the Ultimate's current cooldown by 30%.","active":null,"extraSlot":false,"passiveNames":["Timestream"]},{"en":"Flower of Hope","ja":"希望の花","category":"Magic","price":null,"stats":{"adaptiveAtkPct":5},"bonusText":"+5% Adaptive Attack","passive":"Flower of Hope: Every 6 seconds, the next skill or Basic Attack deals an additional 60 (+30% Total Physical Attack) (+30% Total Magic Power) Magic Damage.","active":null,"extraSlot":true,"passiveNames":["Flower of Hope"]},{"en":"Fury Hammer","ja":"レイジハンマー","category":"Attack","price":830,"stats":{"pa":35.0,"physPenFlat":12.0},"bonusText":"+35 Physical Attack","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Genius Wand","ja":"ジーニアスワンド","category":"Magic","price":2000,"stats":{"ma":75.0,"msPct":5.0,"magicPenFlat":10.0},"bonusText":"+75 Magic Power, +5% Movement Speed","passive":"Magic: Dealing Magic Damage to enemy heroes will reduce their Magic Defense by 2.5+(0.5*Hero Level) for 2 seconds. Stacks up to 3 times.","active":null,"extraSlot":false,"passiveNames":["Magic"]},{"en":"Glowing Wand","ja":"ヒートロッド","category":"Magic","price":2050,"stats":{"ma":60.0,"hp":300.0,"msPct":5.0},"bonusText":"+60 Magic Power, +300 HP, +5% Movement Speed","passive":"Scorch: Dealing Magic Damage burns the targets for 3 seconds, also dealing extra Magic Damage equal to 1% of the target's Max HP per second. Lifebane: Dealing damage to the target will reduce the Shield and HP Regen effects on them to 60% of normal for 3 seconds.","active":null,"extraSlot":false,"passiveNames":["Scorch","Lifebane"]},{"en":"Golden Staff","ja":"如意棒","category":"Attack","price":2000,"stats":{"pa":55.0,"asPct":15.0},"bonusText":"+55 Physical Attack, +15% Attack Speed","passive":"Swift: Every 1% extra Crit Chance gained is converted into 1% extra Attack Speed. Endless Strike: After every 2 non-Crit Basic Attacks, the Attack Speed of the next Basic Attack is increased by 80% (and Attack Speed cap is increased to 500%) and triggers Attack Effects an additional 2 time(s).","active":null,"extraSlot":false,"passiveNames":["Swift","Endless Strike"]},{"en":"Great Dragon Spear","ja":"龍神の槍","category":"Attack","price":2140,"stats":{"pa":70.0,"cdr":10.0,"critChance":20.0},"bonusText":"+70 Physical Attack, +10% Cooldown Reduction, +20% Crit Chance","passive":"Supreme Warrior: After casting an Ultimate, increase Movement Speed by 30% for 7.5 seconds. This effect has a 15 seconds cooldown.","active":null,"extraSlot":false,"passiveNames":["Supreme Warrior"]},{"en":"Guardian Helmet","ja":"守り人の兜","category":"Defense","price":2500,"stats":{"hp":1800.0,"hpRegen":20.0},"bonusText":"+1800 HP, +20 HP Regen","passive":"Recovery: After 5 seconds out of combat, recover (2.5% Total HP) HP per second. Defender: Upon taking more than 500 damage in a single instance, recover 30 (+0.3% Total HP)% HP from the excess damage beyond that amount.","active":null,"extraSlot":false,"passiveNames":["Recovery","Defender"]},{"en":"Haas' Claws","ja":"ブラッドクロウ","category":"Attack","price":2020,"stats":{"pa":40.0,"asPct":15.0,"critChance":20.0,"lifesteal":20.0},"bonusText":"+40 Physical Attack, +15% Attack Speed, +20% Crit Chance","passive":"Frenzy: Critical strikes grant 20% extra Attack Speed for 2 seconds.","active":null,"extraSlot":false,"passiveNames":["Frenzy"]},{"en":"Healing Necklace","ja":"ヒーリングネックレス","category":"Defense","price":140,"stats":{"hpRegen":4.0},"bonusText":"+4 HP Regen","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Hero's Ring","ja":"ブレイバーリング","category":"Defense","price":450,"stats":{"hp":150.0,"cdr":5.0},"bonusText":"+150 HP, +5% Cooldown Reduction","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Holy Crystal","ja":"ガーディアンレリック","category":"Magic","price":3000,"stats":{"ma":165.0},"bonusText":"+165 Magic Power","passive":"Mystery: Gains 21%-35% extra Magic Power (scales with level).","active":null,"extraSlot":false,"passiveNames":["Mystery"]},{"en":"Hunter Strike","ja":"ハンターストライク","category":"Attack","price":2010,"stats":{"pa":80.0,"cdr":10.0,"physPenFlat":15.0},"bonusText":"+80 Physical Attack, +10% Cooldown Reduction","passive":"Retribution: Dealing damage to the same enemy hero or creep 5 times in a row grants 50% extra Movement Speed that decays over 3 seconds (8 seconds cooldown).","active":null,"extraSlot":false,"passiveNames":["Retribution"]},{"en":"Ice Queen Wand","ja":"フロスト","category":"Magic","price":2040,"stats":{"ma":60.0,"spellVamp":10.0,"hp":300.0,"msPct":7.0},"bonusText":"+60 Magic Power, +10% Spell Vamp, +300 HP, +7% Movement Speed","passive":"Ice Bound: When a skill deals damage to an enemy hero, it will also slow them by 10% for 2 seconds (stacks up to 3 times). This effect has a 0.4 seconds cooldown.","active":null,"extraSlot":false,"passiveNames":["Ice Bound"]},{"en":"Immortality","ja":"イモータル","category":"Defense","price":2120,"stats":{"hp":850.0,"pd":15.0},"bonusText":"+850 HP, +15 Physical Defense","passive":"Immortal: Resurrect 2.5 seconds upon death and gets 16% Max HP and a shield that can absorb 150(+70*Hero Level）damage. Shield lasts 3 seconds. This effect has a 210 seconds cooldown.","active":null,"extraSlot":false,"passiveNames":["Immortal"]},{"en":"Iron Hunting Bow","ja":"ハンティングボウ","category":"Attack","price":450,"stats":{"pa":10.0,"cdr":5.0},"bonusText":"+10 Physical Attack, +5% Cooldown Reduction","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Javelin","ja":"ジャベリン","category":"Attack","price":320,"stats":{"critChance":8.0},"bonusText":"+8% Crit Chance","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Knife","ja":"ナイフ","category":"Attack","price":280,"stats":{"asPct":10.0},"bonusText":"+10% Attack Speed","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Lantern of Hope","ja":"希望のランタン","category":"Magic","price":null,"stats":{"ma":20.0,"msPct":4.0,"cdr":2.0},"bonusText":"+20 Magic Power, +4% Movement Speed, +2% Cooldown Reduction","passive":"Lantern of Hope: The equipment's attributes scale with hero level.","active":null,"extraSlot":true,"passiveNames":["Lantern of Hope"],"levelScaling":{"ma":[20,2],"msPct":[4,0.4],"cdr":[2,0.2]}},{"en":"Leather Jerkin","ja":"レザーメイル","category":"Defense","price":220,"stats":{"pd":14.0},"bonusText":"+14 Physical Defense","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Legion Sword","ja":"レギオンソード","category":"Attack","price":910,"stats":{"pa":60.0},"bonusText":"+60 Physical Attack","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Lightning Truncheon","ja":"ボルトロッド","category":"Magic","price":2250,"stats":{"ma":75.0,"mp":400.0,"cdr":10.0},"bonusText":"+75 Magic Power, +400 Mana, +10% Cooldown Reduction","passive":"Resonate: Every 6 seconds, the next skill echoes, dealing 255 (+85% Magic Power) extra Magic Damage to all enemies in range.","active":null,"extraSlot":false,"passiveNames":["Resonate"]},{"en":"Magic Blade","ja":"マジックブレイド","category":"Attack","price":1050,"stats":{"pa":35.0,"lifesteal":10.0},"bonusText":"+35 Physical Attack, +10% Lifesteal","passive":"Lifeline: When taking damage that reduces HP below 30%, gains a (+60*Hero Level) shield (increases with level) and 50% Movement Speed that rapidly decays over 3 seconds. This effect has a 60 seconds cooldown.","active":null,"extraSlot":false,"passiveNames":["Lifeline"]},{"en":"Magic Necklace","ja":"マジックネックレス","category":"Magic","price":120,"stats":{"mpRegen":2.0},"bonusText":"+2 Mana Regen","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Magic Potion","ja":"マジックポーション","category":"Magic","price":1500,"stats":{"ma":30,"cdr":10},"bonusText":null,"passive":"Increase Power: Automatically used after purchasing, increases Magic Power by 30 and Cooldown Reduction by 10% for 120s. Can only have one potion effect at a time.","active":null,"extraSlot":false,"passiveNames":["Increase Power"]},{"en":"Magic Resist Cloak","ja":"マジカルクローク","category":"Defense","price":220,"stats":{"md":14.0},"bonusText":"+14 Magic Defense","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Magic Shoes","ja":"マジックブーツ","category":"Movement","price":720,"stats":{"msFlat":40.0,"cdr":10.0,"hp":150.0},"bonusText":"+40 Movement Speed, +10% Cooldown Reduction, +150 HP","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Magic Wand","ja":"マジックワンド","category":"Magic","price":820,"stats":{"ma":45.0},"bonusText":"+45 Magic Power","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Malefic Gun","ja":"マジックガン","category":"Attack","price":2120,"stats":{"pa":40.0,"asPct":20.0,"physPenPct":30},"bonusText":"+40 Physical Attack, +20% Attack Speed","passive":"Armor Buster: Increase Physical Penetration by 30%. Malefic Energy: Increases Basic Attack range by 12%. When hitting a target, gains 10% Movement Speed for 0.5 seconds.","active":null,"extraSlot":false,"passiveNames":["Armor Buster","Malefic Energy"]},{"en":"Malefic Roar","ja":"スピリットシャウト","category":"Attack","price":2060,"stats":{"pa":60.0,"physPenPct":30},"bonusText":"+60 Physical Attack","passive":"Armor Buster: Increase Physical Penetration by 30%. Breaker: When attacking an enemy, gains 0.1% extra Physical Penetration for each point of the enemy's Physical Defense, capped at 30%.","active":null,"extraSlot":false,"passiveNames":["Armor Buster","Breaker"]},{"en":"Molten Essence","ja":"メルトエッセンス","category":"Defense","price":800,"stats":{"hp":540.0},"bonusText":"+540 HP","passive":"Burning Soul: Deals (0.6% Total HP) Magic Damage to nearby enemies per second. This damage is increased by 125(+15*Hero Level)% against creeps and minions.","active":null,"extraSlot":false,"passiveNames":["Burning Soul"]},{"en":"Mystery Codex","ja":"ミスティックブック","category":"Magic","price":300,"stats":{"ma":15.0},"bonusText":"+15 Magic Power","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Mystic Container","ja":"ミスティックコンテナー","category":"Magic","price":500,"stats":{"ma":15.0,"spellVamp":8.0},"bonusText":"+15 Magic Power, +8% Spell Vamp","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Ogre Tomahawk","ja":"オーガアックス","category":"Attack","price":650,"stats":{"pa":25.0,"hp":230.0},"bonusText":"+25 Physical Attack, +230 HP","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Oracle","ja":"オラクル","category":"Defense","price":1860,"stats":{"hp":850.0,"pd":20.0,"md":20.0,"cdr":10.0},"bonusText":"+850 HP, +20 Physical Defense, +20 Magic Defense, +10% Cooldown Reduction","passive":"Bless: Received Shield and HP Regen effects are increased by 25%.","active":null,"extraSlot":false,"passiveNames":["Bless"]},{"en":"Power Crystal","ja":"パワークリスタル","category":"Magic","price":220,"stats":{"mp":280.0},"bonusText":"+280 Mana","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Power Potion","ja":"パワーポーション","category":"Attack","price":1500,"stats":{"pa":30,"lifesteal":15},"bonusText":null,"passive":"Increase Power: Automatically used after purchasing, giving 30 Physical Attack and 15% of Lifesteal for 120s. Can only have one potion effect at a time.","active":null,"extraSlot":false,"passiveNames":["Increase Power"]},{"en":"Queen's Wings","ja":"クイーンズウィング","category":"Defense","price":2250,"stats":{"hp":750.0,"adaptiveAtk":30.0,"cdr":10.0,"spellVamp":10.0},"bonusText":"+750 HP, +30 Adaptive Attack, +10% Cooldown Reduction, +10% Spell Vamp","passive":"Demonize: When HP drops below 40%, gains 30% Damage Reduction for 3 seconds and reduces skill cooldowns by 2 seconds. This effect has a 60 seconds cooldown. Defiance: For every 1% HP lost, damage is increased by 0.25%, up to 15%.","active":null,"extraSlot":false,"passiveNames":["Demonize","Defiance"]},{"en":"Radiant Armor","ja":"聖光の鎧","category":"Defense","price":1880,"stats":{"hp":950.0,"md":40.0,"hpRegen":12.0},"bonusText":"+950 HP, +40 Magic Defense, +12 HP Regen","passive":"Holy Blessing: Taking Magic Damage grants 5(+1*Hero Level) Magic Defense for 5 seconds, up to 6 stacks (can only gain 1 stack(s) every 0.4 seconds).","active":null,"extraSlot":false,"passiveNames":["Holy Blessing"]},{"en":"Rapid Boots","ja":"ラピッドブーツ","category":"Movement","price":720,"stats":{"msFlat":55.0,"slowReduction":35.0,"hpRegen":12.0},"bonusText":"+55 Movement Speed, +35% Slow Reduction, +12 HP Regen","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Regular Spear","ja":"ロングスピア","category":"Attack","price":600,"stats":{"pa":20.0,"asPct":10.0},"bonusText":"+20 Physical Attack, +10% Attack Speed","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Rock Potion","ja":"ロックポーション","category":"Defense","price":1500,"stats":{"hp":500},"bonusText":null,"passive":"Increase Power: Upon purchase, grants 500 Max HP and 5% Damage Reduction for 120 seconds. Can only have one potion effect at a time.","active":null,"extraSlot":false,"passiveNames":["Increase Power"]},{"en":"Rogue Meteor","ja":"ワイルドメテオ","category":"Attack","price":900,"stats":{"asPct":15.0,"critChance":10.0},"bonusText":"+15% Attack Speed, +10% Crit Chance","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Rose Gold Meteor","ja":"デモンフォール","category":"Attack","price":2030,"stats":{"pa":30.0,"asPct":20.0,"lifesteal":10.0},"bonusText":"+30 Physical Attack, +20% Attack Speed, +10% Lifesteal","passive":"Dragon Scale: Every 4 extra Physical Attack increases Hybrid Defense by 1, up to 50 (effect is halved if Main Role is not Fighter). Lifeline: When taking damage that reduces HP below 30%, gains a (120*Hero Level) shield (increases with level) and 50% Movement Speed that rapidly decays over 3 seconds. This effect has a 60 seconds cooldown.","active":null,"extraSlot":false,"passiveNames":["Dragon Scale","Lifeline"]},{"en":"Sea Halberd","ja":"トライデント","category":"Attack","price":2050,"stats":{"pa":80.0,"asPct":20.0},"bonusText":"+80 Physical Attack, +20% Attack Speed","passive":"Lifebane: Dealing damage to a target will reduce the Shield and HP Regen effects on them to 60% of normal for 3 seconds. Punish: Increase damage by 8% against enemy heroes with higher extra HP.","active":null,"extraSlot":false,"passiveNames":["Lifebane","Punish"]},{"en":"Silence Robe","ja":"サイレンスローブ","category":"Defense","price":1020,"stats":{"hp":540.0,"md":23.0},"bonusText":"+540 HP, +23 Magic Defense","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Sky Piercer","ja":"天空の刃","category":"Attack & Magic","price":1500,"stats":{"adaptiveAtk":60.0,"msFlat":15.0},"bonusText":"+60 Adaptive Attack, +15 Movement Speed","passive":"Lethality: After dealing damage to an enemy hero, executes the hero if their HP is lower than 4%. Gains 10 stack(s) of Lethality for each kill and loses 30% current stack(s) for each death. Each stack of Lethality increases the HP threshold of the execute effect by 0.1%, stacking up 80 times.","active":null,"extraSlot":false,"passiveNames":["Lethality"]},{"en":"Starlium Scythe","ja":"星の大鎌","category":"Magic","price":2120,"stats":{"ma":75.0,"cdr":10.0,"hybridLifesteal":8.0,"mpRegen":6.0},"bonusText":"+75 Magic Power, +10% Cooldown Reduction, +8% Hybrid Lifesteal, +6 Mana Regen","passive":"Crisis: After casting a skill, the next Basic Attack within 3 seconds deals 90 (+60% Total Magic Power) extra True Damage and reduces the target's Movement Speed by 15% for 1.5 seconds (1.5 seconds cooldown).","active":null,"extraSlot":false,"passiveNames":["Crisis"]},{"en":"Steel Legplates","ja":"スチールレッグプレート","category":"Defense","price":630,"stats":{"pd":35.0},"bonusText":"+35 Physical Defense","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Swift Boots","ja":"スイフトブーツ","category":"Movement","price":720,"stats":{"msFlat":40.0,"asPct":15.0},"bonusText":"+40 Movement Speed, +15% Attack Speed","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Swift Crossbow","ja":"高速連弩","category":"Attack","price":1000,"stats":{"asPct":20.0},"bonusText":"+20% Attack Speed","passive":"Crossbow: Each Basic Attack deals 40 extra Adaptive Damage. Impulse: Basic Attacks grant 3% extra Attack Speed for 3 seconds, capped at 5 stacks.","active":null,"extraSlot":false,"passiveNames":["Crossbow","Impulse"]},{"en":"Thunder Belt","ja":"サンダーベルト","category":"Defense","price":1820,"stats":{"hp":600.0,"pd":15.0,"md":15.0,"msFlat":20.0},"bonusText":"+600 HP, +15 Physical Defense, +15 Magic Defense, +20 Movement Speed","passive":"Thunderbolt: Every 4 seconds, the next Basic Attack deals 50 (+100% Extra Physical Defense) (+100% Extra Magic Defense) extra True Damage to the target and enemies around them, and briefly slows them by 99%. Hybrid Defense permanently increases by 1 each time the attack hits an enemy hero. (This effect is reduced to 50% for Marksmen, Mages, and Assassins)","active":null,"extraSlot":false,"passiveNames":["Thunderbolt"]},{"en":"Tome of Evil","ja":"邪悪な法典","category":"Magic","price":950,"stats":{"ma":30.0,"mpRegen":2.0,"cdr":10.0},"bonusText":"+30 Magic Power, +2 Mana Regen, +10% Cooldown Reduction","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Tough Boots","ja":"タフブーツ","category":"Movement","price":720,"stats":{"msFlat":40.0,"md":18.0},"bonusText":"+40 Movement Speed, +18 Magic Defense","passive":"Fortitude: CC and Slow Duration reduced by 25%.","active":null,"extraSlot":false,"passiveNames":["Fortitude"]},{"en":"Valkyrie's Shield","ja":"ヴァルキュリアブレス","category":"Defense","price":2150,"stats":{"hp":900.0,"md":48.0,"hpRegen":2.0},"bonusText":"+900 HP, +48 Magic Defense, +2 HP Regen","passive":"Shield: Upon taking Magic Damage from enemy hero skills or Basic Attacks, reduces Magic Damage taken by 25% for 3 seconds (including the damage that triggers the effect)s. Regains this effect 5 seconds after leaving combat.","active":null,"extraSlot":false,"passiveNames":["Shield"]},{"en":"Vampire Mallet","ja":"ヴァンパイアハンマー","category":"Attack","price":400,"stats":{"pa":8.0,"lifesteal":8.0},"bonusText":"+8 Physical Attack, +8% Lifesteal","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"Vitality Crystal","ja":"バイタリティクリスタル","category":"Defense","price":300,"stats":{"hp":230.0},"bonusText":"+230 HP","passive":null,"active":null,"extraSlot":false,"passiveNames":[]},{"en":"War Axe","ja":"常勝の神斧","category":"Attack","price":2100,"stats":{"pa":35.0,"hp":400.0,"cdr":10.0,"hybridLifesteal":8.0},"bonusText":"+35 Physical Attack, +400 HP, +10% Cooldown Reduction, +8% Hybrid Lifesteal","passive":"Fighting Spirit: Attacks grants 12 extra Physical Attack per second for 4 seconds, up to 6 stacks. Deals 10% extra True Damage based on the damage dealt (no damage reduction counted) at full stacks. (Marksmen, Mages, and Supports only receive 50% of these stacked effects.)","active":null,"extraSlot":false,"passiveNames":["Fighting Spirit"]},{"en":"Warrior Boots","ja":"ウォリアーブーツ","category":"Movement","price":720,"stats":{"msFlat":40.0,"pd":18.0},"bonusText":"+40 Movement Speed, +18 Physical Defense","passive":"Valor: Gains 4 extra Physical Defense for 3 seconds when taking Physical Damage, up to 20.","active":null,"extraSlot":false,"passiveNames":["Valor"]},{"en":"Wind of Nature","ja":"ナチュラルウィンド","category":"Attack","price":1910,"stats":{"pa":30.0,"asPct":20.0,"lifesteal":10.0},"bonusText":"+30 Physical Attack, +20% Attack Speed, +10% Lifesteal","passive":null,"active":"Wind Chant: Become immune to all Physical Damage for 2 seconds (duration is halved if Main Role is not Marksman; 90 seconds cooldown).","extraSlot":false,"passiveNames":[]},{"en":"Windtalker","ja":"ウィンドテラー","category":"Attack","price":1880,"stats":{"asPct":35.0,"critChance":20.0,"msFlat":20.0},"bonusText":"+35% Attack Speed, +20% Crit Chance, +20 Movement Speed","passive":"Typhoon: Every 5–2 seconds (reduced by 0.2 seconds for each Basic Attack), the next Basic Attack will hit up to 3 enemy units for 150–362 Magic Damage. (This attack can Crit and the damage increases to 200% against Minions.)","active":null,"extraSlot":false,"passiveNames":["Typhoon"]},{"en":"Winter Crown","ja":"ウィンタークラウン","category":"Attack & Magic","price":1910,"stats":{"adaptiveAtk":45.0,"hp":400.0,"cdr":5.0},"bonusText":"+45 Adaptive Attack, +400 HP, +5% Cooldown Reduction","passive":null,"active":"Frozen: Becomes frozen, untargetable, and immune to damage for 2 seconds (100 seconds cooldown). Cannot move or cast skills while frozen, but skills already cast won't be interrupted.","extraSlot":false,"passiveNames":[]},{"en":"Wishing Lantern","ja":"ウィッシュランタン","category":"Magic","price":2250,"stats":{"ma":75.0,"mp":400.0,"cdr":10.0},"bonusText":"+75 Magic Power, +400 Mana, +10% Cooldown Reduction","passive":"Butterfly Goddess: For every 900 Magic Damage dealt to an enemy hero (calculated before Damage Reduction), a Butterfly Goddess is summoned to attack the enemy hero, dealing Magic Damage equal to 8% of their Current HP.","active":null,"extraSlot":false,"passiveNames":["Butterfly Goddess"]}],"emblems":[{"en":"Common","ja":"共通","stats":{"hybridRegen":12,"hp":275,"adaptiveAtk":22}},{"en":"Tank","ja":"タンク","stats":{"hp":500,"hybridDef":10,"hpRegen":4}},{"en":"Assassin","ja":"アサシン","stats":{"adaptivePen":14,"adaptiveAtk":10,"msPct":3}},{"en":"Mage","ja":"メイジ","stats":{"ma":30,"cdr":5,"magicPenFlat":8}},{"en":"Fighter","ja":"ファイター","stats":{"hybridLifesteal":10,"adaptiveAtk":16,"hybridDef":8}},{"en":"Support","ja":"サポート","stats":{"healingEffect":12,"cdr":10,"msPct":6}},{"en":"Marksman","ja":"ハンター","stats":{"asPct":15,"adaptiveAtk":16,"adaptivePenPct":10}}],"talents":[{"tier":1,"en":"Thrill","stats":{"adaptiveAtk":16},"desc":"適応攻撃+16","ja":"衝撃"},{"tier":1,"en":"Rupture","stats":{"adaptivePen":5},"desc":"適応貫通+5","ja":"引裂"},{"tier":1,"en":"Agility","stats":{"msPct":4},"desc":"移動速度+4%","ja":"俊敏"},{"tier":1,"en":"Inspire","stats":{"cdr":5,"mpRegen":2},"desc":"CD短縮+5%、MP回復+2","ja":"啓発"},{"tier":1,"en":"Swift","stats":{"asPct":10},"desc":"攻撃速度+10%","ja":"迅速"},{"tier":1,"en":"Fatal","stats":{"critChance":5,"critDamage":5},"desc":"クリ率+5%、クリダメ+5%（スクショ確認2026-12-24）","ja":"致命"},{"tier":1,"en":"Vitality","stats":{"hp":225},"desc":"HP+225","ja":"活力"},{"tier":1,"en":"Firmness","stats":{"hybridDef":8},"desc":"混合防御+8（スクショ確認2026-12-24）","ja":"頑丈"},{"tier":2,"en":"Wilderness Blessing","stats":{},"desc":"ジャングル/川で移動速度+10%（戦闘中は半減、条件付き・合算対象外）","ja":"山野の主"},{"tier":2,"en":"Seasoned Hunter","stats":{},"desc":"ロード/タートルへのダメージ+15%（通常モンスターは半減、条件付き）","ja":"魔物の天敵"},{"tier":2,"en":"Bargain Hunter","stats":{},"desc":"装備価格95%（価格表示に反映可）","ja":"バーゲンハンター"},{"tier":2,"en":"Festival of Blood","stats":{"spellVamp":6},"desc":"スキル吸収+6%、キル/アシストごとに+0.5%、最大12スタック","ja":"ブラッディディナー"},{"tier":2,"en":"Weapon Master","stats":{},"desc":"基礎+追加の合計物理・魔法攻撃×1.08（仕様未確定・注記参照）","weaponMasterPct":8,"ja":"武器マスター"},{"tier":2,"en":"Master Assassin","stats":{},"desc":"近くに敵1体のみのときダメージ+7%（条件付きトグル）","condDmgPct":7,"ja":"マスターアサシン"},{"tier":2,"en":"Tenacity","stats":{},"desc":"HP50%未満でダメージ軽減+5%（トグルで指定）","ja":"強靭","condDmgReductionPct":5},{"tier":2,"en":"Pull Yourself Together","stats":{},"desc":"バトルスキルとアクティブ装備のCD12%短縮、キル/アシストごとに+1%、最大8スタック（合算対象外）","ja":"起死回生"},{"tier":3,"en":"Impure Rage","stats":{},"desc":"スキル命中で対象最大HP4%の適応ダメージ（追加ダメージとして別表示可）","ja":"不純な怒り"},{"tier":3,"en":"Concussive Blast","stats":{},"desc":"通常攻撃後に100+最大HP8%の魔法ダメージ（条件付き・未合算）","ja":"強震撃"},{"tier":3,"en":"Lethal Ignition","stats":{},"desc":"条件達成で162-750適応ダメージ（レベル依存、別表示可）","ja":"リーサルイグニッション"},{"tier":3,"en":"Killing Spree","stats":{},"desc":"HP30%未満の敵へのダメージで回復＆加速（条件付き・未合算）","ja":"殺戮の狂宴"},{"tier":3,"en":"Quantum Charge","stats":{},"desc":"通常攻撃で移動速度+30%・HP回復（合算対象外）","ja":"クアンタムチャージ"},{"tier":3,"en":"Brave Smite","stats":{},"desc":"スキル命中で最大HP5%回復（合算対象外）","ja":"ブレイブスマッシュ"},{"tier":3,"en":"War Cry","stats":{},"desc":"3回命中後、全ダメージ+8%（条件付きトグル）","condDmgPct":8,"ja":"ウォークライ"},{"tier":3,"en":"Weakness Finder","stats":{},"desc":"通常攻撃でスロウ・攻速低下（合算対象外）","ja":"弱点分析"},{"tier":3,"en":"Focusing Mark","stats":{},"desc":"味方の対象へのダメージ+6%（条件付き）","condDmgPct":6,"ja":"フォーカスマーク"},{"tier":3,"en":"Temporal Reign","stats":{},"desc":"ウルト後に他スキルCD短縮（合算対象外）","ja":"テンポラリーレイン"}]};
+var HEROES = DATA.heroes, ITEMS = DATA.items, EMBLEMS = DATA.emblems, TALENTS = DATA.talents;
+
+/* ユニークパッシブ分のステータス（重複時は1回だけ数える） */
+var UNIQUE_STAT = {
+  "Berserker's Fury": ["critDamage", 30, "Doom"],
+  "Blade Armor": ["critDamageReduction", 20, "Bladed Armor"],
+  "Blade of the Heptaseas": ["physPenFlat", 15, "Ambush"],
+  "Concentrated Energy": ["hybridLifesteal", 20, "Recharge"],
+  "Divine Glaive": ["magicPenPct", 40, "Spellbreaker"],
+  "Flask of the Oasis": ["healingEffect", 12, "Blessing"],
+  "Fury Hammer": ["physPenFlat", 12, "Fury Hammer"],
+  "Genius Wand": ["magicPenFlat", 10, "Magic"],
+  "Haas' Claws": ["lifesteal", 20, "Frenzy"],
+  "Hunter Strike": ["physPenFlat", 15, "Retribution"],
+  "Malefic Gun": ["physPenPct", 30, "Armor Buster"],
+  "Malefic Roar": ["physPenPct", 30, "Armor Buster"]
+};
+var POTIONS = {"Magic Potion":1,"Power Potion":1,"Rock Potion":1};
+
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+function fmt(n,d){
+  if(n==null||!isFinite(n)) return "—";
+  if(d==null) d = (Math.abs(n%1)>0.0001)?1:0;
+  var s = n.toFixed(d);
+  if(s.indexOf(".")>=0) s = s.replace(/0+$/,"").replace(/\.$/,"");
+  return Number(s).toLocaleString("ja-JP",{maximumFractionDigits:d});
+}
+function norm(s){
+  return String(s||"").toLowerCase().replace(/[\s　]/g,"")
+    .replace(/[ァ-ヶ]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0x60);});
+}
+function heroIdx(en){for(var i=0;i<HEROES.length;i++) if(HEROES[i].en===en) return i; return 0;}
+
+function defaultSide(heroEn){
+  return {hero:heroIdx(heroEn), level:15, items:[-1,-1,-1,-1,-1,-1], extraItem:-1,
+    emblem:-1, talents:{1:-1,2:-1,3:-1}, jungleStacks:0, jungleType:"atk", roam:"none",
+    cond:{despair:false,holy:false,golden:false,brute:0,waraxe:0,clock:0,festival:0}};
+}
+var state = {atk:defaultSide("Layla"), def:defaultSide("Lolita"), mode:"basic", dmgCond:{}};
+
+/* ---------- ステータス合算 ---------- */
+function baseStats(hero, level){
+  var g=hero.growth, b=hero.lv1, b15=hero.lv15, t=level-1, u=t/14;
+  return {
+    hp:b.hp+g.hp*t, mp:b.mp+g.mp*t, pa:b.pa+g.pa*t, ma:b.ma+g.ma*t,
+    pd:b.pd+g.pd*t, md:b.md+g.md*t, as:b.as+g.as*t, asLv1:b.as,
+    hpRegen:b.hpRegen+g.hpRegen*t,
+    mpRegen:b.mpRegen+(b15.mpRegen-b.mpRegen)*u,
+    ms:b.ms+(b15.ms-b.ms)*u, range:b.range+(b15.range-b.range)*u
+  };
+}
+function itemStatsAt(item, level){
+  var s={}, k;
+  for(k in item.stats) s[k]=item.stats[k];
+  if(item.levelScaling){
+    for(k in item.levelScaling){
+      var ls=item.levelScaling[k];
+      s[k]=ls[0]+ls[1]*level;
+    }
+  }
+  return s;
+}
+function computeSide(side){
+  var hero=HEROES[side.hero], base=baseStats(hero, side.level);
+  var extra={}, warnings=[];
+  function add(stats, sign){
+    for(var k in stats) extra[k]=(extra[k]||0)+(sign||1)*stats[k];
+  }
+  var equipped=[];
+  side.items.forEach(function(i){ if(i>=0) equipped.push(ITEMS[i]); });
+  if(side.extraItem>=0) equipped.push(ITEMS[side.extraItem]);
+
+  var seenUnique={}, seenPassive={}, potionUsed=false, price=0;
+  equipped.forEach(function(item){
+    if(item.price) price+=item.price;
+    if(POTIONS[item.en]){
+      if(potionUsed){ warnings.push("ポーションは同時1つまでです。「"+item.ja+"」は合算していません。"); return; }
+      potionUsed=true;
+    }
+    add(itemStatsAt(item, side.level));
+    var u=UNIQUE_STAT[item.en];
+    if(u){
+      if(seenUnique[u[2]]){
+        var sub={}; sub[u[0]]=u[1]; add(sub,-1);
+      } else seenUnique[u[2]]=item.en;
+    }
+    (item.passiveNames||[]).forEach(function(p){
+      if(seenPassive[p]) seenPassive[p]++;
+      else seenPassive[p]=1;
+    });
+  });
+  Object.keys(seenPassive).forEach(function(p){
+    if(seenPassive[p]>1) warnings.push("ユニークパッシブ「"+p+"」が重複しています（効果は重複しません）。");
+  });
+
+  if(side.emblem>=0) add(EMBLEMS[side.emblem].stats);
+  [1,2,3].forEach(function(tier){
+    var ti=side.talents[tier];
+    if(ti>=0) add(TALENTS[ti].stats||{});
+  });
+  /* ブレッシング */
+  if(side.jungleStacks>0){
+    if(side.jungleType==="hp") add({hp:25*side.jungleStacks});
+    else add({adaptiveAtk:2*side.jungleStacks});
+  }
+  if(side.roam==="encourage") add({hybridDef:20});
+  /* 条件付きスタック */
+  var has=function(en){return equipped.some(function(i){return i.en===en;});};
+  if(has("Brute Force Breastplate") && side.cond.brute>0)
+    add({adaptiveAtk:8*side.cond.brute, msPct:2*side.cond.brute});
+  if(has("War Axe") && side.cond.waraxe>0) add({pa:12*side.cond.waraxe});
+  if(has("Clock of Destiny") && side.cond.clock>0)
+    add({hybridDef:(4.5+0.5*side.level)*side.cond.clock});
+  var fest=TALENTS[side.talents[2]];
+  if(fest && fest.en==="Festival of Blood" && side.cond.festival>0)
+    add({spellVamp:0.5*Math.min(12,side.cond.festival)});
+
+  /* 混合系を展開 */
+  if(extra.hybridDef){ extra.pd=(extra.pd||0)+extra.hybridDef; extra.md=(extra.md||0)+extra.hybridDef; }
+  if(extra.hybridRegen){ extra.hpRegen=(extra.hpRegen||0)+extra.hybridRegen; extra.mpRegen=(extra.mpRegen||0)+extra.hybridRegen; }
+  if(extra.hybridLifesteal){
+    extra.lifesteal=(extra.lifesteal||0)+extra.hybridLifesteal;
+    extra.spellVamp=(extra.spellVamp||0)+extra.hybridLifesteal;
+  }
+  /* 適応変換（追加物攻 vs 追加魔攻、同値は物理） */
+  var exPa=extra.pa||0, exMa=extra.ma||0;
+  var adaptiveSide = exMa>exPa ? "magic" : "phys";
+  var adaptiveAtk=extra.adaptiveAtk||0, adaptivePen=extra.adaptivePen||0, adaptivePenPct=extra.adaptivePenPct||0;
+  if(adaptiveSide==="phys"){
+    extra.pa=exPa+adaptiveAtk;
+    extra.physPenFlat=(extra.physPenFlat||0)+adaptivePen;
+    extra.physPenPct=(extra.physPenPct||0)+adaptivePenPct;
+  }else{
+    extra.ma=exMa+adaptiveAtk;
+    extra.magicPenFlat=(extra.magicPenFlat||0)+adaptivePen;
+    extra.magicPenPct=(extra.magicPenPct||0)+adaptivePenPct;
+  }
+  /* 攻撃速度（如意棒の変換） */
+  var critChance=extra.critChance||0, asPct=extra.asPct||0;
+  if(has("Golden Staff") && side.cond.golden){
+    asPct+=critChance; critChance=0;
+  }
+  /* 合計 */
+  var total={};
+  total.hp=base.hp+(extra.hp||0);
+  total.mp=base.mp+(extra.mp||0);
+  total.pd=base.pd+(extra.pd||0);
+  total.md=base.md+(extra.md||0);
+  total.hpRegen=base.hpRegen+(extra.hpRegen||0);
+  total.mpRegen=base.mpRegen+(extra.mpRegen||0);
+  var paTotal=base.pa+(extra.pa||0), maTotal=base.ma+(extra.ma||0);
+  var wm = TALENTS[side.talents[2]] && TALENTS[side.talents[2]].en==="Weapon Master";
+  var multNotes=[];
+  if(wm){ paTotal*=1.08; maTotal*=1.08; multNotes.push("武器マスター×1.08"); }
+  if(has("Flower of Hope")){
+    if(adaptiveSide==="phys") paTotal*=1.05; else maTotal*=1.05;
+    multNotes.push("希望の花×1.05");
+  }
+  if(has("Blade of Despair") && side.cond.despair){ paTotal*=1.25; multNotes.push("ディスペア×1.25"); }
+  var holyPct=20+side.level;
+  if(has("Holy Crystal") && side.cond.holy){ maTotal*=(1+holyPct/100); multNotes.push("レリック×"+fmt(1+holyPct/100,2)); }
+  total.pa=paTotal; total.ma=maTotal;
+  total.as=base.as + base.asLv1*asPct/100;
+  total.ms=(base.ms+(extra.msFlat||0))*(1+(extra.msPct||0)/100);
+  total.critChance=Math.min(100,critChance);
+  total.critDamage=200+(extra.critDamage||0);
+  var cdrRaw=extra.cdr||0;
+  var cdrCap=has("Enchanted Talisman")?45:40;
+  total.cdr=Math.min(cdrCap,cdrRaw);
+  total.range=base.range;
+
+  return {hero:hero, base:base, extra:extra, total:total, equipped:equipped,
+    warnings:warnings, price:price, adaptiveSide:adaptiveSide,
+    adaptiveAtk:adaptiveAtk, adaptivePen:adaptivePen, adaptivePenPct:adaptivePenPct,
+    asPct:asPct, cdrRaw:cdrRaw, cdrCap:cdrCap, holyPct:holyPct,
+    multNotes:multNotes, has:has,
+    bargain: !!(TALENTS[side.talents[2]] && TALENTS[side.talents[2]].en==="Bargain Hunter")};
+}
+
+/* ---------- パネルUI（入力要素は一度だけ作る） ---------- */
+function talentOptions(tier){
+  var html='<option value="-1">なし</option>';
+  TALENTS.forEach(function(t,i){
+    if(t.tier===tier) html+='<option value="'+i+'">'+esc(t.ja)+'（'+esc(t.en)+'）</option>';
+  });
+  return html;
+}
+function buildPanel(key, title){
+  var el=document.getElementById("panel-"+key);
+  var slots="";
+  for(var i=0;i<6;i++){
+    slots+='<div class="slot"><span class="num">'+(i+1)+'</span>'
+      +'<div class="search"><input type="text" data-search="item" data-side="'+key+'" data-slot="'+i+'" placeholder="装備を検索（和名・英名）" autocomplete="off">'
+      +'<div class="dropdown"></div></div>'
+      +'<span class="price" id="'+key+'-price-'+i+'"></span>'
+      +'<button type="button" class="clear" data-clear="'+key+':'+i+'" aria-label="装備を外す">×</button></div>';
+  }
+  var extraOpts='<option value="-1">なし</option>';
+  ITEMS.forEach(function(it,i){ if(it.extraSlot) extraOpts+='<option value="'+i+'">'+esc(it.ja)+'（'+esc(it.en)+'）</option>'; });
+  var embOpts='<option value="-1">なし</option>';
+  EMBLEMS.forEach(function(e,i){ embOpts+='<option value="'+i+'">'+esc(e.ja)+'（'+esc(e.en)+'）</option>'; });
+
+  el.innerHTML =
+    '<h2>'+title+'</h2>'
+    +'<div class="row"><div><label class="f">ヒーロー</label>'
+    +'<div class="search"><input type="text" data-search="hero" data-side="'+key+'" placeholder="和名・ひらがな・英名で検索" autocomplete="off">'
+    +'<div class="dropdown"></div></div></div>'
+    +'<div class="narrow"><label class="f">レベル</label><input type="number" id="'+key+'-levelNum" min="1" max="15" value="15"></div></div>'
+    +'<input type="range" id="'+key+'-levelRange" min="1" max="15" step="1" value="15" aria-label="レベル">'
+    +'<h3>装備（6枠・同じ装備の複数選択可）</h3>'+slots
+    +'<div class="row"><div><label class="f">追加枠（価格なし装備）</label><select id="'+key+'-extraItem">'+extraOpts+'</select></div></div>'
+    +'<div class="price-total" id="'+key+'-priceTotal"></div>'
+    +'<h3>エンブレム・タレント（最大レベル前提）</h3>'
+    +'<div class="row"><div><label class="f">エンブレム</label><select id="'+key+'-emblem">'+embOpts+'</select></div></div>'
+    +'<div class="desc" id="'+key+'-emblemDesc"></div>'
+    +'<div class="row" style="margin-top:8px"><div><label class="f">第1層タレント</label><select id="'+key+'-talent1">'+talentOptions(1)+'</select></div>'
+    +'<div><label class="f">第2層タレント</label><select id="'+key+'-talent2">'+talentOptions(2)+'</select></div></div>'
+    +'<div class="row" style="margin-top:8px"><div><label class="f">コアタレント</label><select id="'+key+'-talent3">'+talentOptions(3)+'</select></div></div>'
+    +'<div class="desc" id="'+key+'-talentDesc"></div>'
+    +'<h3>ブレッシング</h3>'
+    +'<div class="row"><div><label class="f">ジャングル スタック（0〜40）</label><input type="number" id="'+key+'-jungleStacks" min="0" max="40" value="0"></div>'
+    +'<div><label class="f">ジャングル効果</label><select id="'+key+'-jungleType">'
+    +'<option value="atk">適応攻撃+2／スタック</option><option value="hp">最大HP+25／スタック（タンク・サポート）</option></select></div></div>'
+    +'<div class="row" style="margin-top:8px"><div><label class="f">ローム</label><select id="'+key+'-roam">'
+    +'<option value="none">なし</option><option value="encourage">Encourage（混合防御+20）</option>'
+    +'<option value="favor">Favor（条件付き回復）</option><option value="conceal">Conceal（アクティブ）</option>'
+    +'<option value="direhit">Dire Hit（条件付き真ダメージ）</option></select></div></div>'
+    +'<div id="'+key+'-condWrap"></div>'
+    +'<h3>合計ステータス</h3><div class="stats" id="'+key+'-stats"></div>'
+    +'<div id="'+key+'-notes"></div>'
+    +'<details class="passives"><summary>装備パッシブ／アクティブ説明（条件付きは自動合算しません）</summary>'
+    +'<div id="'+key+'-passives"></div></details>';
+}
+buildPanel("atk","⚔ 攻撃側");
+buildPanel("def","🛡 防御側");
+
+/* ---------- 検索（IME変換中は再描画しない） ---------- */
+var composing=false;
+document.addEventListener("compositionstart",function(){composing=true;});
+document.addEventListener("compositionend",function(e){
+  composing=false;
+  if(e.target && e.target.dataset && e.target.dataset.search) showDropdown(e.target);
+});
+function searchCandidates(kind, q){
+  var nq=norm(q), out=[];
+  if(kind==="hero"){
+    HEROES.forEach(function(h,i){
+      if(!nq || norm(h.ja).indexOf(nq)>=0 || norm(h.en).indexOf(nq)>=0)
+        out.push({idx:i, label:h.ja, sub:h.en});
+    });
+  }else{
+    ITEMS.forEach(function(it,i){
+      if(it.extraSlot) return;
+      if(!nq || norm(it.ja).indexOf(nq)>=0 || norm(it.en).indexOf(nq)>=0)
+        out.push({idx:i, label:it.ja, sub:it.en+(it.price?" ・ "+it.price.toLocaleString()+"G":"")});
+    });
+  }
+  return out.slice(0,40);
+}
+function showDropdown(input){
+  var dd=input.parentElement.querySelector(".dropdown");
+  var kind=input.dataset.search;
+  var cands=searchCandidates(kind, input.value===selectedLabel(input)?"":input.value);
+  if(!cands.length){ dd.innerHTML='<div class="none">候補がありません</div>'; }
+  else{
+    dd.innerHTML=cands.map(function(c){
+      return '<button type="button" data-pick="'+c.idx+'"><span>'+esc(c.label)+'</span><span class="en">'+esc(c.sub)+'</span></button>';
+    }).join("");
+    Array.prototype.forEach.call(dd.querySelectorAll("[data-pick]"),function(btn){
+      btn.addEventListener("mousedown",function(ev){
+        ev.preventDefault();
+        pick(input, Number(btn.dataset.pick));
+      });
+    });
+  }
+  dd.classList.add("open");
+}
+function selectedLabel(input){
+  var side=state[input.dataset.side];
+  if(input.dataset.search==="hero") return HEROES[side.hero].ja;
+  var idx=side.items[Number(input.dataset.slot)];
+  return idx>=0?ITEMS[idx].ja:"";
+}
+function pick(input, idx){
+  var side=state[input.dataset.side];
+  if(input.dataset.search==="hero"){ side.hero=idx; input.value=HEROES[idx].ja; }
+  else{ side.items[Number(input.dataset.slot)]=idx; input.value=ITEMS[idx].ja; }
+  input.parentElement.querySelector(".dropdown").classList.remove("open");
+  render();
+}
+document.querySelectorAll("[data-search]").forEach(function(input){
+  input.addEventListener("focus",function(){ if(!composing) showDropdown(input); });
+  input.addEventListener("input",function(){ if(!composing) showDropdown(input); });
+  input.addEventListener("blur",function(){
+    var dd=input.parentElement.querySelector(".dropdown");
+    setTimeout(function(){
+      dd.classList.remove("open");
+      input.value=selectedLabel(input);
+    },150);
+  });
+});
+document.querySelectorAll("[data-clear]").forEach(function(btn){
+  btn.addEventListener("click",function(){
+    var p=btn.dataset.clear.split(":");
+    state[p[0]].items[Number(p[1])]=-1;
+    var input=document.querySelector('[data-search="item"][data-side="'+p[0]+'"][data-slot="'+p[1]+'"]');
+    input.value="";
+    render();
+  });
+});
+
+/* ---------- その他入力 ---------- */
+["atk","def"].forEach(function(key){
+  var side=state[key];
+  var lvNum=document.getElementById(key+"-levelNum"), lvRange=document.getElementById(key+"-levelRange");
+  function setLevel(v){
+    v=Math.max(1,Math.min(15,Math.round(Number(v)||1)));
+    side.level=v; lvNum.value=v; lvRange.value=v; render();
+  }
+  lvNum.addEventListener("input",function(){ setLevel(lvNum.value); });
+  lvRange.addEventListener("input",function(){ setLevel(lvRange.value); });
+  document.getElementById(key+"-extraItem").addEventListener("change",function(e){ side.extraItem=Number(e.target.value); render(); });
+  document.getElementById(key+"-emblem").addEventListener("change",function(e){ side.emblem=Number(e.target.value); render(); });
+  [1,2,3].forEach(function(tier){
+    document.getElementById(key+"-talent"+tier).addEventListener("change",function(e){
+      side.talents[tier]=Number(e.target.value); render();
+    });
+  });
+  document.getElementById(key+"-jungleStacks").addEventListener("input",function(e){
+    side.jungleStacks=Math.max(0,Math.min(40,Number(e.target.value)||0)); render();
+  });
+  document.getElementById(key+"-jungleType").addEventListener("change",function(e){ side.jungleType=e.target.value; render(); });
+  document.getElementById(key+"-roam").addEventListener("change",function(e){ side.roam=e.target.value; render(); });
+});
+document.getElementById("swapBtn").addEventListener("click",function(){
+  var t=state.atk; state.atk=state.def; state.def=t;
+  syncInputs(); render();
+});
+function syncInputs(){
+  ["atk","def"].forEach(function(key){
+    var side=state[key];
+    document.querySelector('[data-search="hero"][data-side="'+key+'"]').value=HEROES[side.hero].ja;
+    side.items.forEach(function(idx,i){
+      document.querySelector('[data-search="item"][data-side="'+key+'"][data-slot="'+i+'"]').value=idx>=0?ITEMS[idx].ja:"";
+    });
+    document.getElementById(key+"-levelNum").value=side.level;
+    document.getElementById(key+"-levelRange").value=side.level;
+    document.getElementById(key+"-extraItem").value=side.extraItem;
+    document.getElementById(key+"-emblem").value=side.emblem;
+    [1,2,3].forEach(function(tier){ document.getElementById(key+"-talent"+tier).value=side.talents[tier]; });
+    document.getElementById(key+"-jungleStacks").value=side.jungleStacks;
+    document.getElementById(key+"-jungleType").value=side.jungleType;
+    document.getElementById(key+"-roam").value=side.roam;
+  });
+}
+
+/* ---------- 条件付きトグル（装備構成が変わった時だけ作り直す） ---------- */
+var condSignature={atk:"",def:""};
+function renderCond(key, calc){
+  var side=state[key];
+  var items=[];
+  if(calc.has("Blade of Despair")) items.push({type:"check",id:"despair",label:"ディスペアブレイド発動（物理攻撃+25%）"});
+  if(calc.has("Holy Crystal")) items.push({type:"check",id:"holy",label:"ガーディアンレリック（魔法攻撃+"+calc.holyPct+"%）"});
+  if(calc.has("Golden Staff")) items.push({type:"check",id:"golden",label:"如意棒：クリ率を攻撃速度に変換"});
+  if(calc.has("Brute Force Breastplate")) items.push({type:"stack",id:"brute",max:6,label:"ブレストプレート スタック（適応攻撃+8・移動+2%／層）"});
+  if(calc.has("War Axe")) items.push({type:"stack",id:"waraxe",max:6,label:"常勝の神斧 スタック（物理攻撃+12／層）"});
+  if(calc.has("Clock of Destiny")) items.push({type:"stack",id:"clock",max:6,label:"デスティニー スタック（混合防御+"+fmt(4.5+0.5*side.level)+"／層）"});
+  var fest=TALENTS[side.talents[2]];
+  if(fest && fest.en==="Festival of Blood") items.push({type:"stack",id:"festival",max:12,label:"ブラッディディナー スタック（スキル吸収+0.5%／層）"});
+  var sig=items.map(function(i){return i.id+":"+i.label;}).join("|");
+  if(sig===condSignature[key]) return;
+  condSignature[key]=sig;
+  var wrap=document.getElementById(key+"-condWrap");
+  if(!items.length){ wrap.innerHTML=""; return; }
+  wrap.innerHTML='<h3>条件付きパッシブ</h3><div class="cond">'+items.map(function(it){
+    if(it.type==="check")
+      return '<label><input type="checkbox" data-cond="'+key+':'+it.id+'"'+(side.cond[it.id]?" checked":"")+'><span class="grow">'+esc(it.label)+'</span></label>';
+    return '<label><span class="grow">'+esc(it.label)+'</span><input type="number" min="0" max="'+it.max+'" value="'+side.cond[it.id]+'" data-condstack="'+key+':'+it.id+'"></label>';
+  }).join("")+'</div>';
+  wrap.querySelectorAll("[data-cond]").forEach(function(cb){
+    cb.addEventListener("change",function(){
+      var p=cb.dataset.cond.split(":"); state[p[0]].cond[p[1]]=cb.checked; render();
+    });
+  });
+  wrap.querySelectorAll("[data-condstack]").forEach(function(inp){
+    inp.addEventListener("input",function(){
+      var p=inp.dataset.condstack.split(":");
+      state[p[0]].cond[p[1]]=Math.max(0,Number(inp.value)||0); render();
+    });
+  });
+}
+
+/* ---------- ステータス表示 ---------- */
+function statRow(label, total, extraVal, suffix, digits){
+  var plus="";
+  if(extraVal!=null && Math.abs(extraVal)>0.0001)
+    plus=' <span class="plus">('+(extraVal>0?"+":"")+fmt(extraVal,digits)+')</span>';
+  return '<div class="stat"><span class="k">'+label+'</span><span class="v">'+fmt(total,digits)+(suffix||"")+plus+'</span></div>';
+}
+function renderSide(key, calc){
+  var side=state[key], e=calc.extra, t=calc.total, b=calc.base;
+  var rows="";
+  rows+=statRow("HP",t.hp,e.hp||0);
+  rows+=statRow("MP",t.mp,e.mp||0);
+  rows+=statRow("物理攻撃",t.pa,t.pa-b.pa);
+  rows+=statRow("魔法攻撃",t.ma,t.ma-b.ma);
+  rows+=statRow("物理防御",t.pd,e.pd||0);
+  rows+=statRow("魔法防御",t.md,e.md||0);
+  rows+=statRow("攻撃速度",t.as,calc.asPct?calc.asPct:null,"",2);
+  if(calc.asPct) rows=rows.replace("("+fmt(calc.asPct)+")","(+"+fmt(calc.asPct)+"%)");
+  rows+=statRow("移動速度",t.ms,t.ms-b.ms);
+  rows+=statRow("クリ率",t.critChance,null,"%");
+  rows+=statRow("クリダメ",t.critDamage,e.critDamage||0,"%");
+  rows+=statRow("CD短縮",t.cdr,null,"%");
+  rows+=statRow("物理貫通",e.physPenFlat||0,null);
+  rows+=statRow("物理貫通%",e.physPenPct||0,null,"%");
+  rows+=statRow("魔法貫通",e.magicPenFlat||0,null);
+  rows+=statRow("魔法貫通%",e.magicPenPct||0,null,"%");
+  if(e.lifesteal) rows+=statRow("物理吸収",e.lifesteal,null,"%");
+  if(e.spellVamp) rows+=statRow("スキル吸収",e.spellVamp,null,"%");
+  rows+=statRow("HP回復",t.hpRegen,e.hpRegen||0,"",1);
+  rows+=statRow("MP回復",t.mpRegen,e.mpRegen||0,"",1);
+  if(e.healingEffect) rows+=statRow("回復効果",e.healingEffect,null,"%");
+  if(e.slowReduction) rows+=statRow("スロウ軽減",e.slowReduction,null,"%");
+  if(e.critDamageReduction) rows+=statRow("クリダメ軽減",e.critDamageReduction,null,"%");
+  rows+=statRow("通常攻撃範囲",t.range,null,"",1);
+  document.getElementById(key+"-stats").innerHTML=rows;
+
+  var notes=[];
+  if(calc.adaptiveAtk||calc.adaptivePen||calc.adaptivePenPct){
+    var parts=[];
+    if(calc.adaptiveAtk) parts.push("適応攻撃+"+fmt(calc.adaptiveAtk));
+    if(calc.adaptivePen) parts.push("適応貫通+"+fmt(calc.adaptivePen));
+    if(calc.adaptivePenPct) parts.push("適応貫通+"+fmt(calc.adaptivePenPct)+"%");
+    notes.push(parts.join("・")+" → "+(calc.adaptiveSide==="phys"?"物理":"魔法")+"側へ変換");
+  }
+  if(calc.multNotes.length) notes.push("倍率: "+calc.multNotes.join("、"));
+  if(calc.cdrRaw>calc.cdrCap) notes.push("CD短縮は上限"+calc.cdrCap+"%で頭打ち（合計"+fmt(calc.cdrRaw)+"%、超過"+fmt(calc.cdrRaw-calc.cdrCap)+"%）");
+  if(side.roam==="favor") notes.push("ローム Favor: 15秒ごと回復/シールド時に最低HPの味方を追加で400回復（条件付き・未合算）");
+  if(side.roam==="conceal") notes.push("ローム Conceal: アクティブでカモフラージュ+移動速度40%（未合算）");
+  if(side.roam==="direhit") notes.push("ローム Dire Hit: スタックで移動速度上昇、20以上で次の命中が真ダメージ（未合算）");
+  var html=notes.length?'<p class="note">'+notes.map(esc).join("<br>")+'</p>':"";
+  calc.warnings.forEach(function(w){ html+='<div class="warn">'+esc(w)+'</div>'; });
+  document.getElementById(key+"-notes").innerHTML=html;
+
+  side.items.forEach(function(idx,i){
+    document.getElementById(key+"-price-"+i).textContent=
+      idx>=0 && ITEMS[idx].price ? ITEMS[idx].price.toLocaleString()+"G" : "";
+  });
+  var pt="装備価格合計 <b>"+calc.price.toLocaleString()+"G</b>";
+  if(calc.bargain) pt+="（バーゲンハンター適用で <b>"+Math.round(calc.price*0.95).toLocaleString()+"G</b>）";
+  document.getElementById(key+"-priceTotal").innerHTML=pt;
+
+  var emb=side.emblem>=0?EMBLEMS[side.emblem]:null;
+  document.getElementById(key+"-emblemDesc").textContent=emb?
+    Object.keys(emb.stats).map(function(k){return statLabel(k)+"+"+emb.stats[k]+(isPct(k)?"%":"");}).join("、"):"";
+  var tdesc=[];
+  [1,2,3].forEach(function(tier){
+    var ti=side.talents[tier];
+    if(ti>=0) tdesc.push(TALENTS[ti].ja+": "+TALENTS[ti].desc);
+  });
+  document.getElementById(key+"-talentDesc").textContent=tdesc.join(" ／ ");
+
+  var pass=calc.equipped.map(function(it){
+    var txt="";
+    if(it.bonusText) txt+='<div>'+esc(it.bonusText)+'</div>';
+    if(it.passive) txt+='<div>'+esc(it.passive)+'</div>';
+    if(it.active) txt+='<div>アクティブ: '+esc(it.active)+'</div>';
+    if(!txt) txt='<div>パッシブなし</div>';
+    return '<div class="passive"><b>'+esc(it.ja)+'</b> <span class="en">'+esc(it.en)+'</span>'+txt+'</div>';
+  }).join("");
+  document.getElementById(key+"-passives").innerHTML=pass||'<div class="passive">装備が選択されていません</div>';
+}
+function statLabel(k){
+  return {hp:"HP",mp:"MP",pa:"物理攻撃",ma:"魔法攻撃",pd:"物理防御",md:"魔法防御",
+    adaptiveAtk:"適応攻撃",adaptivePen:"適応貫通",adaptivePenPct:"適応貫通",
+    hybridDef:"混合防御",hybridRegen:"混合回復",hybridLifesteal:"混合吸収",
+    asPct:"攻撃速度",msPct:"移動速度",cdr:"CD短縮",critChance:"クリ率",critDamage:"クリダメ",
+    magicPenFlat:"魔法貫通",physPenFlat:"物理貫通",healingEffect:"回復効果",
+    hpRegen:"HP回復",mpRegen:"MP回復",lifesteal:"物理吸収",spellVamp:"スキル吸収"}[k]||k;
+}
+function isPct(k){return /Pct$/.test(k)||["cdr","critChance","critDamage","asPct","msPct","hybridLifesteal","healingEffect","lifesteal","spellVamp"].indexOf(k)>=0;}
+
+/* ---------- ダメージ計算 ---------- */
+var dmgCondSignature="";
+function renderDmgCond(atk, def){
+  var items=[];
+  var t2=TALENTS[state.atk.talents[2]], t3=TALENTS[state.atk.talents[3]];
+  var d2=TALENTS[state.def.talents[2]];
+  if(t2 && t2.en==="Master Assassin") items.push({id:"masterAssassin",label:"マスターアサシン（敵1体のみ：ダメージ+7%）"});
+  if(t3 && t3.en==="War Cry") items.push({id:"warCry",label:"ウォークライ（3回命中後：ダメージ+8%）"});
+  if(t3 && t3.en==="Focusing Mark") items.push({id:"focusingMark",label:"フォーカスマーク（味方の与ダメージ+6%）"});
+  if(atk.has("Malefic Roar")) items.push({id:"breaker",label:"スピリットシャウト Breaker（敵の物理防御1ごとに割合貫通+0.1%、最大+30%）"});
+  if(d2 && d2.en==="Tenacity") items.push({id:"tenacity",label:"強靭（防御側HP50%未満：ダメージ軽減+5%）"});
+  if(def.has("Queen's Wings")) items.push({id:"queen",label:"クイーンズウィング Demonize（防御側HP40%未満：ダメージ軽減+30%）"});
+  if(def.has("Rock Potion")) items.push({id:"rock",label:"ロックポーション（防御側：ダメージ軽減+5%）"});
+  var sig=items.map(function(i){return i.id;}).join("|");
+  if(sig===dmgCondSignature) return;
+  dmgCondSignature=sig;
+  var wrap=document.getElementById("dmgCond");
+  wrap.innerHTML=items.length?items.map(function(it){
+    return '<label><input type="checkbox" data-dmgcond="'+it.id+'"'+(state.dmgCond[it.id]?" checked":"")+'><span class="grow">'+esc(it.label)+'</span></label>';
+  }).join(""):'<p class="note" style="margin:0">該当するタレント／装備が選ばれると、ここにトグルが表示されます。</p>';
+  wrap.querySelectorAll("[data-dmgcond]").forEach(function(cb){
+    cb.addEventListener("change",function(){ state.dmgCond[cb.dataset.dmgcond]=cb.checked; render(); });
+  });
+}
+function num(id){ var v=parseFloat(document.getElementById(id).value); return isFinite(v)?v:0; }
+function numOrNull(id){ var s=document.getElementById(id).value.trim(); if(s==="") return null; var v=parseFloat(s); return isFinite(v)?v:null; }
+
+function renderDamage(atk, def){
+  var isBasic=state.mode==="basic";
+  var type=isBasic?"phys":document.getElementById("skType").value;
+  var power, powerDesc;
+  if(isBasic){
+    power=atk.total.pa;
+    powerDesc="威力 = 総物理攻撃 "+fmt(power,1);
+  }else{
+    var ref=document.getElementById("skRef").value;
+    var refVal={paTotal:atk.total.pa, paExtra:atk.total.pa-atk.base.pa,
+      maTotal:atk.total.ma, maExtra:atk.total.ma-atk.base.ma,
+      hpTotal:atk.total.hp, hpExtra:atk.total.hp-atk.base.hp}[ref];
+    var refLabel={paTotal:"総物理攻撃",paExtra:"追加物理攻撃",maTotal:"総魔法攻撃",
+      maExtra:"追加魔法攻撃",hpTotal:"最大HP",hpExtra:"追加HP"}[ref];
+    power=num("skBase")+num("skRatio")/100*refVal;
+    powerDesc="威力 = 基礎値 "+fmt(num("skBase"))+" + "+fmt(num("skRatio"))+"% × "+refLabel+" "+fmt(refVal,1)+" = "+fmt(power,1);
+  }
+  var dmgInc=num("dmgInc"), dmgRed=num("dmgRed");
+  if(state.dmgCond.masterAssassin) dmgInc+=7;
+  if(state.dmgCond.warCry) dmgInc+=8;
+  if(state.dmgCond.focusingMark) dmgInc+=6;
+  if(state.dmgCond.tenacity) dmgRed+=5;
+  if(state.dmgCond.queen) dmgRed+=30;
+  if(state.dmgCond.rock) dmgRed+=5;
+
+  var coef=1, effDef=null, finalDef=null, penPct=0, penFlat=0;
+  if(type!=="true"){
+    var defVal=type==="phys"?def.total.pd:def.total.md;
+    finalDef=(defVal+num("defFlatInc")-num("defFlatDec"))*(1+(num("defPctInc")-num("defPctDec"))/100);
+    penPct=numOrNull("penPctOver");
+    if(penPct==null) penPct=type==="phys"?(atk.extra.physPenPct||0):(atk.extra.magicPenPct||0);
+    if(type==="phys" && state.dmgCond.breaker && atk.has("Malefic Roar"))
+      penPct+=Math.min(30, Math.max(0,def.total.pd)*0.1);
+    penFlat=numOrNull("penFlatOver");
+    if(penFlat==null) penFlat=type==="phys"?(atk.extra.physPenFlat||0):(atk.extra.magicPenFlat||0);
+    var stage=finalDef;
+    if(stage>=0) stage=stage*(1-penPct/100);
+    stage=stage-penFlat-num("ignoreFlat");
+    if(stage>=0) stage=stage*(1-num("ignorePct")/100);
+    effDef=Math.max(stage,-60);
+    coef=120/(120+effDef);
+  }
+  var dmg=power*coef*(1+(dmgInc-dmgRed)/100)+num("flatUp")-num("flatDown");
+
+  var critDmg=null, expected=null, dps=null;
+  if(isBasic){
+    critDmg=power*(atk.total.critDamage/100)*coef*(1+(dmgInc-dmgRed)/100)+num("flatUp")-num("flatDown");
+    var cc=atk.total.critChance/100;
+    expected=dmg*(1-cc)+critDmg*cc;
+    dps=expected*atk.total.as;
+  }
+  var typeLabel={phys:"物理",magic:"魔法",true:"確定"}[type];
+  var html='<div class="sub">'+(isBasic?"通常攻撃":"スキル")+'ダメージ（'+typeLabel+'）</div>'
+    +'<div class="big">'+fmt(dmg,1)+'</div>';
+  if(isBasic){
+    html+='<div class="cols">'
+      +'<div>クリティカル時<b>'+fmt(critDmg,1)+'</b></div>'
+      +'<div>期待値（クリ率'+fmt(atk.total.critChance)+'%込み）<b>'+fmt(expected,1)+'</b></div>'
+      +'<div>通常攻撃DPS（期待値×攻速'+fmt(atk.total.as,2)+'）<b>'+fmt(dps,1)+'</b></div></div>';
+  }
+  document.getElementById("resultBox").innerHTML=html;
+
+  var proc=powerDesc+"<br>";
+  if(type==="true"){
+    proc+="確定ダメージのため防御係数は1.000<br>";
+  }else{
+    proc+="防御側の"+(type==="phys"?"物理防御":"魔法防御")+" "+fmt(type==="phys"?def.total.pd:def.total.md,1)
+      +" → 最終防御 "+fmt(finalDef,1)
+      +"、割合貫通 "+fmt(penPct,1)+"%、固定貫通 "+fmt(penFlat,1)
+      +" → 実効防御 "+fmt(effDef,1)+"<br>"
+      +"ダメージ係数 = 120 / (120 + "+fmt(effDef,1)+") = "+fmt(coef,3)+"<br>";
+  }
+  proc+="ダメージ増加 "+fmt(dmgInc)+"% / 軽減 "+fmt(dmgRed)+"%"
+    +"、固定上昇 "+fmt(num("flatUp"))+" / 固定減少 "+fmt(num("flatDown"))+"<br>"
+    +"最終ダメージ = "+fmt(power,1)+" × "+fmt(coef,3)+" × "+fmt(1+(dmgInc-dmgRed)/100,3)
+    +" + "+fmt(num("flatUp"))+" - "+fmt(num("flatDown"))+" = <b>"+fmt(dmg,2)+"</b>";
+  document.getElementById("processBox").innerHTML=proc;
+
+  document.getElementById("stickyBar").innerHTML=
+    '<span>ダメージ <b>'+fmt(dmg,1)+'</b></span>'
+    +(isBasic?'<span>クリ時 <b>'+fmt(critDmg,1)+'</b></span><span>期待値 <b>'+fmt(expected,1)+'</b></span>':"");
+}
+
+/* ---------- 全体描画（入力要素は作り直さない） ---------- */
+function render(){
+  var atk=computeSide(state.atk), def=computeSide(state.def);
+  renderCond("atk",atk); renderCond("def",def);
+  renderSide("atk",atk); renderSide("def",def);
+  renderDmgCond(atk,def);
+  renderDamage(atk,def);
+}
+document.getElementById("modeBasic").addEventListener("click",function(){
+  state.mode="basic";
+  this.classList.add("on"); document.getElementById("modeSkill").classList.remove("on");
+  document.getElementById("skillInputs").style.display="none"; render();
+});
+document.getElementById("modeSkill").addEventListener("click",function(){
+  state.mode="skill";
+  this.classList.add("on"); document.getElementById("modeBasic").classList.remove("on");
+  document.getElementById("skillInputs").style.display=""; render();
+});
+["skBase","skRatio","skRef","skType","dmgInc","dmgRed","flatUp","flatDown",
+ "defPctInc","defPctDec","defFlatInc","defFlatDec","penPctOver","penFlatOver",
+ "ignorePct","ignoreFlat"].forEach(function(id){
+  document.getElementById(id).addEventListener("input",render);
+  document.getElementById(id).addEventListener("change",render);
+});
+syncInputs();
+render();
+</script>
+</body>
+</html>
