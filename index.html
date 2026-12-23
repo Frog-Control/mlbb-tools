@@ -3,19 +3,19 @@
   ============================================================
   モバレ ツール集（mobare-turuji）
   ============================================================
-  Mobile Legends 用ツール全9つへの入口ページ。
+  Mobile Legends 用ツール全10つへの入口ページ。
   カードをタップすると各ツール（同じサイト内の相対パス）へ移動するだけの、
   JavaScript・外部データ取得・内蔵データを持たない静的ページ。
   データ更新の仕組みはないため、週次（内蔵データ）更新の対象外。
 
-  構成（3グループ・各3ツール）:
+  構成（3グループ・計10ツール）:
     1. ピックと相性 … ドラフトピック / 相性ヒートマップ / カウンタークイズ
     2. ヒーローの数字 … ヒーロー統計 / ヒーローステータス / 装備統計
-    3. 履歴と検証 … パッチ検索 / 調整回数 / ミニオンとタワー シミュレーター
+    3. 履歴と検証 … パッチ検索 / 調整回数 / ミニオンとタワー シミュレーター / ダメージ計算
 
   ツールを増減するときに手で合わせるもの:
     - カード（<a class="card …">）の追加・削除
-    - 冒頭文の「全9つ」と、各グループ見出し右の件数（<span class="n">）
+    - 冒頭文の「全10つ」と、各グループ見出し右の件数（<span class="n">）
     - 新ツール用の色分けクラス（CSS の .a-xxxx、ライト/ダーク両方）
 
   編集時に保持するもの:
@@ -253,6 +253,7 @@
       .a-patch  { --accent: #2f6fd6; --accent-soft: rgba(47, 111, 214, .12); }
       .a-adjust { --accent: #3d9142; --accent-soft: rgba(61, 145, 66, .13); }
       .a-sim    { --accent: #c2571b; --accent-soft: rgba(194, 87, 27, .12); }
+      .a-damage { --accent: #b91c1c; --accent-soft: rgba(185, 28, 28, .12); }
       .a-quiz   { --accent: #b02a9e; --accent-soft: rgba(176, 42, 158, .12); }
       .a-equip  { --accent: #087ea4; --accent-soft: rgba(8, 126, 164, .12); }
       /* ツールごとの色分け（ダーク）: 暗い背景でも読める明るめの色。
@@ -265,6 +266,7 @@
         .a-patch  { --accent: #7db0ff; --accent-soft: rgba(125, 176, 255, .14); }
         .a-adjust { --accent: #7fd98a; --accent-soft: rgba(127, 217, 138, .13); }
         .a-sim    { --accent: #ffa26b; --accent-soft: rgba(255, 162, 107, .14); }
+        .a-damage { --accent: #fca5a5; --accent-soft: rgba(252, 165, 165, .14); }
         .a-quiz   { --accent: #f08ad8; --accent-soft: rgba(240, 138, 216, .14); }
         .a-equip  { --accent: #4cc3e6; --accent-soft: rgba(76, 195, 230, .14); }
       }
@@ -280,10 +282,10 @@
   </head>
   <body>
     <main>
-      <!-- 冒頭: 見出しと案内文。「全9つ」はツール増減時に手で合わせる -->
+      <!-- 冒頭: 見出しと案内文。「全10つ」はツール増減時に手で合わせる -->
       <header class="intro">
         <h1>どのツールを開きますか？</h1>
-        <p>Mobile Legends のドラフト・データ・履歴ツール、全9つへの入口です。タップで各ツールへ移動します。</p>
+        <p>Mobile Legends のドラフト・データ・履歴ツール、全10つへの入口です。タップで各ツールへ移動します。</p>
       </header>
 
       <!-- グループ1「ピックと相性」: ドラフト判断まわり。
@@ -420,12 +422,12 @@
         </div>
       </section>
 
-      <!-- グループ3「履歴と検証」: パッチ履歴・調整回数・シミュレーター -->
+      <!-- グループ3「履歴と検証」: パッチ履歴・調整回数・シミュレーター・ダメージ計算 -->
       <section class="group" aria-labelledby="g-history">
         <div class="group-head">
           <h2 id="g-history">履歴と検証</h2>
           <span class="rule" aria-hidden="true"></span>
-          <span class="n">3</span>
+          <span class="n">4</span>
         </div>
         <div class="cards">
           <a class="card a-patch" target="_blank" rel="noopener"
@@ -473,6 +475,23 @@
             <span class="body">
               <span class="name">モバレ ミニオンとタワー シミュレーター</span>
               <span class="desc">ミニオンとタワーの関係をシミュレート</span>
+            </span>
+            <span class="arrow" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+            </span>
+          </a>
+
+          <a class="card a-damage" target="_blank" rel="noopener"
+             href="damage/">
+            <span class="icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 7.5h7"/>
+                <path d="M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 15.5h.01M12 15.5h.01M15.5 15.5h.01"/>
+              </svg>
+            </span>
+            <span class="body">
+              <span class="name">モバレ ダメージ計算ツール</span>
+              <span class="desc">順算・威力逆算・防御逆算ができるダメージ計算</span>
             </span>
             <span class="arrow" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>

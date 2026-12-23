@@ -1,0 +1,1228 @@
+<!doctype html>
+<!--
+  モバレ ダメージ計算ツール（mobare-dameziji-suan-turu）
+
+  何のツールか:
+    Mobile Legends のダメージを、威力・防御・貫通・防御無視・ダメージ増減から
+    計算する汎用計算機。順算に加え、最終ダメージから威力を求める威力逆算と、
+    最終防御・防御基礎値を求める防御逆算ができる。
+
+  データについて:
+    外部データ取得なし・単体で動く静的ページ。週次更新の対象外。
+
+  再現している仕様（変えないこと）:
+    - 最終ダメージ = 威力 × ダメージ係数 × (1 + 増加率 - 軽減率) + 固定上昇 - 固定減少
+    - ダメージ係数 = 120 / (120 + (最終防御 × (1 - 割合貫通率) - 固定貫通
+      - 固定防御無視) × (1 - 割合防御無視))
+    - 最終防御 = (基礎値 + 固定増加 - 固定減少) × (1 + 割合増加率 - 割合減少率)
+    - 防御下限は係数に入る防御にのみ掛ける（ヒーロー -60 / 中立・タワー 0）。
+      ステータス上の最終防御自体は -60 を突破する。タワーは防御デバフ無効。
+    - マイナスの防御に対して割合貫通は0、割合防御無視も同様（段階ごとに判定）。
+-->
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>モバレ ダメージ計算ツール</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #e9edf4;
+        --panel: #ffffff;
+        --panel-2: #f2f5fa;
+        --ink: #17233a;
+        --ink-2: #54627c;
+        --line: #d3dbe8;
+        --accent: #c2410c;
+        --accent-ink: #9a3412;
+        --accent-soft: #fff1e8;
+        --gold: #b45309;
+        --good: #047857;
+        --good-soft: #e6f6f0;
+        --warn-soft: #fef3c7;
+        --warn-ink: #92400e;
+        --input-bg: #ffffff;
+        --shadow: 0 10px 28px rgba(23, 35, 58, 0.10);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0c1220;
+          --panel: #162033;
+          --panel-2: #1c2942;
+          --ink: #eef2fa;
+          --ink-2: #a5b3cc;
+          --line: #2c3c5c;
+          --accent: #fb923c;
+          --accent-ink: #fdba74;
+          --accent-soft: #2b2118;
+          --gold: #fbbf24;
+          --good: #34d399;
+          --good-soft: #122b26;
+          --warn-soft: #2e2612;
+          --warn-ink: #fcd34d;
+          --input-bg: #0f1930;
+          --shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+        }
+      }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP",
+          "Yu Gothic UI", "Yu Gothic", sans-serif;
+        line-height: 1.55;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+      .wrap {
+        max-width: 1020px;
+        margin: 0 auto;
+        padding: 16px 14px 40px;
+      }
+      .layout {
+        display: grid;
+        gap: 14px;
+        grid-template-columns: minmax(0, 1fr) 372px;
+        grid-template-areas:
+          "inputs result"
+          "inputs detail";
+        align-items: start;
+      }
+      .inputs { grid-area: inputs; display: grid; gap: 14px; min-width: 0; }
+      .result { grid-area: result; }
+      .detail { grid-area: detail; display: grid; gap: 14px; min-width: 0; }
+
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 16px;
+        box-shadow: var(--shadow);
+      }
+      .card h2 {
+        font-size: 1rem;
+        margin: 0 0 2px;
+        letter-spacing: 0.01em;
+      }
+      .card .sub {
+        margin: 0 0 12px;
+        font-size: 0.82rem;
+        color: var(--ink-2);
+      }
+
+      /* ---- mode switch ---- */
+      .modebar { margin-bottom: 14px; }
+      .mode-note {
+        margin: 10px 2px 0;
+        font-size: 0.85rem;
+        color: var(--ink-2);
+      }
+      .fd-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 16px;
+        align-items: end;
+        margin-top: 12px;
+      }
+      .fd-row .field { flex: 1 1 200px; max-width: 320px; }
+      .fd-row .fd-hint {
+        flex: 2 1 240px;
+        margin: 0;
+        padding-bottom: 4px;
+        font-size: 0.82rem;
+        color: var(--ink-2);
+      }
+
+      /* ---- result ---- */
+      .result {
+        position: sticky;
+        top: 10px;
+        z-index: 5;
+        border-top: 4px solid var(--accent);
+        padding: 14px 16px 16px;
+      }
+      .result-label {
+        font-size: 0.85rem;
+        font-weight: 700;
+        color: var(--ink-2);
+        letter-spacing: 0.06em;
+      }
+      .result-value {
+        font-size: clamp(2.6rem, 11vw, 3.6rem);
+        font-weight: 800;
+        line-height: 1.12;
+        color: var(--accent-ink);
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+      }
+      .result-value.small { font-size: clamp(1.7rem, 8vw, 2.4rem); }
+      .result-sub {
+        font-size: 1.35rem;
+        font-weight: 800;
+        line-height: 1.3;
+        margin-top: 2px;
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+      }
+      .result-stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .stat {
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 8px 10px;
+        min-width: 0;
+      }
+      .stat .k {
+        display: block;
+        font-size: 0.72rem;
+        color: var(--ink-2);
+        font-weight: 700;
+      }
+      .stat .v {
+        display: block;
+        font-size: 1.05rem;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+      }
+      .floor-badge {
+        margin-top: 10px;
+        display: inline-block;
+        font-size: 0.82rem;
+        font-weight: 700;
+        border-radius: 999px;
+        padding: 4px 12px;
+        background: var(--good-soft);
+        color: var(--good);
+      }
+      .floor-badge.active {
+        background: var(--warn-soft);
+        color: var(--warn-ink);
+      }
+
+      /* ---- target selector ---- */
+      .target-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+      .target-head h2 { margin: 0; }
+      .reset-btn {
+        appearance: none;
+        border: 1px solid var(--line);
+        background: var(--panel-2);
+        color: var(--ink);
+        font: inherit;
+        font-size: 0.85rem;
+        font-weight: 700;
+        border-radius: 999px;
+        padding: 8px 16px;
+        min-height: 40px;
+        cursor: pointer;
+      }
+      .reset-btn:active { transform: translateY(1px); }
+      fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+      legend { padding: 0; }
+      .segmented {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 5px;
+      }
+      .segmented button {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        font: inherit;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        min-height: 46px;
+        padding: 6px 4px;
+        border-radius: 9px;
+        font-weight: 700;
+        font-size: 0.92rem;
+        cursor: pointer;
+        color: var(--ink-2);
+      }
+      .segmented button[aria-checked="true"] {
+        background: var(--panel);
+        color: var(--ink);
+        box-shadow: 0 2px 8px rgba(23, 35, 58, 0.16);
+        outline: 1px solid var(--line);
+      }
+      .segmented button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .target-note {
+        margin: 10px 2px 0;
+        font-size: 0.85rem;
+        color: var(--ink-2);
+      }
+      .target-note strong { color: var(--ink); }
+
+      /* ---- inputs ---- */
+      .fields {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px 14px;
+      }
+      .field { min-width: 0; }
+      .field label {
+        display: block;
+        font-size: 0.85rem;
+        font-weight: 700;
+        margin-bottom: 5px;
+      }
+      .input-wrap { position: relative; }
+      .input-wrap input {
+        width: 100%;
+        min-height: 48px;
+        font: inherit;
+        font-size: 1.05rem;
+        font-variant-numeric: tabular-nums;
+        color: var(--ink);
+        background: var(--input-bg);
+        border: 1.5px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 34px 10px 12px;
+      }
+      .input-wrap input:focus {
+        outline: none;
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px var(--accent-soft);
+      }
+      .input-wrap input:disabled {
+        opacity: 0.45;
+        background: var(--panel-2);
+      }
+      .unit {
+        position: absolute;
+        right: 12px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--ink-2);
+        font-size: 0.9rem;
+        font-weight: 700;
+        pointer-events: none;
+      }
+      .field.disabled label { opacity: 0.5; }
+      .tower-note {
+        margin-top: 12px;
+        background: var(--warn-soft);
+        color: var(--warn-ink);
+        border-radius: 10px;
+        padding: 9px 12px;
+        font-size: 0.85rem;
+        font-weight: 700;
+      }
+      .hint {
+        margin: 12px 2px 0;
+        font-size: 0.8rem;
+        color: var(--ink-2);
+      }
+
+      /* ---- detail / breakdown ---- */
+      .rows { margin: 0; }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 14px;
+        padding: 8px 0;
+        border-bottom: 1px dashed var(--line);
+      }
+      .row:last-child { border-bottom: 0; }
+      .row dt { font-size: 0.88rem; color: var(--ink-2); font-weight: 700; }
+      .row dd {
+        margin: 0;
+        font-size: 1.05rem;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+        overflow-wrap: anywhere;
+      }
+      .process { display: grid; gap: 10px; margin-top: 4px; }
+      .process .step { min-width: 0; }
+      .process .step-name {
+        font-size: 0.8rem;
+        font-weight: 800;
+        color: var(--gold);
+        letter-spacing: 0.03em;
+      }
+      .process .step-formula {
+        font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        font-size: 0.86rem;
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        padding: 8px 10px;
+        margin-top: 3px;
+        overflow-wrap: anywhere;
+        font-variant-numeric: tabular-nums;
+      }
+      .formula-list {
+        margin: 0;
+        padding-left: 1.15em;
+        display: grid;
+        gap: 7px;
+        font-size: 0.9rem;
+      }
+      .formula-list .f {
+        font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        font-size: 0.85rem;
+        overflow-wrap: anywhere;
+      }
+      .formula-note {
+        margin: 10px 0 0;
+        font-size: 0.82rem;
+        color: var(--ink-2);
+      }
+
+      @media (max-width: 820px) {
+        .layout {
+          grid-template-columns: minmax(0, 1fr);
+          grid-template-areas:
+            "result"
+            "inputs"
+            "detail";
+        }
+        .result { top: 8px; }
+      }
+      @media (max-width: 480px) {
+        .wrap { padding: 10px 10px 36px; }
+        .card { padding: 14px 12px; border-radius: 14px; }
+        .fields { gap: 10px 10px; }
+        .field label { font-size: 0.8rem; }
+        .input-wrap input { font-size: 1rem; padding-right: 28px; }
+        .segmented button { font-size: 0.85rem; }
+        .result-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .stat { padding: 7px 8px; }
+        .stat .v { font-size: 0.98rem; }
+        .fd-row .field { max-width: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <!-- モード切替 -->
+      <section class="card modebar">
+        <div class="segmented" role="radiogroup" aria-label="計算モード">
+          <button type="button" role="radio" aria-checked="true" data-mode="forward">順算</button>
+          <button type="button" role="radio" aria-checked="false" data-mode="power">威力逆算</button>
+          <button type="button" role="radio" aria-checked="false" data-mode="defense">防御逆算</button>
+        </div>
+        <p class="mode-note" id="modeNote"></p>
+        <div class="fd-row" id="fdRow" hidden>
+          <div class="field">
+            <label for="finalDamage">最終ダメージ（逆算用）</label>
+            <div class="input-wrap">
+              <input id="finalDamage" type="text" inputmode="decimal" autocomplete="off" value="" />
+            </div>
+          </div>
+          <p class="fd-hint">実際に与えた（与えたい）最終ダメージを入力してください。順算から切り替えたときは、順算の結果が自動で入ります。</p>
+        </div>
+      </section>
+
+      <div class="layout">
+        <!-- 結果 -->
+        <section class="card result" aria-live="polite">
+          <div class="result-label" id="outResultLabel">最終ダメージ</div>
+          <div class="result-value" id="outResult">545.45</div>
+          <div class="result-sub" id="outResultSub" hidden></div>
+          <div class="result-stats">
+            <div class="stat">
+              <span class="k" id="statK1">ダメージ係数</span>
+              <span class="v" id="outCoeff">0.5455</span>
+            </div>
+            <div class="stat">
+              <span class="k" id="statK2">係数用防御</span>
+              <span class="v" id="outCoeffDef">100</span>
+            </div>
+            <div class="stat">
+              <span class="k" id="statK3">対象の下限</span>
+              <span class="v" id="outFloor">-60</span>
+            </div>
+          </div>
+          <span class="floor-badge" id="outFloorBadge">下限は効いていません</span>
+        </section>
+
+        <!-- 入力 -->
+        <div class="inputs">
+          <section class="card">
+            <div class="target-head">
+              <h2>対象</h2>
+              <button type="button" class="reset-btn" id="resetBtn">リセット</button>
+            </div>
+            <p class="target-note" style="margin: 0 0 8px">ダメージを受ける側の種類</p>
+            <div class="segmented" role="radiogroup" aria-label="対象">
+              <button type="button" role="radio" aria-checked="true" data-target="hero">ヒーロー</button>
+              <button type="button" role="radio" aria-checked="false" data-target="neutral">中立モンスター</button>
+              <button type="button" role="radio" aria-checked="false" data-target="tower">タワー</button>
+            </div>
+            <p class="target-note" id="targetNote"></p>
+          </section>
+
+          <section class="card">
+            <h2>ダメージ</h2>
+            <p class="sub">威力と、ダメージ自体の増減</p>
+            <div class="fields">
+              <div class="field" id="fieldPower">
+                <label for="power">威力</label>
+                <div class="input-wrap">
+                  <input id="power" type="text" inputmode="decimal" autocomplete="off" value="1000" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="dmgInc">ダメージ増加率</label>
+                <div class="input-wrap">
+                  <input id="dmgInc" type="text" inputmode="decimal" autocomplete="off" value="0" />
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="dmgRed">ダメージ軽減率</label>
+                <div class="input-wrap">
+                  <input id="dmgRed" type="text" inputmode="decimal" autocomplete="off" value="0" />
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="dmgFlatUp">ダメージ固定上昇</label>
+                <div class="input-wrap">
+                  <input id="dmgFlatUp" type="text" inputmode="decimal" autocomplete="off" value="0" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="dmgFlatDown">ダメージ固定減少</label>
+                <div class="input-wrap">
+                  <input id="dmgFlatDown" type="text" inputmode="decimal" autocomplete="off" value="0" />
+                </div>
+              </div>
+            </div>
+            <p class="hint">％の欄は「40」と入れると40％として計算します。空欄は0扱いです。</p>
+          </section>
+
+          <section class="card">
+            <h2>相手の防御</h2>
+            <p class="sub">防御デバフは「固定減少」「割合減少率」に入力</p>
+            <div class="fields">
+              <div class="field" id="fieldDefBase">
+                <label for="defBase">防御 基礎値</label>
+                <div class="input-wrap">
+                  <input id="defBase" type="text" inputmode="decimal" autocomplete="off" value="100" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="defFlatInc">防御 固定増加</label>
+                <div class="input-wrap">
+                  <input id="defFlatInc" type="text" inputmode="decimal" autocomplete="off" value="0" />
+                </div>
+              </div>
+              <div class="field" id="fieldDefFlatDec">
+                <label for="defFlatDec">防御 固定減少</label>
+                <div class="input-wrap">
+                  <input id="defFlatDec" type="text" inputmode="decimal" autocomplete="off" value="0" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="defPctInc">防御 割合増加率</label>
+                <div class="input-wrap">
+                  <input id="defPctInc" type="text" inputmode="decimal" autocomplete="off" value="0" />
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <div class="field" id="fieldDefPctDec">
+                <label for="defPctDec">防御 割合減少率</label>
+                <div class="input-wrap">
+                  <input id="defPctDec" type="text" inputmode="decimal" autocomplete="off" value="0" />
+                  <span class="unit">%</span>
+                </div>
+              </div>
+            </div>
+            <div class="tower-note" id="towerNote" hidden>
+              タワーは防御デバフ無効のため、「固定減少」「割合減少率」は0として計算しています。
+            </div>
+          </section>
+
+          <section class="card">
+            <h2>貫通・防御無視</h2>
+            <p class="sub">攻撃側の貫通と防御無視（タワーにも通常通り適用）。マイナスの防御には割合貫通・割合防御無視は効かず0扱いになります</p>
+            <div class="fields">
+              <div class="field">
+                <label for="penPct">割合貫通率</label>
+                <div class="input-wrap">
+                  <input id="penPct" type="text" inputmode="decimal" autocomplete="off" value="0" />
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="penFlat">固定貫通</label>
+                <div class="input-wrap">
+                  <input id="penFlat" type="text" inputmode="decimal" autocomplete="off" value="0" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="ignoreFlat">固定防御無視</label>
+                <div class="input-wrap">
+                  <input id="ignoreFlat" type="text" inputmode="decimal" autocomplete="off" value="0" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="ignorePct">割合防御無視</label>
+                <div class="input-wrap">
+                  <input id="ignorePct" type="text" inputmode="decimal" autocomplete="off" value="0" />
+                  <span class="unit">%</span>
+                </div>
+              </div>
+            </div>
+            <div class="tower-note" id="penNote" hidden></div>
+          </section>
+        </div>
+
+        <!-- 内訳・計算過程・式 -->
+        <div class="detail">
+          <section class="card">
+            <h2>計算の内訳</h2>
+            <dl class="rows">
+              <div class="row">
+                <dt id="rowK1">最終防御（下限なし）</dt>
+                <dd id="rowV1">100</dd>
+              </div>
+              <div class="row">
+                <dt id="rowK2">貫通・無視後の防御（下限前）</dt>
+                <dd id="rowV2">100</dd>
+              </div>
+              <div class="row">
+                <dt id="rowK3">係数用防御（下限適用後）</dt>
+                <dd id="rowV3">100</dd>
+              </div>
+              <div class="row">
+                <dt id="rowK4">ダメージ係数</dt>
+                <dd id="rowV4">0.5455</dd>
+              </div>
+              <div class="row">
+                <dt id="rowK5">下限の状態</dt>
+                <dd id="rowV5">未適用</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="card">
+            <h2>計算過程</h2>
+            <p class="sub">入力値を代入した式（表示は丸め、計算は丸めなし）</p>
+            <div class="process">
+              <div class="step">
+                <div class="step-name" id="stepName1">1. 最終防御</div>
+                <div class="step-formula" id="step1"></div>
+              </div>
+              <div class="step">
+                <div class="step-name" id="stepName2">2. 貫通・無視後の防御</div>
+                <div class="step-formula" id="step2"></div>
+              </div>
+              <div class="step">
+                <div class="step-name" id="stepName3">3. 係数用防御（下限を適用）</div>
+                <div class="step-formula" id="step3"></div>
+              </div>
+              <div class="step">
+                <div class="step-name" id="stepName4">4. ダメージ係数</div>
+                <div class="step-formula" id="step4"></div>
+              </div>
+              <div class="step">
+                <div class="step-name" id="stepName5">5. 最終ダメージ</div>
+                <div class="step-formula" id="step5"></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <h2>計算式</h2>
+            <ul class="formula-list">
+              <li>
+                最終ダメージ（順算）<br />
+                <span class="f">= 威力 × ダメージ係数 × (1 + ダメージ増加率 − ダメージ軽減率) + ダメージ固定上昇 − ダメージ固定減少</span>
+              </li>
+              <li>
+                ダメージ係数<br />
+                <span class="f">= 120 ÷ (120 + 係数用防御)</span><br />
+                <span class="f">係数用防御 = max(貫通・無視後の防御, 対象の下限)</span><br />
+                <span class="f">貫通・無視後の防御 = (最終防御 × (1 − 割合貫通率) − 固定貫通 − 固定防御無視) × (1 − 割合防御無視)</span>
+              </li>
+              <li>
+                最終防御<br />
+                <span class="f">= (基礎値 + 固定増加 − 固定減少) × (1 + 割合増加率 − 割合減少率)</span>
+              </li>
+              <li>
+                威力（威力逆算）<br />
+                <span class="f">= (最終ダメージ − ダメージ固定上昇 + ダメージ固定減少) ÷ (ダメージ係数 × (1 + ダメージ増加率 − ダメージ軽減率))</span>
+              </li>
+              <li>
+                防御（防御逆算）<br />
+                <span class="f">必要係数 = (最終ダメージ − ダメージ固定上昇 + ダメージ固定減少) ÷ (威力 × (1 + ダメージ増加率 − ダメージ軽減率))</span><br />
+                <span class="f">係数用防御 = 120 ÷ 必要係数 − 120</span>（貫通・防御無視を逆向きに解いて最終防御を求める）<br />
+                <span class="f">基礎値 = 最終防御 ÷ (1 + 割合増加率 − 割合減少率) − 固定増加 + 固定減少</span>
+              </li>
+            </ul>
+            <p class="formula-note">
+              下限はダメージ係数を求める場所でのみ掛けます。ステータス上の最終防御自体は下限を突破して表示されます（ヒーローなら-60未満もそのまま）。対象別の下限はヒーロー-60／中立モンスター0／タワー0で、タワーは防御デバフ（固定減少・割合減少率）が無効です。
+            </p>
+            <p class="formula-note">
+              マイナスの防御に対して割合貫通は0になります。割合防御無視も同様です。最終防御が負なら割合貫通率を0として扱い、括弧内（最終防御×(1−割合貫通率)−固定貫通−固定防御無視）が負なら割合防御無視を0として扱います。固定貫通・固定防御無視は負の防御にも通常通り効きます。防御逆算でもこの段階ルールを逆向きに適用します。
+            </p>
+            <p class="formula-note">
+              防御逆算で必要係数が上限（ヒーロー2.0／中立モンスター・タワー1.0）と等しい場合は、下限が効く範囲のため防御は一意に決まらず範囲で表示します。上限を超える場合や必要係数が0以下の場合は解なしです。
+            </p>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        var TARGETS = {
+          hero: { floor: -60, debuff: true, note: "下限 <strong>-60</strong> ・ 防御デバフ有効" },
+          neutral: { floor: 0, debuff: true, note: "下限 <strong>0</strong> ・ 防御デバフ有効" },
+          tower: { floor: 0, debuff: false, note: "下限 <strong>0</strong> ・ 防御デバフ無効（貫通・防御無視は適用）" }
+        };
+        var MODE_NOTES = {
+          forward: "威力と相手の防御から最終ダメージを求めます。",
+          power: "最終ダメージと相手の防御・貫通から威力を求めます。威力の欄は逆算結果の表示になります。",
+          defense: "最終ダメージと威力から相手の防御を求めます。防御 基礎値の欄は逆算結果の表示になります。"
+        };
+        var DEFAULTS = {
+          power: "1000", dmgInc: "0", dmgRed: "0", dmgFlatUp: "0", dmgFlatDown: "0",
+          defBase: "100", defFlatInc: "0", defFlatDec: "0", defPctInc: "0", defPctDec: "0",
+          penPct: "0", penFlat: "0", ignoreFlat: "0", ignorePct: "0"
+        };
+        var ids = Object.keys(DEFAULTS);
+        var els = {};
+        ids.forEach(function (id) { els[id] = document.getElementById(id); });
+        var fdEl = document.getElementById("finalDamage");
+        var targetBtns = Array.prototype.slice.call(document.querySelectorAll("[data-target]"));
+        var modeBtns = Array.prototype.slice.call(document.querySelectorAll("[data-mode]"));
+        var selectedTarget = "hero";
+        var mode = "forward";
+        var lastForwardDamage = null;
+        var savedPower = DEFAULTS.power;
+        var savedDefBase = DEFAULTS.defBase;
+        var EPS = 1e-6;
+
+        function parseValue(raw) {
+          if (raw == null) return 0;
+          var s = String(raw)
+            .replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xfee0); })
+            .replace(/．/g, ".")
+            .replace(/[－−]/g, "-")
+            .replace(/,/g, "")
+            .trim();
+          if (s === "" || s === "-" || s === "." || s === "-.") return 0;
+          var n = parseFloat(s);
+          return isFinite(n) ? n : 0;
+        }
+        function fmt(v, maxDigits) {
+          if (Object.is(v, -0)) v = 0;
+          return v.toLocaleString("ja-JP", {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: maxDigits == null ? 2 : maxDigits
+          });
+        }
+        function fmtFixed(v, digits) {
+          if (Object.is(v, -0)) v = 0;
+          return v.toLocaleString("ja-JP", {
+            minimumFractionDigits: digits,
+            maximumFractionDigits: digits
+          });
+        }
+        function pct(v) { return fmt(v) + "%"; }
+        // 入力欄へ書き戻す用の素の数値文字列（カンマなし・小数4桁まで）
+        function plainTrim(v) {
+          var r = Math.round(v * 10000) / 10000;
+          if (Object.is(r, -0)) r = 0;
+          return String(r);
+        }
+        function syncTargetBtns() {
+          targetBtns.forEach(function (b) {
+            b.setAttribute("aria-checked", b.getAttribute("data-target") === selectedTarget ? "true" : "false");
+          });
+        }
+        function syncModeBtns() {
+          modeBtns.forEach(function (b) {
+            b.setAttribute("aria-checked", b.getAttribute("data-mode") === mode ? "true" : "false");
+          });
+        }
+
+        // ---- 表示ヘルパー ----
+        function setResult(label, valueText, small, subText) {
+          document.getElementById("outResultLabel").textContent = label;
+          var v = document.getElementById("outResult");
+          v.textContent = valueText;
+          v.classList.toggle("small", !!small);
+          var sub = document.getElementById("outResultSub");
+          sub.hidden = !subText;
+          sub.textContent = subText || "";
+        }
+        function setStats(k1, v1, k2, v2, k3, v3) {
+          document.getElementById("statK1").textContent = k1;
+          document.getElementById("outCoeff").textContent = v1;
+          document.getElementById("statK2").textContent = k2;
+          document.getElementById("outCoeffDef").textContent = v2;
+          document.getElementById("statK3").textContent = k3;
+          document.getElementById("outFloor").textContent = v3;
+        }
+        function setBadge(text, active) {
+          var badge = document.getElementById("outFloorBadge");
+          badge.textContent = text;
+          badge.classList.toggle("active", !!active);
+        }
+        function setRows(rows) {
+          rows.forEach(function (r, i) {
+            document.getElementById("rowK" + (i + 1)).textContent = r[0];
+            document.getElementById("rowV" + (i + 1)).textContent = r[1];
+          });
+        }
+        function setSteps(steps) {
+          steps.forEach(function (s, i) {
+            document.getElementById("stepName" + (i + 1)).textContent = (i + 1) + ". " + s[0];
+            document.getElementById("step" + (i + 1)).textContent = s[1];
+          });
+        }
+        function setPenNotes(notes) {
+          var penNote = document.getElementById("penNote");
+          penNote.hidden = notes.length === 0;
+          penNote.textContent = notes.join("。") + (notes.length ? "。" : "");
+        }
+        function floorBadge(afterPen, floor) {
+          if (afterPen < floor) return ["下限 " + fmt(floor) + " が効いています", true, "適用中（" + fmt(floor) + "）"];
+          if (afterPen === floor) return ["下限 " + fmt(floor) + " ちょうどです", false, "下限ちょうど"];
+          return ["下限は効いていません", false, "未適用"];
+        }
+
+        // 順算の防御チェーン（最終防御→貫通・無視後→係数用防御→係数）
+        function defenseChain(defBase, v, floor) {
+          var finalDef = (defBase + v.defFlatInc - v.defFlatDec) *
+            (1 + v.defPctInc / 100 - v.defPctDec / 100);
+          // マイナスの防御に対して割合貫通・割合防御無視は0になる（段階ごとに判定）
+          var penZeroed = finalDef < 0 && v.penPct !== 0;
+          var effPenPct = finalDef < 0 ? 0 : v.penPct;
+          var inner = finalDef * (1 - effPenPct / 100) - v.penFlat - v.ignoreFlat;
+          var ignoreZeroed = inner < 0 && v.ignorePct !== 0;
+          var effIgnorePct = inner < 0 ? 0 : v.ignorePct;
+          var afterPen = inner * (1 - effIgnorePct / 100);
+          var coeffDef = Math.max(afterPen, floor);
+          var coeff = 120 / (120 + coeffDef);
+          var zeroNotes = [];
+          if (penZeroed) zeroNotes.push("最終防御がマイナスのため割合貫通 " + pct(v.penPct) + " は0扱い");
+          if (ignoreZeroed) zeroNotes.push("括弧内がマイナスのため割合防御無視 " + pct(v.ignorePct) + " は0扱い");
+          return {
+            finalDef: finalDef, effPenPct: effPenPct, effIgnorePct: effIgnorePct,
+            afterPen: afterPen, coeffDef: coeffDef, coeff: coeff, zeroNotes: zeroNotes
+          };
+        }
+        function chainSteps(defBase, v, floor, c) {
+          return [
+            ["最終防御",
+              "(" + fmt(defBase, 4) + " + " + fmt(v.defFlatInc, 4) + " − " + fmt(v.defFlatDec, 4) +
+              ") × (1 + " + pct(v.defPctInc) + " − " + pct(v.defPctDec) + ") = " + fmt(c.finalDef, 4)],
+            ["貫通・無視後の防御",
+              "(" + fmt(c.finalDef, 4) + " × (1 − " + pct(c.effPenPct) + ") − " + fmt(v.penFlat, 4) +
+              " − " + fmt(v.ignoreFlat, 4) + ") × (1 − " + pct(c.effIgnorePct) + ") = " + fmt(c.afterPen, 4) +
+              (c.zeroNotes.length ? "（" + c.zeroNotes.join("、") + "）" : "")],
+            ["係数用防御（下限を適用）",
+              "max(" + fmt(c.afterPen, 4) + ", " + fmt(floor) + ") = " + fmt(c.coeffDef, 4)],
+            ["ダメージ係数",
+              "120 ÷ (120 + " + fmt(c.coeffDef, 4) + ") = " + fmtFixed(c.coeff, 6)]
+          ];
+        }
+        function chainRows(c, floor) {
+          return [
+            ["最終防御（下限なし）", fmt(c.finalDef, 4)],
+            ["貫通・無視後の防御（下限前）", fmt(c.afterPen, 4)],
+            ["係数用防御（下限適用後）", fmt(c.coeffDef, 4)],
+            ["ダメージ係数", fmtFixed(c.coeff, 4)],
+            ["下限の状態", floorBadge(c.afterPen, floor)[2]]
+          ];
+        }
+
+        // 防御逆算: 貫通・無視後の防御 Y から最終防御を逆向きに解く
+        // 段階ルール（マイナス防御で割合系0扱い）を逆転した枝で判定する
+        function invertPen(Y, v) {
+          var F = v.penFlat + v.ignoreFlat;
+          var p = v.penPct / 100;
+          var i = v.ignorePct / 100;
+          var fText = "(" + fmt(v.penFlat, 4) + " + " + fmt(v.ignoreFlat, 4) + ")";
+          if (Y < -F) {
+            // 最終防御がマイナスの枝: 割合貫通・割合防御無視とも0扱い
+            var notes = [];
+            if (v.penPct !== 0) notes.push("最終防御がマイナスのため割合貫通 " + pct(v.penPct) + " は0扱い");
+            if (v.ignorePct !== 0) notes.push("括弧内がマイナスのため割合防御無視 " + pct(v.ignorePct) + " は0扱い");
+            var fd = Y + F;
+            return {
+              ok: true, finalDef: fd, notes: notes,
+              formula: fmt(Y, 4) + " + " + fText + " = " + fmt(fd, 4) +
+                (notes.length ? "（" + notes.join("、") + "）" : "")
+            };
+          }
+          if (Y < 0) {
+            // 括弧内がマイナスの枝: 割合防御無視のみ0扱い
+            if (p >= 1) return { ok: false, reason: "割合貫通率が100%以上のため、最終防御を一意に解けません" };
+            var notes2 = [];
+            if (v.ignorePct !== 0) notes2.push("括弧内がマイナスのため割合防御無視 " + pct(v.ignorePct) + " は0扱い");
+            var fd2 = (Y + F) / (1 - p);
+            return {
+              ok: true, finalDef: fd2, notes: notes2,
+              formula: "(" + fmt(Y, 4) + " + " + fText + ") ÷ (1 − " + pct(v.penPct) + ") = " + fmt(fd2, 4) +
+                (notes2.length ? "（" + notes2.join("、") + "）" : "")
+            };
+          }
+          if (i >= 1) return { ok: false, reason: "割合防御無視が100%以上のため、最終防御を一意に解けません" };
+          if (p >= 1) return { ok: false, reason: "割合貫通率が100%以上のため、最終防御を一意に解けません" };
+          var fd3 = (Y / (1 - i) + F) / (1 - p);
+          return {
+            ok: true, finalDef: fd3, notes: [],
+            formula: "(" + fmt(Y, 4) + " ÷ (1 − " + pct(v.ignorePct) + ") + " + fText +
+              ") ÷ (1 − " + pct(v.penPct) + ") = " + fmt(fd3, 4)
+          };
+        }
+
+        function calculate() {
+          var target = TARGETS[selectedTarget];
+          var floor = target.floor;
+          var isTower = selectedTarget === "tower";
+
+          // タワーでは防御デバフ（固定減少・割合減少率）を無効化して0扱い
+          els.defFlatDec.disabled = isTower;
+          els.defPctDec.disabled = isTower;
+          document.getElementById("fieldDefFlatDec").classList.toggle("disabled", isTower);
+          document.getElementById("fieldDefPctDec").classList.toggle("disabled", isTower);
+          document.getElementById("towerNote").hidden = !isTower;
+          document.getElementById("targetNote").innerHTML = target.note;
+
+          // モードごとの入力可否（逆算の答えの欄は出力扱いで無効化）
+          document.getElementById("modeNote").textContent = MODE_NOTES[mode];
+          document.getElementById("fdRow").hidden = mode === "forward";
+          els.power.disabled = mode === "power";
+          document.getElementById("fieldPower").classList.toggle("disabled", mode === "power");
+          els.defBase.disabled = mode === "defense";
+          document.getElementById("fieldDefBase").classList.toggle("disabled", mode === "defense");
+
+          var v = {
+            power: parseValue(els.power.value),
+            dmgInc: parseValue(els.dmgInc.value),
+            dmgRed: parseValue(els.dmgRed.value),
+            dmgFlatUp: parseValue(els.dmgFlatUp.value),
+            dmgFlatDown: parseValue(els.dmgFlatDown.value),
+            defBase: parseValue(els.defBase.value),
+            defFlatInc: parseValue(els.defFlatInc.value),
+            defFlatDec: isTower ? 0 : parseValue(els.defFlatDec.value),
+            defPctInc: parseValue(els.defPctInc.value),
+            defPctDec: isTower ? 0 : parseValue(els.defPctDec.value),
+            penPct: parseValue(els.penPct.value),
+            penFlat: parseValue(els.penFlat.value),
+            ignoreFlat: parseValue(els.ignoreFlat.value),
+            ignorePct: parseValue(els.ignorePct.value)
+          };
+          var dmgFactor = 1 + v.dmgInc / 100 - v.dmgRed / 100;
+          var finalDamageIn = parseValue(fdEl.value);
+          // 逆算の分子: 最終ダメージ − 固定上昇 + 固定減少
+          var numerator = finalDamageIn - v.dmgFlatUp + v.dmgFlatDown;
+          var numeratorText = "(" + fmt(finalDamageIn, 4) + " − " + fmt(v.dmgFlatUp, 4) +
+            " + " + fmt(v.dmgFlatDown, 4) + ")";
+
+          if (mode === "forward") {
+            var c = defenseChain(v.defBase, v, floor);
+            var finalDamage = v.power * c.coeff * dmgFactor + v.dmgFlatUp - v.dmgFlatDown;
+            lastForwardDamage = finalDamage;
+            setResult("最終ダメージ", fmtFixed(finalDamage, 2), false, null);
+            setStats("ダメージ係数", fmtFixed(c.coeff, 4),
+              "係数用防御", fmt(c.coeffDef, 4), "対象の下限", fmt(floor));
+            var fb = floorBadge(c.afterPen, floor);
+            setBadge(fb[0], fb[1]);
+            setRows(chainRows(c, floor));
+            setSteps(chainSteps(v.defBase, v, floor, c).concat([[
+              "最終ダメージ",
+              fmt(v.power, 4) + " × " + fmtFixed(c.coeff, 6) + " × (1 + " + pct(v.dmgInc) +
+              " − " + pct(v.dmgRed) + ") + " + fmt(v.dmgFlatUp, 4) + " − " +
+              fmt(v.dmgFlatDown, 4) + " = " + fmtFixed(finalDamage, 2)
+            ]]));
+            setPenNotes(c.zeroNotes);
+            return;
+          }
+
+          if (mode === "power") {
+            var c2 = defenseChain(v.defBase, v, floor);
+            var denom = c2.coeff * dmgFactor;
+            setStats("ダメージ係数", fmtFixed(c2.coeff, 4),
+              "係数用防御", fmt(c2.coeffDef, 4), "対象の下限", fmt(floor));
+            setRows(chainRows(c2, floor));
+            var steps = chainSteps(v.defBase, v, floor, c2);
+            if (denom === 0) {
+              // ダメージ増減の倍率が0: 威力によらず最終ダメージが固定上昇−固定減少になる
+              var indeterminate = numerator === 0;
+              els.power.value = indeterminate ? "不定" : "解なし";
+              setResult("威力（逆算）", indeterminate ? "不定" : "解なし", false, null);
+              setBadge(indeterminate
+                ? "ダメージ増減の倍率が0のため、威力は決まりません（不定）"
+                : "ダメージ増減の倍率が0のため、この最終ダメージにはなりません（解なし）", true);
+              steps.push(["威力（逆算）",
+                numeratorText + " ÷ (" + fmtFixed(c2.coeff, 6) + " × (1 + " + pct(v.dmgInc) +
+                " − " + pct(v.dmgRed) + ")) は分母が0のため計算できません" +
+                (indeterminate ? "（分子も0なので不定）" : "（解なし）")]);
+            } else {
+              var solvedPower = numerator / denom;
+              els.power.value = plainTrim(solvedPower);
+              setResult("威力（逆算）", fmt(solvedPower, 2), false, null);
+              var fb2 = floorBadge(c2.afterPen, floor);
+              setBadge(fb2[0], fb2[1]);
+              steps.push(["威力（逆算）",
+                numeratorText + " ÷ (" + fmtFixed(c2.coeff, 6) + " × (1 + " + pct(v.dmgInc) +
+                " − " + pct(v.dmgRed) + ")) = " + fmt(solvedPower, 4)]);
+            }
+            setSteps(steps);
+            setPenNotes(c2.zeroNotes);
+            return;
+          }
+
+          // ---- 防御逆算 ----
+          var maxCoeff = 120 / (120 + floor);
+          var defMult = 1 + v.defPctInc / 100 - v.defPctDec / 100;
+          var denomP = v.power * dmgFactor;
+          var step1Name = "必要係数";
+          var step1Text = numeratorText + " ÷ (" + fmt(v.power, 4) + " × (1 + " + pct(v.dmgInc) +
+            " − " + pct(v.dmgRed) + "))";
+          var emptyRows = function (reqText, coeffDefText, afterText, finalText, baseText) {
+            return [
+              ["必要係数", reqText],
+              ["係数用防御", coeffDefText],
+              ["貫通・無視後の防御（下限前）", afterText],
+              ["最終防御（下限なし）", finalText],
+              ["防御 基礎値", baseText]
+            ];
+          };
+
+          if (denomP === 0) {
+            var ind2 = numerator === 0;
+            els.defBase.value = ind2 ? "不定" : "解なし";
+            setResult("防御 基礎値（逆算）", ind2 ? "不定" : "解なし", false, null);
+            setStats("必要係数", "—", "係数用防御", "—", "対象の下限", fmt(floor));
+            setBadge(ind2
+              ? "威力×ダメージ増減の倍率が0のため、防御は決まりません（不定）"
+              : "威力×ダメージ増減の倍率が0のため、この最終ダメージにはなりません（解なし）", true);
+            setRows(emptyRows("—", "—", "—", "—", ind2 ? "不定" : "解なし"));
+            setSteps([
+              [step1Name, step1Text + " は分母が0のため計算できません" + (ind2 ? "（分子も0なので不定）" : "（解なし）")],
+              ["係数用防御", "—"],
+              ["貫通・無視後の防御", "—"],
+              ["最終防御（貫通・無視を逆算）", "—"],
+              ["防御 基礎値", "—"]
+            ]);
+            setPenNotes([]);
+            return;
+          }
+
+          var reqCoeff = numerator / denomP;
+          step1Text += " = " + fmtFixed(reqCoeff, 6);
+
+          if (reqCoeff <= 0 || reqCoeff > maxCoeff + EPS) {
+            els.defBase.value = "解なし";
+            setResult("防御 基礎値（逆算）", "解なし", false, null);
+            setStats("必要係数", fmtFixed(reqCoeff, 4), "係数用防御", "—", "対象の下限", fmt(floor));
+            var reason = reqCoeff <= 0
+              ? "必要係数 " + fmtFixed(reqCoeff, 4) + " は0以下のため解なしです（係数は正の値しか取りません）"
+              : "必要係数 " + fmtFixed(reqCoeff, 4) + " は上限 " + fmt(maxCoeff, 4) +
+                " を超えるため解なしです（下限 " + fmt(floor) + " でも届きません）";
+            setBadge(reason, true);
+            setRows(emptyRows(fmtFixed(reqCoeff, 4), "—", "—", "—", "解なし"));
+            setSteps([
+              [step1Name, step1Text],
+              ["係数用防御", reqCoeff <= 0
+                ? "必要係数が0以下のため、係数用防御は存在しません"
+                : "120 ÷ " + fmtFixed(reqCoeff, 6) + " − 120 = " + fmt(120 / reqCoeff - 120, 4) +
+                  " は下限 " + fmt(floor) + " 未満のため到達できません"],
+              ["貫通・無視後の防御", "—"],
+              ["最終防御（貫通・無視を逆算）", "—"],
+              ["防御 基礎値", "解なし"]
+            ]);
+            setPenNotes([]);
+            return;
+          }
+
+          if (Math.abs(reqCoeff - maxCoeff) <= EPS) {
+            // 必要係数が上限ちょうど: 下限が効く範囲のため一意に決まらない
+            var inv = invertPen(floor, v);
+            setStats("必要係数", fmtFixed(reqCoeff, 4),
+              "係数用防御", fmt(floor, 4), "対象の下限", fmt(floor));
+            if (!inv.ok) {
+              els.defBase.value = "一意に決まりません";
+              setResult("防御 基礎値（逆算）", "一意に決まりません", true,
+                "貫通・無視後の防御 ≤ " + fmt(floor, 4));
+              setBadge("下限が効く範囲ですが、" + inv.reason, true);
+              setRows(emptyRows(fmtFixed(reqCoeff, 4), fmt(floor, 4),
+                "≤ " + fmt(floor, 4), "—", "—"));
+              setSteps([
+                [step1Name, step1Text],
+                ["係数用防御", "120 ÷ " + fmtFixed(reqCoeff, 6) + " − 120 = " + fmt(floor, 4) + "（下限ちょうど）"],
+                ["貫通・無視後の防御", "下限が効く範囲のため ≤ " + fmt(floor, 4)],
+                ["最終防御（貫通・無視を逆算）", inv.reason],
+                ["防御 基礎値", "—"]
+              ]);
+              setPenNotes([]);
+              return;
+            }
+            var thrFinalDef = inv.finalDef;
+            var baseText, baseStep, resultValue, resultSub;
+            if (defMult === 0) {
+              baseText = "—";
+              baseStep = "割合増加率−割合減少率が-100%のため最終防御は基礎値によらず0になり、基礎値は決まりません";
+              resultValue = "—";
+              resultSub = "最終防御 ≤ " + fmt(thrFinalDef, 2);
+            } else {
+              var thrBase = thrFinalDef / defMult - v.defFlatInc + v.defFlatDec;
+              var ineq = defMult > 0 ? "≤" : "≥";
+              baseText = ineq + " " + fmt(thrBase, 4);
+              baseStep = "最終防御 " + "≤ " + fmt(thrFinalDef, 4) + " のとき、基礎値 " + ineq + " " +
+                fmt(thrFinalDef, 4) + " ÷ (1 + " + pct(v.defPctInc) + " − " + pct(v.defPctDec) +
+                ") − " + fmt(v.defFlatInc, 4) + " + " + fmt(v.defFlatDec, 4) +
+                " = " + fmt(thrBase, 4) +
+                (defMult < 0 ? "（割合の倍率がマイナスのため不等号が逆向き）" : "");
+              resultValue = ineq + " " + fmt(thrBase, 2);
+              resultSub = "最終防御 ≤ " + fmt(thrFinalDef, 2);
+            }
+            els.defBase.value = resultValue;
+            setResult("防御 基礎値（逆算）", resultValue, false, resultSub);
+            setBadge("下限 " + fmt(floor) + " が効く範囲のため一意に決まりません（範囲表示）", true);
+            setRows(emptyRows(fmtFixed(reqCoeff, 4), fmt(floor, 4),
+              "≤ " + fmt(floor, 4), "≤ " + fmt(thrFinalDef, 4), baseText));
+            setSteps([
+              [step1Name, step1Text],
+              ["係数用防御", "120 ÷ " + fmtFixed(reqCoeff, 6) + " − 120 = " + fmt(floor, 4) + "（下限ちょうど）"],
+              ["貫通・無視後の防御", "下限が効く範囲のため ≤ " + fmt(floor, 4)],
+              ["最終防御（貫通・無視を逆算）",
+                "閾値（貫通・無視後の防御 = " + fmt(floor, 4) + "）: " + inv.formula +
+                " より、最終防御 ≤ " + fmt(thrFinalDef, 4)],
+              ["防御 基礎値", baseStep]
+            ]);
+            setPenNotes(inv.notes);
+            return;
+          }
+
+          // 一意に解ける場合
+          var coeffDef = 120 / reqCoeff - 120;
+          var inv2 = invertPen(coeffDef, v);
+          setStats("必要係数", fmtFixed(reqCoeff, 4),
+            "係数用防御", fmt(coeffDef, 4), "対象の下限", fmt(floor));
+          if (!inv2.ok) {
+            els.defBase.value = "一意に解けません";
+            setResult("防御 基礎値（逆算）", "一意に解けません", true, null);
+            setBadge(inv2.reason, true);
+            setRows(emptyRows(fmtFixed(reqCoeff, 4), fmt(coeffDef, 4),
+              fmt(coeffDef, 4), "—", "—"));
+            setSteps([
+              [step1Name, step1Text],
+              ["係数用防御", "120 ÷ " + fmtFixed(reqCoeff, 6) + " − 120 = " + fmt(coeffDef, 4)],
+              ["貫通・無視後の防御", "下限 " + fmt(floor) + " より大きいため = " + fmt(coeffDef, 4)],
+              ["最終防御（貫通・無視を逆算）", inv2.reason],
+              ["防御 基礎値", "—"]
+            ]);
+            setPenNotes([]);
+            return;
+          }
+
+          var solvedFinalDef = inv2.finalDef;
+          var baseRowText, baseStepText;
+          if (defMult === 0) {
+            els.defBase.value = "—";
+            setResult("防御 基礎値（逆算）", "—", false,
+              "最終防御 " + fmt(solvedFinalDef, 2));
+            setBadge(solvedFinalDef === 0
+              ? "割合増加率−割合減少率が-100%のため最終防御は基礎値によらず0で、基礎値は決まりません"
+              : "割合増加率−割合減少率が-100%のため最終防御は基礎値によらず0で、必要な最終防御 " +
+                fmt(solvedFinalDef, 4) + " は作れません", true);
+            baseRowText = "—";
+            baseStepText = "割合増加率−割合減少率が-100%のため最終防御は基礎値によらず0になり、基礎値は決まりません";
+          } else {
+            var solvedBase = solvedFinalDef / defMult - v.defFlatInc + v.defFlatDec;
+            els.defBase.value = plainTrim(solvedBase);
+            setResult("防御 基礎値（逆算）", fmt(solvedBase, 2), false,
+              "最終防御 " + fmt(solvedFinalDef, 2));
+            setBadge("下限は効いていません", false);
+            baseRowText = fmt(solvedBase, 4);
+            baseStepText = fmt(solvedFinalDef, 4) + " ÷ (1 + " + pct(v.defPctInc) + " − " +
+              pct(v.defPctDec) + ") − " + fmt(v.defFlatInc, 4) + " + " + fmt(v.defFlatDec, 4) +
+              " = " + fmt(solvedBase, 4);
+          }
+          setRows(emptyRows(fmtFixed(reqCoeff, 4), fmt(coeffDef, 4),
+            fmt(coeffDef, 4), fmt(solvedFinalDef, 4), baseRowText));
+          setSteps([
+            [step1Name, step1Text],
+            ["係数用防御", "120 ÷ " + fmtFixed(reqCoeff, 6) + " − 120 = " + fmt(coeffDef, 4)],
+            ["貫通・無視後の防御", "下限 " + fmt(floor) + " より大きいため = " + fmt(coeffDef, 4)],
+            ["最終防御（貫通・無視を逆算）", inv2.formula],
+            ["防御 基礎値", baseStepText]
+          ]);
+          setPenNotes(inv2.notes);
+        }
+
+        ids.forEach(function (id) {
+          els[id].addEventListener("input", calculate);
+        });
+        fdEl.addEventListener("input", calculate);
+        targetBtns.forEach(function (b) {
+          b.addEventListener("click", function () {
+            selectedTarget = b.getAttribute("data-target");
+            syncTargetBtns();
+            calculate();
+          });
+        });
+        modeBtns.forEach(function (b) {
+          b.addEventListener("click", function () {
+            var next = b.getAttribute("data-mode");
+            if (next === mode) return;
+            // 逆算の答え欄が「解なし」等の表示のまま離れる場合は、入る前の入力へ戻す
+            if (mode === "power" && /^(解なし|不定)/.test(els.power.value)) els.power.value = savedPower;
+            if (mode === "defense" && /^(≤|≥|解なし|不定|一意に|—)/.test(els.defBase.value)) {
+              els.defBase.value = savedDefBase;
+            }
+            if (next === "power") savedPower = els.power.value;
+            if (next === "defense") savedDefBase = els.defBase.value;
+            // 順算から逆算へ切り替えたときだけ、順算結果を最終ダメージへ入れる
+            if (mode === "forward" && next !== "forward" && lastForwardDamage != null) {
+              var rounded = Math.round(lastForwardDamage * 100) / 100;
+              if (Object.is(rounded, -0)) rounded = 0;
+              fdEl.value = rounded.toFixed(2);
+            }
+            mode = next;
+            syncModeBtns();
+            calculate();
+          });
+        });
+        document.getElementById("resetBtn").addEventListener("click", function () {
+          ids.forEach(function (id) { els[id].value = DEFAULTS[id]; });
+          fdEl.value = "";
+          selectedTarget = "hero";
+          mode = "forward";
+          syncTargetBtns();
+          syncModeBtns();
+          calculate();
+        });
+
+        calculate();
+      })();
+    </script>
+  </body>
+</html>
