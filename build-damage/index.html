@@ -71,8 +71,14 @@
   .warn{background:var(--warn-bg);color:var(--warn-ink);border-radius:10px;padding:8px 10px;
     font-size:12.5px;line-height:1.55;margin-top:8px}
   .cond{display:flex;flex-direction:column;gap:6px}
-  .cond label{display:flex;align-items:center;gap:8px;background:var(--chip);border-radius:10px;
+  .cond label,.cond .condrow{display:flex;align-items:center;gap:8px;background:var(--chip);border-radius:10px;
     padding:8px 10px;font-size:13.5px;min-height:44px;cursor:pointer}
+  .cond .condrow{cursor:default}
+  .cond .condrow label{background:none;padding:0;min-height:0;flex:1;min-width:0}
+  .cond .condrow .cnt{flex:0 0 auto;display:flex;align-items:center;gap:4px;font-size:12px;color:var(--sub)}
+  .cond .condrow .cnt input[type="number"]{width:64px;flex:0 0 64px;margin-left:0}
+  .cond .subrow{margin-left:18px}
+  .cond .auto{flex:0 0 auto;font-size:11px;font-weight:700;color:var(--good)}
   .cond input[type="checkbox"]{width:20px;height:20px;flex:0 0 auto;accent-color:var(--accent)}
   .cond input[type="number"]{width:72px;flex:0 0 72px;min-height:36px;margin-left:auto}
   .cond .grow{flex:1}
@@ -129,7 +135,7 @@
 </head>
 <body>
 <main>
-  <p class="lead">ヒーロー・レベル・装備・エンブレム・タレントを選ぶとステータスを合算し、攻撃側から防御側への通常攻撃・スキルダメージを計算します。条件付きパッシブは自動では足さず、各パネルのトグルで指定できます。</p>
+  <p class="lead">ヒーロー・レベル・装備・エンブレム・タレントを選ぶとステータスを合算し、攻撃側から防御側への通常攻撃・スキルダメージを計算します。条件付きパッシブは自動では足さず、各パネルのトグルで指定できます。装備・タレントの追加ダメージも「条件付き効果」で指定でき、無条件の通常攻撃追加分は自動合算します。</p>
   <div class="panels">
     <section class="panel atk" id="panel-atk"></section>
     <section class="panel def" id="panel-def"></section>
@@ -151,14 +157,8 @@
           <select id="skillPickLevel"></select></div>
       </div>
       <div class="skill-meta" id="skillPickMeta"></div>
-      <div class="grid2">
-        <div><label class="f" for="atkCurrentHp">攻撃側 現在HP（空欄＝最大HP）</label>
-          <input type="number" id="atkCurrentHp" step="any" min="0" placeholder="満タン"></div>
-        <div><label class="f" for="defCurrentHp">防御側 現在HP（空欄＝最大HP）</label>
-          <input type="number" id="defCurrentHp" step="any" min="0" placeholder="満タン"></div>
-      </div>
       <div class="grid2" id="skillManualInputs"></div>
-      <p class="note">現在HPは「損失HP／現在HP」参照の要素に使います（空欄は満タン＝損失HP 0）。特殊参照の手入力欄は、選んだスキルに必要な場合だけ表示されます（未入力は0として計算）。</p>
+      <p class="note">特殊参照の手入力欄は、選んだスキルに必要な場合だけ表示されます（未入力は0として計算）。</p>
     </div>
     <div id="skillInputs" style="display:none">
       <div class="grid4">
@@ -181,7 +181,14 @@
           </select></div>
       </div>
     </div>
-    <h3 style="margin:14px 0 8px;font-size:13px;color:var(--sub)">条件付き効果</h3>
+    <div class="grid2">
+      <div><label class="f" for="atkCurrentHp">攻撃側 現在HP（空欄＝最大HP）</label>
+        <input type="number" id="atkCurrentHp" step="any" min="0" placeholder="満タン"></div>
+      <div><label class="f" for="defCurrentHp">防御側 現在HP（空欄＝最大HP）</label>
+        <input type="number" id="defCurrentHp" step="any" min="0" placeholder="満タン"></div>
+    </div>
+    <p class="note">現在HPは「損失HP／現在HP」参照のスキル要素、デモンハント、ウィッシュランタン等に使います（空欄は満タン＝損失HP 0）。</p>
+    <h3 style="margin:14px 0 8px;font-size:13px;color:var(--sub)">条件付き効果・追加ダメージ</h3>
     <div class="cond" id="dmgCond"></div>
     <details class="adv">
       <summary>詳細補正（ダメージ増減・防御増減・貫通の上書き）</summary>
@@ -218,6 +225,9 @@
       <li>エンブレムは最大レベル前提です。ジャングルブレッシングは1スタックごとに適応攻撃+2（タンク／サポートは最大HP+25）。ロームのEncourageは混合防御+20を反映します。</li>
       <li>スキル選択の合計は、選んだスキルのダメージ要素がすべて当たった場合の単純合計です。命中回数・スタック・条件で変わる要素は、各要素の説明文を確認してください。回復／シールド／その他の要素は合計に入れず参考値として表示し、回復には攻撃側の回復効果%を反映します。</li>
       <li>基礎値や倍率が範囲表記の要素は、レベル連動と読めるものはスキルLv（パッシブはヒーローLv）で線形補間し、それ以外は最小〜最大の範囲で表示します。ダメージ種別が不明な要素は防御係数1で計算します。固定上昇／固定減少は要素ごとではなく合計に1回だけ適用します。</li>
+      <li>追加ダメージ（装備パッシブ・コアタレント等）は「条件付き効果・追加ダメージ」に、該当装備／タレントを選んだ場合だけ表示されます。発動条件付きはトグル／回数／秒数で指定し、無条件の通常攻撃追加分（ラスティサイズ、ヘヴンウィング、デモンハント、高速連弩、バーサークのクリ時分）は通常攻撃モードで自動合算します。モード対象外のものはラベルに明記し、ONでも加算しません。同名ユニークパッシブは1回分だけ数えます（カースヘルムとモルトエッセンスのBurning Soulは上位のカースヘルムのみ）。</li>
+      <li>追加ダメージにも、種別ごとの防御係数（貫通込み）とダメージ増加／軽減（種別限定の補正含む）を既存要素と同じく適用します。固定上昇／固定減少は合計に1回だけです。真ダメージは係数1、適応ダメージは攻撃側の適応変換先の種別で軽減します。通常攻撃DPSには毎回発動する自動追加分とバーサーク期待値を含め、周期発動分（オーシャンエッジ等）は含めません。</li>
+      <li>ウィッシュランタンの発動回数は、軽減前魔法ダメージ合計（スキル本体＋ボルトロッド／希望の花／魔法適応の不純な怒り・リーサルイグニッション。燃焼等の二次ダメージは除く）÷900の切り捨てを自動表示し、手入力で上書きできます（空欄に戻すと自動）。ウィンドテラー（150–362）とリーサルイグニッション（162–750）はレベル依存の範囲表記のため、攻撃側Lvで線形補間しています。強震撃はデータの説明文通り「100+総HP7%」です。サンダーベルト／常勝の神斧のロール半減は自動判定できないため半減トグルで指定してください。ブレイドアーマーの反射と天空の刃の処刑条件は合計に入れず別表示します。ロームDire Hitは真ダメージ量の数値がデータに無いため未合算です。</li>
     </ul>
     <h3>データ出典（2026-12-24時点）</h3>
     <ul>
@@ -272,6 +282,7 @@ function defaultSide(heroEn){
     cond:{despair:false,holy:false,golden:false,brute:0,waraxe:0,clock:0,festival:0}};
 }
 var state = {atk:defaultSide("Layla"), def:defaultSide("Lolita"), mode:"basic", dmgCond:{},
+  dmgCount:{impure:1,lethal:1,cursedSec:1,moltenSec:1,glowingSec:3,skyStacks:0,deterStacks:0,geniusStacks:0,lantern:null},
   skillPick:{heroEn:"Layla", skillIndex:3, level:3, manual:{}, atkCurrentHp:"", defCurrentHp:""}};
 
 /* ---------- ステータス合算 ---------- */
@@ -1060,24 +1071,341 @@ function renderDmgCond(atk, def){
   var items=[];
   var t2=TALENTS[state.atk.talents[2]], t3=TALENTS[state.atk.talents[3]];
   var d2=TALENTS[state.def.talents[2]];
-  if(t2 && t2.en==="Master Assassin") items.push({id:"masterAssassin",label:"マスターアサシン（敵1体のみ：ダメージ+7%）"});
-  if(t3 && t3.en==="War Cry") items.push({id:"warCry",label:"ウォークライ（3回命中後：ダメージ+8%）"});
-  if(t3 && t3.en==="Focusing Mark") items.push({id:"focusingMark",label:"フォーカスマーク（味方の与ダメージ+6%）"});
-  if(atk.has("Malefic Roar")) items.push({id:"breaker",label:"スピリットシャウト Breaker（敵の物理防御1ごとに割合貫通+0.1%、最大+30%）"});
-  if(d2 && d2.en==="Tenacity") items.push({id:"tenacity",label:"強靭（防御側HP50%未満：ダメージ軽減+5%）"});
-  if(def.has("Queen's Wings")) items.push({id:"queen",label:"クイーンズウィング Demonize（防御側HP40%未満：ダメージ軽減+30%）"});
-  if(def.has("Rock Potion")) items.push({id:"rock",label:"ロックポーション（防御側：ダメージ軽減+5%）"});
-  var sig=items.map(function(i){return i.id;}).join("|");
+  var adaptJa=atk.adaptiveSide==="phys"?"物理":"魔法";
+  function check(id,label){ items.push({type:"check",id:id,label:label}); }
+  function checkCount(id,label,countId,countLabel){ items.push({type:"checkCount",id:id,label:label,countId:countId,countLabel:countLabel}); }
+  function countOnly(countId,label){ items.push({type:"count",countId:countId,label:label}); }
+  function info(label){ items.push({type:"info",label:label}); }
+  if(t2 && t2.en==="Master Assassin") check("masterAssassin","マスターアサシン（敵1体のみ：ダメージ+7%）");
+  if(t3 && t3.en==="War Cry") check("warCry","ウォークライ（3回命中後：ダメージ+8%）");
+  if(t3 && t3.en==="Focusing Mark") check("focusingMark","フォーカスマーク（味方の与ダメージ+6%）");
+  if(atk.has("Malefic Roar")) check("breaker","スピリットシャウト Breaker（敵の物理防御1ごとに割合貫通+0.1%、最大+30%）");
+  if(d2 && d2.en==="Tenacity") check("tenacity","強靭（防御側HP50%未満：ダメージ軽減+5%）");
+  if(def.has("Queen's Wings")) check("queen","クイーンズウィング Demonize（防御側HP40%未満：ダメージ軽減+30%）");
+  if(def.has("Rock Potion")) check("rock","ロックポーション（防御側：ダメージ軽減+5%）");
+  /* ダメージ補正系パッシブ */
+  if(atk.has("Concentrated Energy")) check("concentrated","濃縮エネルギー フルスタック（魔法ダメージ+12%）");
+  if(atk.has("Sea Halberd")) check("seaHalberd","トライデント Punish（追加HPが相手より高い場合：ダメージ+8%）");
+  if(def.has("Antique Cuirass")) countOnly("deterStacks","上古の鎧 Deter（防御側：スキル被弾ごとに攻撃側の物理ダメージ-8%、最大3スタック）");
+  else if(def.has("Dreadnaught Armor")) countOnly("deterStacks","ドレッドノートメイル Deter（防御側：スキル被弾ごとに攻撃側の物理ダメージ-4%、最大3スタック）");
+  if(atk.has("Genius Wand")) countOnly("geniusStacks","ジーニアスワンド Magic（魔法ダメージで相手の魔法防御低下、最大3スタック）");
+  if(def.has("Valkyrie's Shield")) check("valkyrie","ヴァルキュリアブレス Shield（防御側：魔法ダメージ-25%）");
+  /* スキル系追加ダメージ */
+  if(atk.has("Lightning Truncheon")) check("bolt","ボルトロッド Resonate（6秒ごとの次スキル：255+85%総魔法攻撃の魔法ダメージ）［スキル系モードのみ］");
+  if(atk.has("Wishing Lantern")) checkCount("lantern","ウィッシュランタン Butterfly Goddess（軽減前魔法ダメージ900ごとに現在HP8%の魔法ダメージ）［スキル系モードのみ］","lantern","回（空欄=自動）");
+  if(t3 && t3.en==="Impure Rage") checkCount("impure","不純な怒り（スキル命中：対象最大HP4%の適応ダメージ→"+adaptJa+"）［スキル系モードのみ］","impure","回");
+  if(t3 && t3.en==="Lethal Ignition") checkCount("lethal","リーサルイグニッション（条件達成：162–750の適応ダメージ→"+adaptJa+"、Lv補間）","lethal","回");
+  if(atk.has("Flower of Hope")) check("flower","希望の花（6秒ごとの次スキル／通常攻撃：60+30%総物理攻撃+30%総魔法攻撃の魔法ダメージ）");
+  if(atk.has("Glowing Wand")) checkCount("glowing","ヒートロッド Scorch（魔法ダメージで燃焼：毎秒 最大HP1%の魔法ダメージ）","glowingSec","秒");
+  if(atk.has("Cursed Helmet")) checkCount("cursed","カースヘルム Burning Soul（毎秒 総HP1.2%の魔法ダメージ）","cursedSec","秒");
+  else if(atk.has("Molten Essence")) checkCount("molten","モルトエッセンス Burning Soul（毎秒 総HP0.6%の魔法ダメージ）","moltenSec","秒");
+  if(atk.has("War Axe")){
+    check("waraxeTrue","常勝の神斧 フルスタック（与ダメージの10%を追加真ダメージ、軽減前基準）");
+    items.push({type:"check",id:"waraxeHalf",label:"常勝の神斧 ロール半減対象（ハンター／メイジ／サポート）",sub:true});
+  }
+  /* 通常攻撃系追加ダメージ（条件付き） */
+  if(atk.has("Blade of the Heptaseas")) check("ocean","オーシャンエッジ Ambush（5秒間ダメージ授受なし後の通常攻撃：160+40%総物理攻撃の物理ダメージ＋スロウ40%・1.5秒）［通常攻撃モードのみ］");
+  if(atk.has("Azure Blade")) check("azure","アズールブレイド Judgement（スキル後の通常攻撃：真ダメージ50）［通常攻撃モードのみ］");
+  if(atk.has("Endless Battle")) check("endless","エンドレスバトル Divine Justice（スキル後の通常攻撃：60%総物理攻撃の真ダメージ）［通常攻撃モードのみ］");
+  if(atk.has("Starlium Scythe")) check("starlium","星の大鎌 Crisis（スキル後の通常攻撃：90+60%総魔法攻撃の真ダメージ）［通常攻撃モードのみ］");
+  if(atk.has("Thunder Belt")){
+    check("thunder","サンダーベルト Thunderbolt（4秒ごとの通常攻撃：50+100%追加物理防御+100%追加魔法防御の真ダメージ）［通常攻撃モードのみ］");
+    items.push({type:"check",id:"thunderHalf",label:"サンダーベルト ロール半減対象（ハンター／メイジ／アサシン）",sub:true});
+  }
+  if(atk.has("Windtalker")) check("windtalker","ウィンドテラー Typhoon（周期発動の通常攻撃：150–362の魔法ダメージ、Lv補間・クリ可）［通常攻撃モードのみ］");
+  if(t3 && t3.en==="Concussive Blast") check("concussive","強震撃（通常攻撃後：100+総HP7%の魔法ダメージ）［通常攻撃モードのみ］");
+  /* 無条件の通常攻撃追加（自動合算） */
+  if(atk.has("Corrosion Scythe")) info("ラスティサイズ Corrosive（通常攻撃ごとに物理ダメージ+80）［通常攻撃モードで自動合算］");
+  if(atk.has("Feather of Heaven")) info("ヘヴンウィング Affliction（通常攻撃ごとに50+30%総魔法攻撃の魔法ダメージ）［通常攻撃モードで自動合算］");
+  if(atk.has("Demon Hunter Sword")) info("デモンハント Engulf（通常攻撃ごとに現在HP8%の物理ダメージ）［通常攻撃モードで自動合算］");
+  if(atk.has("Swift Crossbow")) info("高速連弩 Crossbow（通常攻撃ごとに適応ダメージ+40→"+adaptJa+"）［通常攻撃モードで自動合算］");
+  if(atk.has("Berserker's Fury")) info("バーサーク Doom（クリ時に軽減前ダメージの12%の真ダメージ）［通常攻撃モードでクリ時・期待値に自動合算］");
+  /* 別表示（合計外） */
+  if(def.has("Blade Armor")) info("ブレイドアーマー Bladed Armor（防御側の反射：合計に入れず別表示）");
+  if(atk.has("Sky Piercer")) countOnly("skyStacks","天空の刃 Lethality（処刑条件を別表示。スタックで閾値+0.1%/層）");
+  if(state.atk.roam==="direhit") info("ローム Dire Hit（真ダメージ量の数値がデータに無いため未合算）");
+  var sig=items.map(function(i){return (i.id||"")+":"+(i.countId||"")+":"+i.label;}).join("|");
   if(sig===dmgCondSignature) return;
   dmgCondSignature=sig;
   var wrap=document.getElementById("dmgCond");
   wrap.innerHTML=items.length?items.map(function(it){
-    return '<label><input type="checkbox" data-dmgcond="'+it.id+'"'+(state.dmgCond[it.id]?" checked":"")+'><span class="grow">'+esc(it.label)+'</span></label>';
+    var cls=it.sub?"condrow subrow":"condrow";
+    if(it.type==="info")
+      return '<div class="'+cls+'"><span class="grow">'+esc(it.label)+'</span><span class="auto">自動／別表示</span></div>';
+    if(it.type==="count"){
+      var cv=state.dmgCount[it.countId];
+      return '<div class="'+cls+'"><span class="grow">'+esc(it.label)+'</span>'
+        +'<span class="cnt"><input type="number" min="0" step="any" data-dmgcount="'+it.countId+'" value="'+esc(cv==null?"":cv)+'" aria-label="'+esc(it.label)+'"></span></div>';
+    }
+    var row='<div class="'+cls+'"><label><input type="checkbox" data-dmgcond="'+it.id+'"'+(state.dmgCond[it.id]?" checked":"")+'><span class="grow">'+esc(it.label)+'</span></label>';
+    if(it.type==="checkCount"){
+      var v=state.dmgCount[it.countId];
+      row+='<span class="cnt"><input type="number" min="0" step="any" data-dmgcount="'+it.countId+'" value="'+esc(v==null?"":v)+'" placeholder="自動" aria-label="'+esc(it.label)+' 回数">'+esc(it.countLabel)+'</span>';
+    }
+    return row+'</div>';
   }).join(""):'<p class="note" style="margin:0">該当するタレント／装備が選ばれると、ここにトグルが表示されます。</p>';
   wrap.querySelectorAll("[data-dmgcond]").forEach(function(cb){
     cb.addEventListener("change",function(){ state.dmgCond[cb.dataset.dmgcond]=cb.checked; render(); });
   });
+  wrap.querySelectorAll("[data-dmgcount]").forEach(function(inp){
+    inp.addEventListener("input",function(){
+      var id=inp.dataset.dmgcount;
+      if(inp.value.trim()==="") state.dmgCount[id]=(id==="lantern"?null:0);
+      else state.dmgCount[id]=Math.max(0,parseFloat(inp.value)||0);
+      render();
+    });
+    inp.addEventListener("change",function(){ render(); });
+  });
 }
+function dmgOn(id){ return !!state.dmgCond[id]; }
+function dmgCountVal(id,fallback){
+  var v=state.dmgCount[id];
+  return (v==null||!isFinite(v))?fallback:Math.max(0,v);
+}
+/* 追加ダメージの収集。ctx: {mode, mainPowerIv, preMagicIv}（いずれも軽減前の威力） */
+function collectExtras(atk,def,ctx,factorFor){
+  var entries=[], separate=[], excluded=[];
+  var isBasic=ctx.mode==="basic", isSkill=!isBasic;
+  var t3=TALENTS[state.atk.talents[3]];
+  var adaptType=atk.adaptiveSide==="phys"?"phys":"magic";
+  var adaptJa=adaptType==="phys"?"物理":"魔法";
+  var defCur=currentHpOf(def,state.skillPick.defCurrentHp);
+  function add(name,type,power,desc,opts){
+    opts=opts||{};
+    var dc=damageCoef(type,atk,def);
+    var val=ivScale(ivPoint(power),dc.coef*factorFor(type));
+    entries.push({name:name,type:type,power:power,val:val,desc:desc,dc:dc,
+      note:opts.note||"",dpsInclude:!!opts.dpsInclude,critMult:!!opts.critMult,
+      critOnly:!!opts.critOnly,auto:!!opts.auto});
+  }
+  function wrongMode(name,on){ if(on) excluded.push(name); }
+
+  /* 先に魔法系の威力を確定（ランタン自動回数の基準） */
+  var boltPower=255+0.85*atk.total.ma;
+  var flowerPower=60+0.30*atk.total.pa+0.30*atk.total.ma;
+  var impureCount=dmgCountVal("impure",1);
+  var impurePower=0.04*def.total.hp*impureCount;
+  var lethalCount=dmgCountVal("lethal",1);
+  var lethalBase=interpRange([162,750],state.atk.level,15);
+  var lethalPower=lethalBase*lethalCount;
+
+  if(atk.has("Lightning Truncheon")){
+    if(isSkill&&dmgOn("bolt"))
+      add("ボルトロッド","magic",boltPower,
+        "威力 = 255 + 85% × 総魔法攻撃 "+fmt(atk.total.ma,1)+" = "+fmt(boltPower,1),
+        {note:"6秒ごとの次スキルで発動（範囲内の敵全員）"});
+    else wrongMode("ボルトロッド（スキル系モードのみ）",dmgOn("bolt"));
+  }
+  if(atk.has("Wishing Lantern")){
+    var preMagic=ctx.preMagicIv.min
+      +((isSkill&&dmgOn("bolt"))?boltPower:0)
+      +(dmgOn("flower")?flowerPower:0)
+      +((isSkill&&dmgOn("impure")&&adaptType==="magic")?impurePower:0)
+      +((dmgOn("lethal")&&adaptType==="magic")?lethalPower:0);
+    var autoCount=Math.floor(Math.max(0,preMagic)/900);
+    var manual=state.dmgCount.lantern;
+    var lanternCount=(manual==null)?autoCount:Math.max(0,manual);
+    var lanternInput=document.querySelector('[data-dmgcount="lantern"]');
+    if(lanternInput&&manual==null&&document.activeElement!==lanternInput)
+      lanternInput.value=autoCount;
+    if(isSkill&&dmgOn("lantern")){
+      var per=0.08*defCur;
+      add("ウィッシュランタン×"+fmt(lanternCount)+"回","magic",per*lanternCount,
+        "1回威力 = 防御側現在HP "+fmt(defCur,0)+" × 8% = "+fmt(per,1)
+        +"、発動 "+fmt(lanternCount)+"回"
+        +(manual==null?"（自動: 軽減前魔法ダメージ "+fmt(preMagic,1)+" ÷ 900 の切り捨て）":"（手入力。自動なら "+autoCount+"回）")
+        +" = 威力 "+fmt(per*lanternCount,1),
+        {note:"現在HPは発動ごとに減るため、回数が多い場合は過大評価になります"});
+    }else wrongMode("ウィッシュランタン（スキル系モードのみ）",dmgOn("lantern"));
+  }
+  if(t3&&t3.en==="Impure Rage"){
+    if(isSkill&&dmgOn("impure")&&impureCount>0)
+      add("不純な怒り×"+fmt(impureCount)+"回",adaptType,impurePower,
+        "1回威力 = 防御側最大HP "+fmt(def.total.hp,0)+" × 4% = "+fmt(0.04*def.total.hp,1)
+        +"、"+fmt(impureCount)+"回 = 威力 "+fmt(impurePower,1),
+        {note:"適応ダメージ→"+adaptJa+"（攻撃側の適応変換先）。発動条件・CDの詳細がデータに無いため回数指定で扱います"});
+    else wrongMode("不純な怒り（スキル系モードのみ）",dmgOn("impure"));
+  }
+  if(t3&&t3.en==="Lethal Ignition"&&dmgOn("lethal")&&lethalCount>0)
+    add("リーサルイグニッション×"+fmt(lethalCount)+"回",adaptType,lethalPower,
+      "1回威力 = 162–750 を攻撃側Lv"+state.atk.level+"で線形補間 = "+fmt(lethalBase,1)
+      +"、"+fmt(lethalCount)+"回 = 威力 "+fmt(lethalPower,1),
+      {note:"適応ダメージ→"+adaptJa+"（攻撃側の適応変換先）。条件達成時1回分として回数指定で扱います"});
+  if(atk.has("Flower of Hope")&&dmgOn("flower"))
+    add("希望の花","magic",flowerPower,
+      "威力 = 60 + 30% × 総物理攻撃 "+fmt(atk.total.pa,1)
+      +" + 30% × 総魔法攻撃 "+fmt(atk.total.ma,1)+" = "+fmt(flowerPower,1),
+      {note:"6秒ごとの次スキル／通常攻撃で発動"});
+  if(atk.has("Glowing Wand")&&dmgOn("glowing")){
+    var gSec=dmgCountVal("glowingSec",3), gPer=0.01*def.total.hp;
+    if(gSec>0) add("ヒートロッド（燃焼"+fmt(gSec)+"秒）","magic",gPer*gSec,
+      "毎秒威力 = 防御側最大HP "+fmt(def.total.hp,0)+" × 1% = "+fmt(gPer,1)
+      +"、"+fmt(gSec)+"秒 = 威力 "+fmt(gPer*gSec,1),
+      {note:"魔法ダメージで燃焼3秒。秒数は手入力（初期値3）"});
+  }
+  if(atk.has("Cursed Helmet")&&dmgOn("cursed")){
+    var cSec=dmgCountVal("cursedSec",1), cPer=0.012*atk.total.hp;
+    if(cSec>0) add("カースヘルム（"+fmt(cSec)+"秒）","magic",cPer*cSec,
+      "毎秒威力 = 攻撃側総HP "+fmt(atk.total.hp,0)+" × 1.2% = "+fmt(cPer,1)
+      +"、"+fmt(cSec)+"秒 = 威力 "+fmt(cPer*cSec,1),
+      {note:"周囲の敵への継続ダメージ。Burning Soulはモルトエッセンスと重複しません"});
+  }else if(atk.has("Molten Essence")&&dmgOn("molten")){
+    var mSec=dmgCountVal("moltenSec",1), mPer=0.006*atk.total.hp;
+    if(mSec>0) add("モルトエッセンス（"+fmt(mSec)+"秒）","magic",mPer*mSec,
+      "毎秒威力 = 攻撃側総HP "+fmt(atk.total.hp,0)+" × 0.6% = "+fmt(mPer,1)
+      +"、"+fmt(mSec)+"秒 = 威力 "+fmt(mPer*mSec,1),
+      {note:"周囲の敵への継続ダメージ"});
+  }
+  if(atk.has("War Axe")&&dmgOn("waraxeTrue")){
+    var wHalf=dmgOn("waraxeHalf")?0.5:1;
+    var wPower=ivScale(ctx.mainPowerIv,0.10*wHalf);
+    var dcW=damageCoef("true",atk,def);
+    entries.push({name:"常勝の神斧（真ダメージ）",type:"true",power:null,
+      val:ivScale(wPower,factorFor("true")),dc:dcW,dpsInclude:false,critMult:false,
+      desc:"威力 = 軽減前ダメージ "+fmtIv(ctx.mainPowerIv,1)+" × 10%"
+        +(wHalf<1?" × ロール半減50%":"")+" = "+fmtIv(wPower,1),
+      note:"フルスタック時のみ。基準は本体ダメージの軽減前威力（追加ダメージ分は含みません）"});
+  }
+  /* 通常攻撃モードの条件付き */
+  if(atk.has("Blade of the Heptaseas")){
+    if(isBasic&&dmgOn("ocean")){
+      var oPower=160+0.40*atk.total.pa;
+      add("オーシャンエッジ","phys",oPower,
+        "威力 = 160 + 40% × 総物理攻撃 "+fmt(atk.total.pa,1)+" = "+fmt(oPower,1),
+        {note:"スロウ40%・1.5秒は注記のみ。5秒間ダメージ授受なしが条件"});
+    }else wrongMode("オーシャンエッジ（通常攻撃モードのみ）",dmgOn("ocean"));
+  }
+  if(atk.has("Azure Blade")){
+    if(isBasic&&dmgOn("azure"))
+      add("アズールブレイド","true",50,"威力 = 真ダメージ 50",{note:"スキル後の通常攻撃（CD1.5秒）"});
+    else wrongMode("アズールブレイド（通常攻撃モードのみ）",dmgOn("azure"));
+  }
+  if(atk.has("Endless Battle")){
+    if(isBasic&&dmgOn("endless")){
+      var ePower=0.60*atk.total.pa;
+      add("エンドレスバトル","true",ePower,
+        "威力 = 60% × 総物理攻撃 "+fmt(atk.total.pa,1)+" = "+fmt(ePower,1),
+        {note:"スキル後の通常攻撃（CD1.5秒）。HP回復分は含みません"});
+    }else wrongMode("エンドレスバトル（通常攻撃モードのみ）",dmgOn("endless"));
+  }
+  if(atk.has("Starlium Scythe")){
+    if(isBasic&&dmgOn("starlium")){
+      var sPower=90+0.60*atk.total.ma;
+      add("星の大鎌","true",sPower,
+        "威力 = 90 + 60% × 総魔法攻撃 "+fmt(atk.total.ma,1)+" = "+fmt(sPower,1),
+        {note:"スキル後の通常攻撃（CD1.5秒）"});
+    }else wrongMode("星の大鎌（通常攻撃モードのみ）",dmgOn("starlium"));
+  }
+  if(atk.has("Thunder Belt")){
+    if(isBasic&&dmgOn("thunder")){
+      var exPd=atk.total.pd-atk.base.pd, exMd=atk.total.md-atk.base.md;
+      var thHalf=dmgOn("thunderHalf")?0.5:1;
+      var thPower=(50+exPd+exMd)*thHalf;
+      add("サンダーベルト","true",thPower,
+        "威力 = (50 + 追加物理防御 "+fmt(exPd,1)+" + 追加魔法防御 "+fmt(exMd,1)+")"
+        +(thHalf<1?" × ロール半減50%":"")+" = "+fmt(thPower,1),
+        {note:"4秒ごとの通常攻撃。混合防御の永続増加分はステータス側で未合算です"});
+    }else wrongMode("サンダーベルト（通常攻撃モードのみ）",dmgOn("thunder"));
+  }
+  if(atk.has("Windtalker")){
+    if(isBasic&&dmgOn("windtalker")){
+      var wtPower=interpRange([150,362],state.atk.level,15);
+      add("ウィンドテラー","magic",wtPower,
+        "威力 = 150–362 を攻撃側Lv"+state.atk.level+"で線形補間 = "+fmt(wtPower,1),
+        {note:"周期発動（最大3体）。クリティカル可のためクリ時・期待値にも反映します",critMult:true});
+    }else wrongMode("ウィンドテラー（通常攻撃モードのみ）",dmgOn("windtalker"));
+  }
+  if(t3&&t3.en==="Concussive Blast"){
+    if(isBasic&&dmgOn("concussive")){
+      var cbPower=100+0.07*atk.total.hp;
+      add("強震撃","magic",cbPower,
+        "威力 = 100 + 総HP "+fmt(atk.total.hp,0)+" × 7% = "+fmt(cbPower,1),
+        {note:"通常攻撃後の発動。数値はデータの説明文（総HP7%）通り"});
+    }else wrongMode("強震撃（通常攻撃モードのみ）",dmgOn("concussive"));
+  }
+  /* 無条件の通常攻撃追加（自動） */
+  var autoNames=[];
+  if(atk.has("Corrosion Scythe")){
+    if(isBasic) add("ラスティサイズ","phys",80,"威力 = 物理ダメージ 80（通常攻撃ごと）",
+      {note:"スタックはスロウのみでダメージは固定",dpsInclude:true,auto:true});
+    autoNames.push("ラスティサイズ");
+  }
+  if(atk.has("Feather of Heaven")){
+    var fPower=50+0.30*atk.total.ma;
+    if(isBasic) add("ヘヴンウィング","magic",fPower,
+      "威力 = 50 + 30% × 総魔法攻撃 "+fmt(atk.total.ma,1)+" = "+fmt(fPower,1)+"（通常攻撃ごと）",
+      {dpsInclude:true,auto:true});
+    autoNames.push("ヘヴンウィング");
+  }
+  if(atk.has("Demon Hunter Sword")){
+    var dhPower=0.08*defCur;
+    if(isBasic) add("デモンハント","phys",dhPower,
+      "威力 = 防御側現在HP "+fmt(defCur,0)+" × 8% = "+fmt(dhPower,1)+"（通常攻撃ごと）",
+      {note:"現在HPは攻撃ごとに減るため、連続攻撃では過大評価になります",dpsInclude:true,auto:true});
+    autoNames.push("デモンハント");
+  }
+  if(atk.has("Swift Crossbow")){
+    if(isBasic) add("高速連弩",adaptType,40,
+      "威力 = 適応ダメージ 40 → "+adaptJa+"（通常攻撃ごと）",{dpsInclude:true,auto:true});
+    autoNames.push("高速連弩");
+  }
+  if(atk.has("Berserker's Fury")){
+    if(isBasic){
+      var bPower=atk.total.pa*(atk.total.critDamage/100)*0.12;
+      add("バーサーク（クリ時）","true",bPower,
+        "威力 = 軽減前クリダメージ "+fmt(atk.total.pa*(atk.total.critDamage/100),1)+" × 12% = "+fmt(bPower,1),
+        {note:"クリティカル時のみ。非クリ時の合計には含めず、クリ時・期待値・DPSに反映します",
+         dpsInclude:true,critOnly:true,auto:true});
+    }
+    autoNames.push("バーサーク");
+  }
+  if(isSkill&&autoNames.length)
+    excluded.push(autoNames.join("／")+"（通常攻撃モードで自動合算）");
+  /* 別表示 */
+  if(def.has("Blade Armor")){
+    var reflectPct=30+0.02*def.total.pd;
+    var reflectPower=ivScale(ctx.mainPowerIv,reflectPct/100);
+    var reflectCoef=120/(120+atk.total.pd);
+    separate.push({name:"ブレイドアーマー 反射（合計外）",type:"phys",
+      val:ivScale(reflectPower,reflectCoef),
+      desc:"反射威力 = 被ダメージ（軽減前） "+fmtIv(ctx.mainPowerIv,1)
+        +" × (30 + 2% × 防御側総物理防御 "+fmt(def.total.pd,1)+")% = "+fmtIv(reflectPower,1)
+        +"、攻撃側物理防御 "+fmt(atk.total.pd,1)+" で軽減（係数 "+fmt(reflectCoef,3)+"、貫通・補正は未反映）",
+      note:"通常攻撃を受けたときの反射です。攻撃側へのダメージとして別表示し、合計には入れません"});
+  }
+  if(atk.has("Sky Piercer")){
+    var stacks=Math.min(80,dmgCountVal("skyStacks",0));
+    var thresholdPct=4+0.1*stacks;
+    separate.push({name:"天空の刃 処刑条件（合計外）",type:null,val:null,
+      desc:"ダメージを与えた後、防御側HPが最大HPの "+fmt(thresholdPct,1)+"%（"
+        +fmt(def.total.hp*thresholdPct/100,0)+"）未満なら処刑"
+        +"（基礎4% + スタック"+fmt(stacks)+"層 × 0.1%）",
+      note:"処刑はダメージ量ではないため合計には入れません"});
+  }
+  return {entries:entries,separate:separate,excluded:excluded};
+}
+function extraEntryCards(list,factorNote){
+  var typeLabel={phys:"物理",magic:"魔法",true:"確定"};
+  return list.map(function(e){
+    var coefDesc="";
+    if(e.dc){
+      if(e.type==="true") coefDesc="真ダメージのため防御係数1.000";
+      else coefDesc="防御側の"+(e.type==="phys"?"物理防御":"魔法防御")+" "+fmt(e.dc.defVal,1)
+        +" → 最終防御 "+fmt(e.dc.finalDef,1)
+        +"、割合貫通 "+fmt(e.dc.penPct,1)+"%、固定貫通 "+fmt(e.dc.penFlat,1)
+        +" → 実効防御 "+fmt(e.dc.effDef,1)+"、係数 "+fmt(e.dc.coef,3);
+    }
+    return '<div class="elem"><div class="head"><span>追加ダメージ '+esc(e.name)+'</span>'
+      +(e.type?'<span class="badge type">'+esc(typeLabel[e.type])+'</span>':"")
+      +(e.auto?'<span class="badge type">自動</span>':"")
+      +'<span class="val">'+(e.val?esc(fmtIv(e.val,1)):"—")+'</span></div>'
+      +'<div>'+esc(e.desc)+'</div>'
+      +(coefDesc?'<div>'+esc(coefDesc)+(factorNote?"、"+esc(factorNote):"")+'</div>':"")
+      +(e.note?'<div class="ctx">注記: '+esc(e.note)+'</div>':"")
+      +'</div>';
+  }).join("");
+}
+
 function num(id){ var v=parseFloat(document.getElementById(id).value); return isFinite(v)?v:0; }
 function numOrNull(id){ var s=document.getElementById(id).value.trim(); if(s==="") return null; var v=parseFloat(s); return isFinite(v)?v:null; }
 
@@ -1087,6 +1415,10 @@ function damageCoef(type,atk,def){
     return {coef:1,effDef:null,finalDef:null,penPct:0,penFlat:0,defVal:null};
   var defVal=type==="phys"?def.total.pd:def.total.md;
   var finalDef=(defVal+num("defFlatInc")-num("defFlatDec"))*(1+(num("defPctInc")-num("defPctDec"))/100);
+  if(type==="magic"&&atk.has("Genius Wand")){
+    var gStacks=Math.min(3,dmgCountVal("geniusStacks",0));
+    if(gStacks>0) finalDef-=gStacks*(2.5+0.5*state.atk.level);
+  }
   var penPct=numOrNull("penPctOver");
   if(penPct==null) penPct=type==="phys"?(atk.extra.physPenPct||0):(atk.extra.magicPenPct||0);
   if(type==="phys"&&state.dmgCond.breaker&&atk.has("Malefic Roar"))
@@ -1101,14 +1433,14 @@ function damageCoef(type,atk,def){
   return {coef:120/(120+effDef),effDef:effDef,finalDef:finalDef,
           penPct:penPct,penFlat:penFlat,defVal:defVal};
 }
-function renderSkillPickDamage(atk,def,dmgInc,dmgRed){
+function renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor){
   var sp=state.skillPick;
   var skill=ensureSkillPick(atk.hero.en);
   var ctx={atkCur:currentHpOf(atk,sp.atkCurrentHp),defCur:currentHpOf(def,sp.defCurrentHp)};
-  var factor=1+(dmgInc-dmgRed)/100;
   var flat=num("flatUp")-num("flatDown");
   var elements=skill.elements||[];
   var total=ivPoint(0), dmgCount=0, cards="", healRefs=[], shieldRefs=[];
+  var mainPowerIv=ivPoint(0), preMagicIv=ivPoint(0);
   var kindLabel={damage:"ダメージ",heal:"回復（参考）",shield:"シールド（参考）",other:"その他（参考）"};
   var typeLabel={physical:"物理",magic:"魔法",true:"確定"};
   elements.forEach(function(e,ei){
@@ -1120,7 +1452,9 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed){
       var type=e.damageType==="physical"?"phys":e.damageType==="magic"?"magic"
               :e.damageType==="true"?"true":null;
       var dc=damageCoef(type,atk,def);
-      val=ivScale(res.power,dc.coef*factor);
+      val=ivScale(res.power,dc.coef*factorFor(type));
+      mainPowerIv=ivAdd(mainPowerIv,res.power);
+      if(type==="magic") preMagicIv=ivAdd(preMagicIv,res.power);
       total=ivAdd(total,val);
       valLabel=fmtIv(val,1);
       if(type==="true") coefDesc="確定ダメージのため防御係数1.000";
@@ -1157,10 +1491,16 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed){
       +(e.context?'<div class="ctx">'+esc(e.context)+'</div>':"")
       +'</div>';
   });
+  var extras=collectExtras(atk,def,{mode:"skillPick",mainPowerIv:mainPowerIv,preMagicIv:preMagicIv},factorFor);
+  var extraSum=ivPoint(0);
+  extras.entries.forEach(function(e){ extraSum=ivAdd(extraSum,e.val); });
+  total=ivAdd(total,extraSum);
+  var hasTotal=dmgCount>0||extras.entries.length>0;
   var totalWithFlat=ivAdd(total,ivPoint(flat));
   var title=atk.hero.ja+"「"+skillName(skill)+"」Lv"+sp.level;
-  var html='<div class="sub">'+esc(title)+' スキルダメージ合計（ダメージ要素'+dmgCount+'件）</div>'
-    +'<div class="big">'+(dmgCount?fmtIv(totalWithFlat,1):"—")+'</div>';
+  var html='<div class="sub">'+esc(title)+' スキルダメージ合計（ダメージ要素'+dmgCount+'件'
+    +(extras.entries.length?'＋追加ダメージ'+extras.entries.length+'件':"")+'）</div>'
+    +'<div class="big">'+(hasTotal?fmtIv(totalWithFlat,1):"—")+'</div>';
   if(!elements.length)
     html+='<div class="sub">数値要素なし（このスキルには計算できる数値要素がありません）</div>';
   else if(!dmgCount)
@@ -1168,6 +1508,7 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed){
   var cols="";
   if(healRefs.length) cols+='<div>回復要素（参考）<b>'+healRefs.length+'件</b></div>';
   if(shieldRefs.length) cols+='<div>シールド要素（参考）<b>'+shieldRefs.length+'件</b></div>';
+  if(extras.entries.length) cols+='<div>追加ダメージ合計<b>'+fmtIv(extraSum,1)+'</b></div>';
   if(flat) cols+='<div>固定上昇／減少（合計に1回）<b>'+(flat>0?"+":"")+fmt(flat)+'</b></div>';
   if(cols) html+='<div class="cols">'+cols+'</div>';
   document.getElementById("resultBox").innerHTML=html;
@@ -1179,17 +1520,25 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed){
     proc+='<div>現在HP: 攻撃側 '+fmt(ctx.atkCur,0)+'／最大 '+fmt(atk.total.hp,0)
       +'、防御側 '+fmt(ctx.defCur,0)+'／最大 '+fmt(def.total.hp,0)+'</div>';
     proc+=cards;
-    if(dmgCount)
+    if(extras.entries.length) proc+=extraEntryCards(extras.entries,"ダメージ増加／軽減は種別ごとに適用");
+    if(extras.separate.length) proc+=extraEntryCards(extras.separate,"");
+    if(extras.excluded.length)
+      proc+='<p class="note">モード対象外のため未加算: '+esc(extras.excluded.join("、"))+'</p>';
+    if(hasTotal)
       proc+='<div style="margin-top:10px">合計 = ダメージ要素の和 '+fmtIv(total,2)
         +(flat?' + 固定 '+(flat>0?"+":"")+fmt(flat):"")
         +' = <b>'+fmtIv(totalWithFlat,2)+'</b>'
         +'（全ダメージ要素が当たった場合の単純合計）</div>';
   }else{
     proc+='<p class="note">数値要素なし。別のスキルを選んでください。</p>';
+    if(extras.entries.length) proc+=extraEntryCards(extras.entries,"ダメージ増加／軽減は種別ごとに適用");
+    if(extras.separate.length) proc+=extraEntryCards(extras.separate,"");
+    if(extras.excluded.length)
+      proc+='<p class="note">モード対象外のため未加算: '+esc(extras.excluded.join("、"))+'</p>';
   }
   document.getElementById("processBox").innerHTML=proc;
   document.getElementById("stickyBar").innerHTML=
-    '<span>スキル合計 <b>'+(dmgCount?fmtIv(totalWithFlat,1):"—")+'</b></span>'
+    '<span>スキル合計 <b>'+(hasTotal?fmtIv(totalWithFlat,1):"—")+'</b></span>'
     +'<span>'+esc(skillKeyLabel(skill.key)+" "+skillName(skill)+" Lv"+sp.level)+'</span>';
 }
 
@@ -1214,30 +1563,66 @@ function renderDamage(atk, def){
   if(state.dmgCond.masterAssassin) dmgInc+=7;
   if(state.dmgCond.warCry) dmgInc+=8;
   if(state.dmgCond.focusingMark) dmgInc+=6;
+  if(state.dmgCond.seaHalberd&&atk.has("Sea Halberd")) dmgInc+=8;
   if(state.dmgCond.tenacity) dmgRed+=5;
   if(state.dmgCond.queen) dmgRed+=30;
   if(state.dmgCond.rock) dmgRed+=5;
-  if(state.mode==="skillPick"){ renderSkillPickDamage(atk,def,dmgInc,dmgRed); return; }
+  var magicIncExtra=(state.dmgCond.concentrated&&atk.has("Concentrated Energy"))?12:0;
+  var magicRedExtra=(state.dmgCond.valkyrie&&def.has("Valkyrie's Shield"))?25:0;
+  var deterStacks=Math.min(3,dmgCountVal("deterStacks",0));
+  var physRedExtra=def.has("Antique Cuirass")?8*deterStacks
+    :def.has("Dreadnaught Armor")?4*deterStacks:0;
+  function factorFor(tp){
+    var inc=dmgInc+(tp==="magic"?magicIncExtra:0);
+    var red=dmgRed+(tp==="magic"?magicRedExtra:tp==="phys"?physRedExtra:0);
+    return 1+(inc-red)/100;
+  }
+  if(state.mode==="skillPick"){ renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor); return; }
 
   var dc=damageCoef(type,atk,def);
   var coef=dc.coef, effDef=dc.effDef, finalDef=dc.finalDef, penPct=dc.penPct, penFlat=dc.penFlat;
-  var dmg=power*coef*(1+(dmgInc-dmgRed)/100)+num("flatUp")-num("flatDown");
+  var flat=num("flatUp")-num("flatDown");
+  var mainDmg=power*coef*factorFor(type);
+  var extras=collectExtras(atk,def,{mode:state.mode,mainPowerIv:ivPoint(power),
+    preMagicIv:ivPoint((!isBasic&&type==="magic")?power:0)},factorFor);
+  var extraSum=0, critExtraSum=0, expectedExtraSum=0, dpsExtraSum=0;
+  var cc=atk.total.critChance/100, critMultFactor=atk.total.critDamage/100;
+  extras.entries.forEach(function(e){
+    var v=e.val.min;
+    if(e.critOnly){
+      critExtraSum+=v;
+      expectedExtraSum+=v*cc;
+      if(e.dpsInclude) dpsExtraSum+=v*cc;
+    }else{
+      extraSum+=v;
+      critExtraSum+=e.critMult?v*critMultFactor:v;
+      expectedExtraSum+=e.critMult?v*((1-cc)+cc*critMultFactor):v;
+      if(e.dpsInclude) dpsExtraSum+=v;
+    }
+  });
+  var dmg=mainDmg+extraSum+flat;
 
   var critDmg=null, expected=null, dps=null;
   if(isBasic){
-    critDmg=power*(atk.total.critDamage/100)*coef*(1+(dmgInc-dmgRed)/100)+num("flatUp")-num("flatDown");
-    var cc=atk.total.critChance/100;
-    expected=dmg*(1-cc)+critDmg*cc;
-    dps=expected*atk.total.as;
+    var critMain=power*critMultFactor*coef*factorFor(type);
+    critDmg=critMain+critExtraSum+flat;
+    expected=mainDmg*(1-cc)+critMain*cc+expectedExtraSum+flat;
+    dps=(mainDmg*(1-cc)+critMain*cc+dpsExtraSum+flat)*atk.total.as;
   }
   var typeLabel={phys:"物理",magic:"魔法",true:"確定"}[type];
-  var html='<div class="sub">'+(isBasic?"通常攻撃":"スキル")+'ダメージ（'+typeLabel+'）</div>'
+  var html='<div class="sub">'+(isBasic?"通常攻撃":"スキル")+'ダメージ（'+typeLabel+'）'
+    +(extras.entries.length?'＋追加ダメージ'+extras.entries.length+'件':"")+'</div>'
     +'<div class="big">'+fmt(dmg,1)+'</div>';
   if(isBasic){
     html+='<div class="cols">'
       +'<div>クリティカル時<b>'+fmt(critDmg,1)+'</b></div>'
       +'<div>期待値（クリ率'+fmt(atk.total.critChance)+'%込み）<b>'+fmt(expected,1)+'</b></div>'
-      +'<div>通常攻撃DPS（期待値×攻速'+fmt(atk.total.as,2)+'）<b>'+fmt(dps,1)+'</b></div></div>';
+      +'<div>通常攻撃DPS（期待値×攻速'+fmt(atk.total.as,2)+'、周期発動の追加分は除く）<b>'+fmt(dps,1)+'</b></div>'
+      +(extras.entries.length?'<div>追加ダメージ合計（非クリ時）<b>'+fmt(extraSum,1)+'</b></div>':"")
+      +'</div>';
+  }else if(extras.entries.length){
+    html+='<div class="cols"><div>本体ダメージ<b>'+fmt(mainDmg,1)+'</b></div>'
+      +'<div>追加ダメージ合計<b>'+fmt(extraSum,1)+'</b></div></div>';
   }
   document.getElementById("resultBox").innerHTML=html;
 
@@ -1251,10 +1636,23 @@ function renderDamage(atk, def){
       +" → 実効防御 "+fmt(effDef,1)+"<br>"
       +"ダメージ係数 = 120 / (120 + "+fmt(effDef,1)+") = "+fmt(coef,3)+"<br>";
   }
+  var modNotes=[];
+  if(magicIncExtra) modNotes.push("魔法ダメージ+"+magicIncExtra+"%（濃縮エネルギー）");
+  if(magicRedExtra) modNotes.push("魔法ダメージ軽減+"+magicRedExtra+"%（ヴァルキュリアブレス）");
+  if(physRedExtra) modNotes.push("物理ダメージ軽減+"+physRedExtra+"%（Deter "+deterStacks+"スタック）");
   proc+="ダメージ増加 "+fmt(dmgInc)+"% / 軽減 "+fmt(dmgRed)+"%"
+    +(modNotes.length?"（種別補正: "+modNotes.join("、")+"）":"")
     +"、固定上昇 "+fmt(num("flatUp"))+" / 固定減少 "+fmt(num("flatDown"))+"<br>"
-    +"最終ダメージ = "+fmt(power,1)+" × "+fmt(coef,3)+" × "+fmt(1+(dmgInc-dmgRed)/100,3)
-    +" + "+fmt(num("flatUp"))+" - "+fmt(num("flatDown"))+" = <b>"+fmt(dmg,2)+"</b>";
+    +"本体ダメージ = "+fmt(power,1)+" × "+fmt(coef,3)+" × "+fmt(factorFor(type),3)
+    +" = "+fmt(mainDmg,2)
+    +(extras.entries.length?"、追加ダメージ合計 = "+fmt(extraSum,2):"")
+    +"、最終ダメージ = <b>"+fmt(dmg,2)+"</b>"
+    +(isBasic&&extras.entries.some(function(e){return e.critOnly;})
+      ?"（バーサークはクリ時・期待値のみ）":"");
+  if(extras.entries.length) proc+=extraEntryCards(extras.entries,"ダメージ増加／軽減は種別ごとに適用");
+  if(extras.separate.length) proc+=extraEntryCards(extras.separate,"");
+  if(extras.excluded.length)
+    proc+='<p class="note">モード対象外のため未加算: '+esc(extras.excluded.join("、"))+'</p>';
   document.getElementById("processBox").innerHTML=proc;
 
   document.getElementById("stickyBar").innerHTML=
