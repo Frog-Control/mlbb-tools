@@ -137,11 +137,32 @@
   .elem .head{font-weight:700;font-size:13.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
   .elem .val{margin-left:auto;font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
   .elem .ctx{color:var(--sub);font-size:12px;line-height:1.6;margin-top:6px;overflow-wrap:anywhere}
+  .seg{flex-wrap:wrap}
+  .seg button{flex:1 1 120px}
+  @media (max-width:700px){.seg button{flex:1 1 40%}}
+  .combo-add{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .combo-add button{flex:1 1 140px;min-height:44px;border-radius:10px;border:1px solid var(--line);
+    background:var(--chip);color:var(--ink);font-size:14px;font-weight:700;cursor:pointer;padding:6px 8px}
+  .combo-add button.clear-all{flex:0 1 110px;color:var(--sub);font-weight:600}
+  .combo-step{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px;background:var(--input-bg)}
+  .combo-step .head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:700;font-size:14px}
+  .combo-step .head .ops{margin-left:auto;display:flex;gap:6px}
+  .combo-step .head .ops button{min-width:40px;min-height:40px;border:1px solid var(--line);border-radius:10px;
+    background:var(--card);color:var(--sub);font-size:15px;cursor:pointer;padding:4px 8px}
+  .combo-step .head .ops button:disabled{opacity:.35;cursor:default}
+  .combo-controls{display:grid;grid-template-columns:1fr 92px 92px;gap:8px;margin-top:8px}
+  .combo-controls.basic{grid-template-columns:92px 1fr}
+  @media (max-width:560px){.combo-controls{grid-template-columns:1fr 84px}.combo-controls .count-cell{grid-column:1}.combo-controls .count-cell input{width:92px}.combo-controls.basic{grid-template-columns:92px 1fr}}
+  .combo-crit{display:flex;align-items:center;gap:8px;font-size:13.5px;min-height:40px;cursor:pointer}
+  .combo-crit input{width:20px;height:20px;accent-color:var(--accent)}
+  .combo-hit{border-top:1px solid var(--line);padding:8px 2px;font-size:13px;line-height:1.7;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  .combo-hit:first-of-type{border-top:0}
+  .combo-hit .kill{color:var(--accent);font-weight:800}
 </style>
 </head>
 <body>
 <main>
-  <p class="lead">ヒーロー・レベル・装備・エンブレム・タレント・スキンボーナスを選ぶとステータスを合算し、攻撃側から防御側への通常攻撃・スキルダメージを計算します。条件付きパッシブは自動では足さず、各パネルのトグルで指定できます。装備・タレントの追加ダメージも「条件付き効果」で指定でき、無条件の通常攻撃追加分は自動合算します。</p>
+  <p class="lead">ヒーロー・レベル・装備・エンブレム・タレント・スキンボーナスを選ぶとステータスを合算し、攻撃側から防御側への通常攻撃・スキルダメージと、複数を組み合わせたコンボの合計ダメージを計算します。条件付きパッシブは自動では足さず、各パネルのトグルで指定できます。装備・タレントの追加ダメージも「条件付き効果」で指定でき、無条件の通常攻撃追加分は自動合算します。</p>
   <div class="panels">
     <section class="panel atk" id="panel-atk"></section>
     <section class="panel def" id="panel-def"></section>
@@ -154,6 +175,18 @@
       <button type="button" id="modeBasic" class="on">通常攻撃（物理）</button>
       <button type="button" id="modeSkillPick">スキル選択</button>
       <button type="button" id="modeSkill">スキル手入力</button>
+      <button type="button" id="modeCombo">コンボ</button>
+    </div>
+    <div id="comboInputs" style="display:none">
+      <p class="note" style="margin-top:0">手順を上から順に実行し、防御側の残りHPを更新しながら合計します。回数を指定すると同じ手順をその回数だけ繰り返します（各回で残りHPが減ります）。</p>
+      <div class="combo-add">
+        <button type="button" id="comboAddBasic">＋ 通常攻撃を追加</button>
+        <button type="button" id="comboAddSkill">＋ スキルを追加</button>
+        <button type="button" id="comboClear" class="clear-all">全消去</button>
+      </div>
+      <div id="comboSteps"></div>
+      <div class="grid2" id="comboManualInputs"></div>
+      <p class="note">条件付き効果・追加ダメージは下の共通トグルを使います。周期発動・スキル後の通常攻撃など1回だけのものは、最初に該当する手順で1回だけ発動します。不純な怒り／リーサルイグニッションの回数、ウィッシュランタンの手入力回数はコンボ全体の上限として手順へ割り当てます（ランタン空欄時は各スキル手順で900判定を自動計算）。燃焼・継続ダメージの秒数はコンボ全体で1回分です。デモンハント等の現在HP参照は、各手順の本体ダメージ後の残りHPで判定します。</p>
     </div>
     <div id="skillPickInputs" style="display:none">
       <div class="skillpick-grid">
@@ -237,6 +270,7 @@
       <li>スキル選択の合計は、選んだスキルのダメージ要素がすべて当たった場合の単純合計です。命中回数・スタック・条件で変わる要素は、各要素の説明文を確認してください。回復／シールド／その他の要素は合計に入れず参考値として表示し、回復には攻撃側の回復効果%を反映します。</li>
       <li>基礎値や倍率が範囲表記の要素は、レベル連動と読めるものはスキルLv（パッシブはヒーローLv）で線形補間し、それ以外は最小〜最大の範囲で表示します。ダメージ種別が不明な要素は防御係数1で計算します。固定上昇／固定減少は要素ごとではなく合計に1回だけ適用します。</li>
       <li>追加ダメージ（装備パッシブ・コアタレント等）は「条件付き効果・追加ダメージ」に、該当装備／タレントを選んだ場合だけ表示されます。発動条件付きはトグル／回数／秒数で指定し、無条件の通常攻撃追加分（ラスティサイズ、ヘヴンウィング、デモンハント、高速連弩、バーサークのクリ時分）は通常攻撃モードで自動合算します。モード対象外のものはラベルに明記し、ONでも加算しません。同名ユニークパッシブは1回分だけ数えます（カースヘルムとモルトエッセンスのBurning Soulは上位のカースヘルムのみ）。</li>
+      <li>コンボは手順を順に逐次計算し、各手順（回数分を含む）のダメージを防御側の残りHPから引いていきます。撃破した時点で以降の手順は計算しません。合計はオーバーキル分を含み、最大HPに対する割合も表示します。固定上昇／固定減少はコンボ全体で1回だけ、最初の手順に含めて残りHPを計算します。通常攻撃手順は「クリティカルとして計算」の指定でクリ時ダメージを使い、未指定は非クリ時です（期待値は参考表示）。スキル手順の回復／シールド要素は合計に入れません。範囲表記の要素を含む場合は合計・残りHPを範囲で表示し、次手順の現在HP参照は残りHPの下限（最大ダメージ時）で計算します。ダメージ増減の条件付きトグル（強靭、クイーンズウィング等）は残りHPで自動判定せず、指定した状態のまま全手順に適用します。</li>
       <li>追加ダメージにも、種別ごとの防御係数（貫通込み）とダメージ増加／軽減（種別限定の補正含む）を既存要素と同じく適用します。固定上昇／固定減少は合計に1回だけです。真ダメージは係数1、適応ダメージは攻撃側の適応変換先の種別で軽減します。通常攻撃DPSには毎回発動する自動追加分とバーサーク期待値を含め、周期発動分（オーシャンエッジ等）は含めません。</li>
       <li>ウィッシュランタンは、スキル本体の1ヒットの軽減前魔法ダメージ威力が900以上で初めて発動します。発動回数はスキル本体の魔法ダメージ要素（1ヒット）ごとに威力÷900の切り捨てを合計して自動表示します。900未満の要素は、合計が900を超えても発動しません。ボルトロッド等の装備追加ダメージ、タレント追加ダメージ、ランタン自身のダメージは判定に入りません。手入力で上書きでき、空欄に戻すと自動になります。現在HPを参照する追加ダメージ（デモンハント、ウィッシュランタン）は、スキル／通常攻撃本体の最終ダメージ（軽減後）を防御側現在HPから引いた残りHPを参照します（残りHPは0未満にしません。本体で倒し切る場合は追加ダメージ0です）。ランタンが複数回発動する場合は、1回ごとにその最終ダメージを引いた残りHPで次回を計算します。他の追加ダメージ分は残りHPから引いていません。スキル要素自体の対象現在HP／損失HP参照は入力現在HP基準で、要素間のHP変化は反映しません。ウィンドテラー（150–362）とリーサルイグニッション（162–750）はレベル依存の範囲表記のため、攻撃側Lvで線形補間しています。強震撃はデータの説明文通り「100+総HP7%」です。サンダーベルト／常勝の神斧のロール半減は自動判定できないため半減トグルで指定してください。ブレイドアーマーの反射と天空の刃の処刑条件は合計に入れず別表示します。ロームDire Hitは真ダメージ量の数値がデータに無いため未合算です。</li>
     </ul>
@@ -326,7 +360,11 @@ function defaultSide(heroEn){
 }
 var state = {atk:defaultSide("Layla"), def:defaultSide("Lolita"), mode:"basic", dmgCond:{},
   dmgCount:{impure:1,lethal:1,cursedSec:1,moltenSec:1,glowingSec:3,skyStacks:0,deterStacks:0,geniusStacks:0,lantern:null},
-  skillPick:{heroEn:"Layla", skillIndex:3, level:3, manual:{}, atkCurrentHp:"", defCurrentHp:""}};
+  skillPick:{heroEn:"Layla", skillIndex:3, level:3, manual:{}, atkCurrentHp:"", defCurrentHp:""},
+  combo:{heroEn:"Layla", steps:[
+    {kind:"basic", count:1, crit:false},
+    {kind:"skill", key:"ultimate", skillIndex:3, level:3, count:1}
+  ]}};
 
 /* ---------- ステータス合算 ---------- */
 function baseStats(hero, level){
@@ -1698,6 +1736,394 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor){
     +'<span>'+esc(skillKeyLabel(skill.key)+" "+skillName(skill)+" Lv"+sp.level)+'</span>';
 }
 
+/* ---------- コンボ（複数手順の逐次計算） ---------- */
+var comboSignature="";
+function comboSkills(heroEn){ return (SKILL_BY_EN[heroEn]||{skills:[]}).skills; }
+function syncComboHero(atk){
+  var combo=state.combo, skills=comboSkills(atk.hero.en);
+  if(!skills.length) return;
+  if(combo.heroEn!==atk.hero.en){
+    combo.heroEn=atk.hero.en;
+    combo.steps.forEach(function(st){
+      if(st.kind!=="skill") return;
+      var found=-1;
+      for(var i=0;i<skills.length;i++) if(skills[i].key===st.key){ found=i; break; }
+      st.skillIndex=found>=0?found:defaultSkillIndex(skills);
+      st.key=skills[st.skillIndex].key;
+      st.level=Math.min(st.level||1,skillMaxLevel(skills[st.skillIndex]));
+    });
+    comboSignature="";
+  }
+  combo.steps.forEach(function(st){
+    if(st.kind!=="skill") return;
+    if(st.skillIndex<0||st.skillIndex>=skills.length) st.skillIndex=defaultSkillIndex(skills);
+    st.key=skills[st.skillIndex].key;
+    st.level=Math.max(1,Math.min(skillMaxLevel(skills[st.skillIndex]),st.level||1));
+  });
+}
+function comboManualNeeds(atk){
+  var skills=comboSkills(atk.hero.en), seen={}, out=[];
+  state.combo.steps.forEach(function(st){
+    if(st.kind!=="skill"||!skills[st.skillIndex]) return;
+    manualNeeds(skills[st.skillIndex]).forEach(function(n){
+      if(!seen[n.key]){ seen[n.key]=1; out.push(n); }
+    });
+  });
+  return out;
+}
+function syncComboUI(atk){
+  syncComboHero(atk);
+  var skills=comboSkills(atk.hero.en);
+  var needs=comboManualNeeds(atk);
+  var sig=state.combo.heroEn+"|"+state.combo.steps.map(function(st){
+    return st.kind==="basic"?"b":"s"+st.skillIndex+":"+st.level;
+  }).join(",")+"|"+needs.map(function(n){return n.key;}).join(",");
+  if(sig===comboSignature) return;
+  comboSignature=sig;
+  var wrap=document.getElementById("comboSteps");
+  if(!state.combo.steps.length){
+    wrap.innerHTML='<p class="note">手順がありません。「通常攻撃を追加」か「スキルを追加」で手順を作ってください。</p>';
+  }else{
+    wrap.innerHTML=state.combo.steps.map(function(st,i){
+      var ops='<span class="ops">'
+        +'<button type="button" data-combo-up="'+i+'"'+(i===0?" disabled":"")+' aria-label="手順を上へ">↑</button>'
+        +'<button type="button" data-combo-down="'+i+'"'+(i===state.combo.steps.length-1?" disabled":"")+' aria-label="手順を下へ">↓</button>'
+        +'<button type="button" data-combo-del="'+i+'" aria-label="手順を削除">×</button></span>';
+      if(st.kind==="basic"){
+        return '<div class="combo-step"><div class="head"><span>手順'+(i+1)+'</span>'
+          +'<span class="badge type">通常攻撃（物理）</span>'+ops+'</div>'
+          +'<div class="combo-controls basic">'
+          +'<div><label class="f">回数（最大99）</label><input type="number" min="1" max="99" step="1" data-combo-count="'+i+'" value="'+esc(st.count)+'"></div>'
+          +'<label class="combo-crit"><input type="checkbox" data-combo-crit="'+i+'"'+(st.crit?" checked":"")+'>クリティカルとして計算</label>'
+          +'</div></div>';
+      }
+      var skill=skills[st.skillIndex];
+      var skillOpts=skills.map(function(s,j){
+        return '<option value="'+j+'"'+(j===st.skillIndex?" selected":"")+'>'
+          +esc(skillKeyLabel(s.key)+" "+skillName(s))+(s.verified?"":"（ゲーム内未確認）")+'</option>';
+      }).join("");
+      var maxLv=skillMaxLevel(skill), lvOpts="";
+      for(var lv=1;lv<=maxLv;lv++)
+        lvOpts+='<option value="'+lv+'"'+(lv===st.level?" selected":"")+'>Lv'+lv+(skill.key==="passive"?"（固定）":"")+'</option>';
+      return '<div class="combo-step"><div class="head"><span>手順'+(i+1)+'</span>'
+        +'<span class="badge type">スキル</span>'+ops+'</div>'
+        +'<div class="combo-controls">'
+        +'<div><label class="f">攻撃側ヒーローのスキル</label><select data-combo-skill="'+i+'">'+skillOpts+'</select></div>'
+        +'<div><label class="f">スキルLv</label><select data-combo-level="'+i+'">'+lvOpts+'</select></div>'
+        +'<div class="count-cell"><label class="f">回数（最大99）</label><input type="number" min="1" max="99" step="1" data-combo-count="'+i+'" value="'+esc(st.count)+'"></div>'
+        +'</div></div>';
+    }).join("");
+  }
+  var mwrap=document.getElementById("comboManualInputs");
+  mwrap.innerHTML=needs.map(function(n){
+    return '<div><label class="f">'+esc(n.label)+'</label>'
+      +'<input type="number" step="any" data-combomanual="'+esc(n.key)+'" value="'
+      +esc(state.skillPick.manual[n.key]==null?"":state.skillPick.manual[n.key])+'" placeholder="0"></div>';
+  }).join("");
+  wrap.querySelectorAll("[data-combo-count]").forEach(function(inp){
+    inp.addEventListener("input",function(){
+      var v=parseInt(inp.value,10);
+      state.combo.steps[Number(inp.dataset.comboCount)].count=isFinite(v)?Math.max(1,Math.min(99,v)):1;
+      render();
+    });
+    inp.addEventListener("change",function(){
+      inp.value=state.combo.steps[Number(inp.dataset.comboCount)].count;
+    });
+  });
+  wrap.querySelectorAll("[data-combo-crit]").forEach(function(cb){
+    cb.addEventListener("change",function(){
+      state.combo.steps[Number(cb.dataset.comboCrit)].crit=cb.checked; render();
+    });
+  });
+  wrap.querySelectorAll("[data-combo-skill]").forEach(function(sel){
+    sel.addEventListener("change",function(){
+      var st=state.combo.steps[Number(sel.dataset.comboSkill)];
+      st.skillIndex=Number(sel.value);
+      var sk=comboSkills(state.combo.heroEn)[st.skillIndex];
+      st.key=sk.key; st.level=skillMaxLevel(sk);
+      comboSignature=""; render();
+    });
+  });
+  wrap.querySelectorAll("[data-combo-level]").forEach(function(sel){
+    sel.addEventListener("change",function(){
+      state.combo.steps[Number(sel.dataset.comboLevel)].level=Number(sel.value);
+      comboSignature=""; render();
+    });
+  });
+  function move(i,d){
+    var steps=state.combo.steps, j=i+d;
+    if(j<0||j>=steps.length) return;
+    var t=steps[i]; steps[i]=steps[j]; steps[j]=t;
+    comboSignature=""; render();
+  }
+  wrap.querySelectorAll("[data-combo-up]").forEach(function(b){
+    b.addEventListener("click",function(){ move(Number(b.dataset.comboUp),-1); });
+  });
+  wrap.querySelectorAll("[data-combo-down]").forEach(function(b){
+    b.addEventListener("click",function(){ move(Number(b.dataset.comboDown),1); });
+  });
+  wrap.querySelectorAll("[data-combo-del]").forEach(function(b){
+    b.addEventListener("click",function(){
+      state.combo.steps.splice(Number(b.dataset.comboDel),1);
+      comboSignature=""; render();
+    });
+  });
+  mwrap.querySelectorAll("[data-combomanual]").forEach(function(inp){
+    inp.addEventListener("input",function(){
+      state.skillPick.manual[inp.dataset.combomanual]=inp.value; render();
+    });
+  });
+}
+document.getElementById("comboAddBasic").addEventListener("click",function(){
+  state.combo.steps.push({kind:"basic",count:1,crit:false});
+  comboSignature=""; render();
+});
+document.getElementById("comboAddSkill").addEventListener("click",function(){
+  var skills=comboSkills(state.combo.heroEn);
+  var idx=skills.length?defaultSkillIndex(skills):0;
+  state.combo.steps.push({kind:"skill",key:skills[idx]?skills[idx].key:"ultimate",
+    skillIndex:idx,level:skills[idx]?skillMaxLevel(skills[idx]):1,count:1});
+  comboSignature=""; render();
+});
+document.getElementById("comboClear").addEventListener("click",function(){
+  state.combo.steps=[]; comboSignature=""; render();
+});
+
+function renderComboDamage(atk,def,dmgInc,dmgRed,factorFor){
+  var sp=state.skillPick;
+  var startHp=currentHpOf(def,sp.defCurrentHp);
+  var atkCur=currentHpOf(atk,sp.atkCurrentHp);
+  var flat=num("flatUp")-num("flatDown");
+  var steps=state.combo.steps;
+  var skills=comboSkills(atk.hero.en);
+
+  /* 既存トグル／回数を退避し、手順ごとの割り当てで書き換えながら計算する */
+  var savedCond={}, savedCount={}, k;
+  for(k in state.dmgCond) savedCond[k]=state.dmgCond[k];
+  for(k in state.dmgCount) savedCount[k]=state.dmgCount[k];
+  var savedDefHp=sp.defCurrentHp, savedLevel=sp.level;
+  var oneTime={bolt:"skill",flower:"any",ocean:"basic",azure:"basic",endless:"basic",
+    starlium:"basic",thunder:"basic",windtalker:"basic",concussive:"basic"};
+  var usedOneTime={};
+  var impureBudget=dmgOn("impure")?dmgCountVal("impure",1):0;
+  var lethalBudget=dmgOn("lethal")?dmgCountVal("lethal",1):0;
+  var lanternManual=savedCount.lantern;
+  var lanternBudget=(lanternManual==null)?null:Math.max(0,lanternManual);
+  var lanternAutoTotal=0;
+  var glowingLeft=dmgOn("glowing")?dmgCountVal("glowingSec",3):0;
+  var cursedLeft=dmgOn("cursed")?dmgCountVal("cursedSec",1):0;
+  var moltenLeft=dmgOn("molten")?dmgCountVal("moltenSec",1):0;
+  var skyShown=false;
+
+  var remain=ivPoint(startHp), total=ivPoint(0);
+  var hitCount=0, killLabel=null, maybeKillLabel=null, skipped=0;
+  var proc="";
+  var flatPending=flat;
+
+  function prepareHit(kind,magicPowers){
+    /* 現在HP参照の基準はこの手順開始時点の残りHP（範囲時は下限） */
+    sp.defCurrentHp=String(remain.min);
+    for(var id in oneTime){
+      var applies=oneTime[id]==="any"||oneTime[id]===kind;
+      state.dmgCond[id]=!!savedCond[id]&&applies&&!usedOneTime[id];
+    }
+    var impureAlloc=0;
+    if(kind==="skill"&&impureBudget>0){ impureAlloc=Math.min(1,impureBudget); impureBudget-=impureAlloc; }
+    state.dmgCount.impure=impureAlloc;
+    var lethalAlloc=0;
+    if(lethalBudget>0){ lethalAlloc=Math.min(1,lethalBudget); lethalBudget-=lethalAlloc; }
+    state.dmgCount.lethal=lethalAlloc;
+    if(lanternBudget!=null){
+      var auto=(magicPowers||[]).reduce(function(s,p){return s+Math.floor(Math.max(0,p)/900);},0);
+      var alloc=Math.min(lanternBudget,auto);
+      lanternBudget-=alloc;
+      state.dmgCount.lantern=alloc;
+    }else{
+      state.dmgCount.lantern=null;
+      lanternAutoTotal+=(magicPowers||[]).reduce(function(s,p){return s+Math.floor(Math.max(0,p)/900);},0);
+    }
+    var hasMagic=(magicPowers||[]).length>0;
+    state.dmgCount.glowingSec=(hasMagic&&glowingLeft>0)?glowingLeft:0;
+    if(hasMagic) glowingLeft=0;
+    state.dmgCount.cursedSec=cursedLeft; cursedLeft=0;
+    state.dmgCount.moltenSec=moltenLeft; moltenLeft=0;
+  }
+  function finishOneTime(kind){
+    for(var id in oneTime){
+      if(savedCond[id]&&(oneTime[id]==="any"||oneTime[id]===kind)) usedOneTime[id]=true;
+    }
+  }
+  function extraSummary(entries){
+    if(!entries.length) return "追加ダメージなし";
+    return entries.map(function(e){ return e.name+" "+fmtIv(e.val,1); }).join("、");
+  }
+  function applyHit(label,hitTotal,detailHtml){
+    var before=remain;
+    remain=iv(Math.max(0,before.min-Math.max(0,hitTotal.max)),
+              Math.max(0,before.max-Math.max(0,hitTotal.min)));
+    total=ivAdd(total,hitTotal);
+    hitCount++;
+    var killNote="";
+    if(remain.max<=0&&!killLabel){ killLabel=label; killNote=' <span class="kill">撃破</span>'; }
+    else if(remain.min<=0&&remain.max>0&&!maybeKillLabel){
+      maybeKillLabel=label; killNote=' <span class="kill">撃破の可能性あり</span>';
+    }
+    proc+='<div class="combo-hit"><b>'+esc(label)+'</b>: '+detailHtml
+      +'<br>残りHP '+fmtIv(before,0)+' → <b>'+fmtIv(remain,0)+'</b>'+killNote+'</div>';
+  }
+
+  steps.forEach(function(st,si){
+    var count=Math.max(1,Math.min(99,Math.round(st.count||1)));
+    var stepLabel;
+    if(st.kind==="basic") stepLabel="手順"+(si+1)+" 通常攻撃"+(st.crit?"（クリティカル）":"");
+    else{
+      var sk0=skills[st.skillIndex];
+      stepLabel="手順"+(si+1)+" "+(sk0?skillKeyLabel(sk0.key)+"「"+skillName(sk0)+"」Lv"+st.level:"スキル");
+    }
+    proc+='<div class="elem"><div class="head"><span>'+esc(stepLabel)+'</span>'
+      +'<span class="badge type">×'+count+'</span></div>';
+    for(var h=1;h<=count;h++){
+      if(killLabel){ skipped++; continue; }
+      var label=stepLabel+(count>1?" "+h+"回目":"");
+      var flatHere=flatPending; flatPending=0;
+      if(st.kind==="basic"){
+        prepareHit("basic",[]);
+        var power=atk.total.pa;
+        var dc=damageCoef("phys",atk,def);
+        var cc=atk.total.critChance/100, critFactor=atk.total.critDamage/100;
+        var mainNonCrit=power*dc.coef*factorFor("phys");
+        var mainCrit=mainNonCrit*critFactor;
+        var mainChosen=st.crit?mainCrit:mainNonCrit;
+        var extras=collectExtras(atk,def,{mode:"basic",mainPowerIv:ivPoint(power),
+          magicPowers:[],mainFinalIv:ivPoint(mainNonCrit),mainFinalCrit:mainCrit},factorFor);
+        var extraChosen=0, expectedExtra=0;
+        var shownEntries=[];
+        extras.entries.forEach(function(e){
+          var v=e.val.min, chosen, expected;
+          if(e.critOnly){ chosen=st.crit?v:0; expected=v*cc; }
+          else if(e.critVal!=null){ chosen=st.crit?e.critVal:v; expected=v*(1-cc)+e.critVal*cc; }
+          else if(e.critMult){ chosen=st.crit?v*critFactor:v; expected=v*((1-cc)+cc*critFactor); }
+          else{ chosen=v; expected=v; }
+          extraChosen+=chosen; expectedExtra+=expected;
+          if(chosen||e.critOnly) shownEntries.push({name:e.name,val:ivPoint(chosen)});
+        });
+        var expectedTotal=mainNonCrit*(1-cc)+mainCrit*cc+expectedExtra+flatHere;
+        var hitTotal=ivPoint(mainChosen+extraChosen+flatHere);
+        var detail="本体 "+fmt(mainChosen,2)+(st.crit?"（クリ時）":"（非クリ時）")
+          +" ＋ 追加 "+fmt(extraChosen,2)+"（"+esc(extraSummary(shownEntries))+"）"
+          +(flatHere?" ＋ 固定 "+fmt(flatHere):"")
+          +" ＝ <b>"+fmt(hitTotal.min,2)+"</b>"
+          +"（参考: 非クリ "+fmt(mainNonCrit,1)+"／クリ "+fmt(mainCrit,1)
+          +"／期待値 "+fmt(expectedTotal,1)+"）";
+        var sep=extras.separate.filter(function(e){
+          return e.name.indexOf("天空の刃")<0;
+        });
+        if(sep.length) detail+="<br>別表示（合計外）: "+esc(extraSummary(sep.filter(function(e){return e.val;})));
+        applyHit(label,hitTotal,detail);
+        finishOneTime("basic");
+      }else{
+        var skill=skills[st.skillIndex];
+        if(!skill){ applyHit(label,ivPoint(flatHere),"スキルデータなし"); continue; }
+        sp.level=st.level;
+        var ctx={atkCur:atkCur,defCur:remain.min};
+        var mainIv=ivPoint(0), mainPowerIv=ivPoint(0), magicPowers=[], elemParts=[];
+        var healCount=0, shieldCount=0, otherCount=0;
+        (skill.elements||[]).forEach(function(e,ei){
+          if(e.kind!=="damage"){
+            if(e.kind==="heal") healCount++;
+            else if(e.kind==="shield") shieldCount++;
+            else otherCount++;
+            return;
+          }
+          var res=elementPower(e,ei,skill,atk,def,ctx);
+          var type=e.damageType==="physical"?"phys":e.damageType==="magic"?"magic"
+                  :e.damageType==="true"?"true":null;
+          var dc2=damageCoef(type,atk,def);
+          var val=ivScale(res.power,dc2.coef*factorFor(type));
+          mainIv=ivAdd(mainIv,val);
+          mainPowerIv=ivAdd(mainPowerIv,res.power);
+          if(type==="magic") magicPowers.push(res.power.min);
+          elemParts.push("要素"+(ei+1)+" "+fmtIv(val,1));
+        });
+        prepareHit("skill",magicPowers);
+        var extras2=collectExtras(atk,def,{mode:"skillPick",mainPowerIv:mainPowerIv,
+          magicPowers:magicPowers,mainFinalIv:mainIv},factorFor);
+        var extraIv=ivPoint(0);
+        extras2.entries.forEach(function(e){ extraIv=ivAdd(extraIv,e.val); });
+        var hitTotal2=ivAdd(ivAdd(mainIv,extraIv),ivPoint(flatHere));
+        var detail2="本体 "+fmtIv(mainIv,2)
+          +(elemParts.length?"（"+esc(elemParts.join("、"))+"）":"（ダメージ要素なし）")
+          +" ＋ 追加 "+fmtIv(extraIv,2)+"（"+esc(extraSummary(extras2.entries))+"）"
+          +(flatHere?" ＋ 固定 "+fmt(flatHere):"")
+          +" ＝ <b>"+fmtIv(hitTotal2,2)+"</b>";
+        var refParts=[];
+        if(healCount) refParts.push("回復要素"+healCount+"件");
+        if(shieldCount) refParts.push("シールド要素"+shieldCount+"件");
+        if(otherCount) refParts.push("その他要素"+otherCount+"件");
+        if(refParts.length) detail2+="<br>"+esc(refParts.join("、"))+"は合計外（参考）";
+        if(!skill.verified) detail2+="<br>このスキルはゲーム内未確認です";
+        var sep2=extras2.separate.filter(function(e){
+          if(e.name.indexOf("天空の刃")>=0){ if(skyShown) return false; skyShown=true; return true; }
+          return false;
+        });
+        if(sep2.length) detail2+="<br>別表示（合計外）: "+esc(sep2.map(function(e){return e.name;}).join("、"));
+        applyHit(label,hitTotal2,detail2);
+        finishOneTime("skill");
+      }
+    }
+    proc+="</div>";
+  });
+
+  /* 退避した状態を戻す（ランタン自動回数の表示はコンボ全体分に） */
+  state.dmgCond=savedCond; state.dmgCount=savedCount;
+  sp.defCurrentHp=savedDefHp; sp.level=savedLevel;
+  var lanternInput=document.querySelector('[data-dmgcount="lantern"]');
+  if(lanternInput) lanternInput.value=(lanternManual==null?lanternAutoTotal:lanternManual);
+
+  var hasSteps=steps.length>0;
+  var pctIv=ivScale(total,100/Math.max(1,def.total.hp));
+  var overkill=killLabel?Math.max(0,total.min-startHp):0;
+  var html='<div class="sub">コンボ合計ダメージ（'+steps.length+'手順・'+hitCount+'ヒット）</div>'
+    +'<div class="big">'+(hasSteps?fmtIv(total,1):"—")+'</div>'
+    +(hasSteps?'<div class="cols">'
+      +'<div>防御側 残りHP<b>'+fmtIv(remain,0)+' / '+fmt(def.total.hp,0)+'</b></div>'
+      +'<div>最大HPに対する割合<b>'+fmtIv(pctIv,1)+'%</b></div>'
+      +'<div>撃破判定<b>'+(killLabel?"撃破（"+esc(killLabel)+"）"
+          :maybeKillLabel?"撃破の可能性あり（"+esc(maybeKillLabel)+"）":"撃破不可")+'</b></div>'
+      +(overkill>0?'<div>オーバーキル<b>'+fmt(overkill,1)+'</b></div>':"")
+      +'</div>':"");
+  document.getElementById("resultBox").innerHTML=html;
+
+  var head='<div>開始時HP: 防御側 '+fmt(startHp,0)+'／最大 '+fmt(def.total.hp,0)
+    +'、攻撃側 '+fmt(atkCur,0)+'／最大 '+fmt(atk.total.hp,0)+'</div>';
+  if(!hasSteps) proc='<p class="note">手順を追加すると、ここに手順ごとの内訳と残りHPが表示されます。</p>';
+  else{
+    if(skipped) proc+='<p class="note">撃破後のため未計算: '+skipped+'ヒット分</p>';
+    proc+='<div style="margin-top:10px">コンボ合計 = <b>'+fmtIv(total,2)+'</b>'
+      +'（最大HPの '+fmtIv(pctIv,1)+'%、残りHP '+fmtIv(remain,0)+'）'
+      +(killLabel?'、'+esc(killLabel)+'で撃破':maybeKillLabel?'、'+esc(maybeKillLabel)+'で撃破の可能性あり':'、撃破不可')
+      +'</div>';
+    var unused=[];
+    for(var id2 in oneTime){
+      if(savedCond[id2]&&!usedOneTime[id2]) unused.push(id2);
+    }
+    var unusedNames={bolt:"ボルトロッド",flower:"希望の花",ocean:"オーシャンエッジ",
+      azure:"アズールブレイド",endless:"エンドレスバトル",starlium:"星の大鎌",
+      thunder:"サンダーベルト",windtalker:"ウィンドテラー",concussive:"強震撃"};
+    if(unused.length)
+      proc+='<p class="note">該当する手順がないため未発動: '
+        +esc(unused.map(function(id){return unusedNames[id]||id;}).join("、"))+'</p>';
+    if(lanternBudget!=null&&lanternBudget>0&&savedCond.lantern)
+      proc+='<p class="note">ウィッシュランタン手入力回数のうち '+fmt(lanternBudget)+'回分は、900以上の魔法要素がないため未発動です。</p>';
+  }
+  document.getElementById("processBox").innerHTML=head+proc;
+  document.getElementById("stickyBar").innerHTML=
+    '<span>コンボ合計 <b>'+(hasSteps?fmtIv(total,1):"—")+'</b></span>'
+    +(hasSteps?'<span>残りHP <b>'+fmtIv(remain,0)+'</b></span>'
+      +(killLabel?'<span><b>撃破</b></span>':""):"");
+}
+
+
 function renderDamage(atk, def){
   var isBasic=state.mode==="basic";
   var type=isBasic?"phys":document.getElementById("skType").value;
@@ -1734,6 +2160,7 @@ function renderDamage(atk, def){
     return 1+(inc-red)/100;
   }
   if(state.mode==="skillPick"){ renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor); return; }
+  if(state.mode==="combo"){ renderComboDamage(atk,def,dmgInc,dmgRed,factorFor); return; }
 
   var dc=damageCoef(type,atk,def);
   var coef=dc.coef, effDef=dc.effDef, finalDef=dc.finalDef, penPct=dc.penPct, penFlat=dc.penFlat;
@@ -1832,6 +2259,7 @@ function render(){
   renderSide("atk",atk); renderSide("def",def);
   renderDmgCond(atk,def);
   syncSkillPickUI(atk);
+  syncComboUI(atk);
   renderDamage(atk,def);
 }
 function setMode(mode){
@@ -1839,13 +2267,16 @@ function setMode(mode){
   document.getElementById("modeBasic").classList.toggle("on",mode==="basic");
   document.getElementById("modeSkillPick").classList.toggle("on",mode==="skillPick");
   document.getElementById("modeSkill").classList.toggle("on",mode==="skill");
+  document.getElementById("modeCombo").classList.toggle("on",mode==="combo");
   document.getElementById("skillPickInputs").style.display=mode==="skillPick"?"":"none";
   document.getElementById("skillInputs").style.display=mode==="skill"?"":"none";
+  document.getElementById("comboInputs").style.display=mode==="combo"?"":"none";
   render();
 }
 document.getElementById("modeBasic").addEventListener("click",function(){ setMode("basic"); });
 document.getElementById("modeSkillPick").addEventListener("click",function(){ setMode("skillPick"); });
 document.getElementById("modeSkill").addEventListener("click",function(){ setMode("skill"); });
+document.getElementById("modeCombo").addEventListener("click",function(){ setMode("combo"); });
 document.getElementById("skillPickSelect").addEventListener("change",function(){
   var sp=state.skillPick;
   sp.skillIndex=Number(this.value);
