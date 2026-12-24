@@ -3,19 +3,19 @@
   ============================================================
   モバレ ツール集（mobare-turuji）
   ============================================================
-  Mobile Legends 用ツール全11つへの入口ページ。
+  Mobile Legends 用ツール全12つへの入口ページ。
   カードをタップすると各ツール（同じサイト内の相対パス）へ移動するだけの、
   JavaScript・外部データ取得・内蔵データを持たない静的ページ。
   データ更新の仕組みはないため、週次（内蔵データ）更新の対象外。
 
-  構成（3グループ・計11ツール）:
+  構成（3グループ・計12ツール）:
     1. ピックと相性 … ドラフトピック / 相性ヒートマップ / カウンタークイズ
-    2. ヒーローの数字 … ヒーロー統計 / ヒーローステータス / 装備統計
+    2. ヒーローの数字 … ヒーロー統計 / ヒーローステータス / 装備統計 / ヒーロー図鑑
     3. 履歴と検証 … パッチ検索 / 調整回数 / ミニオンとタワー シミュレーター / ダメージ計算 / ビルドダメージ計算
 
   ツールを増減するときに手で合わせるもの:
     - カード（<a class="card …">）の追加・削除
-    - 冒頭文の「全11つ」と、各グループ見出し右の件数（<span class="n">）
+    - 冒頭文の「全12つ」と、各グループ見出し右の件数（<span class="n">）
     - 新ツール用の色分けクラス（CSS の .a-xxxx、ライト/ダーク両方）
 
   編集時に保持するもの:
@@ -257,6 +257,7 @@
       .a-quiz   { --accent: #b02a9e; --accent-soft: rgba(176, 42, 158, .12); }
       .a-build  { --accent: #9333ea; --accent-soft: rgba(147, 51, 234, .12); }
       .a-equip  { --accent: #087ea4; --accent-soft: rgba(8, 126, 164, .12); }
+      .a-encyc  { --accent: #7c5c10; --accent-soft: rgba(124, 92, 16, .13); }
       /* ツールごとの色分け（ダーク）: 暗い背景でも読める明るめの色。
          ライト側に色を足したら、こちらにも同じクラスを足す */
       @media (prefers-color-scheme: dark) {
@@ -271,6 +272,7 @@
         .a-quiz   { --accent: #f08ad8; --accent-soft: rgba(240, 138, 216, .14); }
         .a-build  { --accent: #c084fc; --accent-soft: rgba(192, 132, 252, .14); }
         .a-equip  { --accent: #4cc3e6; --accent-soft: rgba(76, 195, 230, .14); }
+        .a-encyc  { --accent: #e3c565; --accent-soft: rgba(227, 197, 101, .15); }
       }
 
       /* フッター用（現在フッター要素は置いていない。将来の注記用に残置） */
@@ -284,10 +286,10 @@
   </head>
   <body>
     <main>
-      <!-- 冒頭: 見出しと案内文。「全11つ」はツール増減時に手で合わせる -->
+      <!-- 冒頭: 見出しと案内文。「全12つ」はツール増減時に手で合わせる -->
       <header class="intro">
         <h1>どのツールを開きますか？</h1>
-        <p>Mobile Legends のドラフト・データ・履歴ツール、全11つへの入口です。タップで各ツールへ移動します。</p>
+        <p>Mobile Legends のドラフト・データ・履歴ツール、全12つへの入口です。タップで各ツールへ移動します。</p>
       </header>
 
       <!-- グループ1「ピックと相性」: ドラフト判断まわり。
@@ -363,12 +365,12 @@
         </div>
       </section>
 
-      <!-- グループ2「ヒーローの数字」: 統計・ステータス・装備の数値まわり -->
+      <!-- グループ2「ヒーローの数字」: 統計・ステータス・装備・図鑑の数値まわり -->
       <section class="group" aria-labelledby="g-data">
         <div class="group-head">
           <h2 id="g-data">ヒーローの数字</h2>
           <span class="rule" aria-hidden="true"></span>
-          <span class="n">3</span>
+          <span class="n">4</span>
         </div>
         <div class="cards">
           <a class="card a-rank" target="_blank" rel="noopener"
@@ -416,6 +418,24 @@
             <span class="body">
               <span class="name">モバレ 装備統計ランキング</span>
               <span class="desc">装備ごとの出現と重み付け勝率、よく入る構成のランキング（栄光帯のコア構成から集計）</span>
+            </span>
+            <span class="arrow" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+            </span>
+          </a>
+
+          <a class="card a-encyc" target="_blank" rel="noopener"
+             href="encyclopedia/">
+            <span class="icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.7A1.7 1.7 0 0 0 5 19.7z"/>
+                <path d="M5 19.5A1.5 1.5 0 0 1 6.5 18H19v3H6.5A1.5 1.5 0 0 1 5 19.5z"/>
+                <path d="M9 7.5h6"/>
+              </svg>
+            </span>
+            <span class="body">
+              <span class="name">モバレ ヒーロー図鑑</span>
+              <span class="desc">全134体のスキル説明・数値をゲーム内画面から読み取り</span>
             </span>
             <span class="arrow" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
