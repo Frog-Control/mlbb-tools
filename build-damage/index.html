@@ -271,7 +271,7 @@
       <li>同名ユニークパッシブは重複しません（例: スピリットシャウトとマジックガンのArmor Busterは割合貫通30%が1回だけ）。同じ装備を複数積んだ場合もユニーク分のステータスは1回だけ数えます。ポーションは同時1つまでです。</li>
       <li>条件付きパッシブ（スタック系・発動系）は自動合算せず、トグル／スタック数で指定した分だけ反映します。説明文は各パネル下部の折りたたみに表示します。</li>
       <li>エンブレムは最大レベル前提です。ジャングルブレッシングは1スタックごとに適応攻撃+2（タンク／サポートは最大HP+25）。ロームのEncourageは混合防御+20を反映します。</li>
-      <li>スキル選択の合計は、選んだスキルのダメージ要素がすべて当たった場合の単純合計です。多段・継続ヒット系のダメージ要素（「○回ヒット」「○秒ごとに」「毎秒」「各○○は」等）はヒット数を指定でき、初期値はスキル説明から読み取れる最大ヒット数（持続ダメージは持続時間÷間隔の切り捨てが目安、読み取れない要素は1）です。1ヒットダメージ×ヒット数で計算し、回数によるダメージ減衰（2回目以降○%等）は反映しません。「合計」表記で値自体が総量の要素と、「○回目」など連続攻撃の1回分の要素にはヒット数入力を出しません。回復／シールド／その他の要素はダメージ合計・コンボ合計・撃破判定・残りHP計算のいずれにも計上せず参考値として表示し、回復には攻撃側の回復効果%を反映します。</li>
+      <li>スキル選択の合計は、選んだスキルのダメージ要素がすべて当たった場合の単純合計です。多段・継続ヒット系のダメージ要素（「○回ヒット」「○秒ごとに」「毎秒」「各○○は」等）はヒット数を指定でき、初期値はスキル説明から読み取れる最大ヒット数（持続ダメージは持続時間÷間隔の切り捨てが目安、読み取れない要素は1）です。1ヒットダメージ×ヒット数で計算し、回数によるダメージ減衰（2回目以降○%等）は反映しません。「合計」表記で値自体が総量の要素と、「○回目」など連続攻撃の1回分の要素にはヒット数入力を出しません。回復／シールド／その他の要素はダメージ合計・コンボ合計・撃破判定・残りHP計算のいずれにも計上せず参考値として表示し、回復には攻撃側の回復効果%を反映します。条件付きの置換要素（パキートのチャンピオンスタンス分、ボボル＆クバのアルファウルフ形態分、玄覇の跳躍分、粛遊の長押し分、リンの壁上発動分）は通常分と同時には当たらないため、本体スキル側では合計に計上せず参考表示のみとし、強化版の別項目で計算します（パキートSPのチャンピオンスタンス版はエルボー＋アッパーカットの合計）。再発動が追加で発生するタイプ（ゴセン等）は本体＋再発動の両方を計上します。ディアスのアビス強化は本体側に強化分の数値が併記されていないため重複はなく、別項目「（アビス強化）」で元のダメージの140%（スキル1）／アビスストライク150%（スキル2、突進分はそのまま）として計算します。</li>
       <li>基礎値や倍率が範囲表記の要素は、レベル連動と読めるものはスキルLv（パッシブはヒーローLv）で線形補間し、それ以外は最小〜最大の範囲で表示します。ダメージ種別が不明な要素は防御係数1で計算します。固定上昇／固定減少は要素ごとではなく合計に1回だけ適用します。</li>
       <li>追加ダメージ（装備パッシブ・コアタレント等）は「条件付き効果・追加ダメージ」に、該当装備／タレントを選んだ場合だけ表示されます。発動条件付きはトグル／回数／秒数で指定し、無条件の通常攻撃追加分（ラスティサイズ、ヘヴンウィング、デモンハント、高速連弩、バーサークのクリ時分）は通常攻撃モードで自動合算します。モード対象外のものはラベルに明記し、ONでも加算しません。同名ユニークパッシブは1回分だけ数えます（カースヘルムとモルトエッセンスのBurning Soulは上位のカースヘルムのみ）。</li>
       <li>コンボは手順を順に逐次計算し、各手順（回数分を含む）のダメージを防御側の残りHPから引いていきます。撃破した時点で以降の手順は計算しません。合計はオーバーキル分を含み、最大HPに対する割合も表示します。固定上昇／固定減少はコンボ全体で1回だけ、最初の手順に含めて残りHPを計算します。通常攻撃手順は「クリティカルとして計算」の指定でクリ時ダメージを使い、未指定は非クリ時です（期待値は参考表示）。スキル手順の多段ヒット要素は手順ごとにヒット数を指定でき（初期値はスキル選択と同じ）、回復／シールド要素は合計・残りHP・撃破判定に計上しません。範囲表記の要素を含む場合は合計・残りHPを範囲で表示し、次手順の現在HP参照は残りHPの下限（最大ダメージ時）で計算します。ダメージ増減の条件付きトグル（強靭、クイーンズウィング等）は残りHPで自動判定せず、指定した状態のまま全手順に適用します。</li>
@@ -850,6 +850,67 @@ function isPct(k){return /Pct$/.test(k)||["cdr","critChance","critDamage","asPct
 /* ---------- スキル選択（ヒーロー図鑑データ） ---------- */
 var SKILL_BY_EN={};
 SKILL_DATA.heroes.forEach(function(h){ SKILL_BY_EN[h.en]=h; });
+/* 条件付き「置換」要素: 本体スキル側に強化版の数値が併記されているが、通常分と
+   同時には当たらない（強化時は通常分が置き換わる）ため、本体側の合計・コンボ・
+   追加ダメージ判定には計上せず参考表示のみとし、別項目（強化版スキル）で計算する。
+   キーは 英名|スキルindex|要素index。
+   対象（説明文で置換と判断）:
+   - パキート: チャンピオンスタンスでダメージが「増加」／ヘイメーカーの「代わり」にアッパーカット
+   - ボボル＆クバ: アルファウルフ形態時の攻撃（通常形態では発生しない）
+   - 玄覇: 突撃中の跳躍強打（突撃命中とは択一）
+   - 粛遊: 長押し発動分（タップ発動とは択一、別項目「（長押し）」あり）
+   - リン: 壁上発動分（地上発動と同一数値の択一、重複計上防止）
+   逆に再発動が「追加で発生する」タイプ（ゴセン・ベイン・アルゴス・マーティス・
+   ティグラル・シュウ・アウルス等）は本体＋再発動の両方が当たるため除外しない。
+   ディアスのアビス強化は本体側に数値要素が併記されていないため重複計上は無い。
+   別項目は倍率のみ（スキル1は元の140%、スキル2のアビスストライクは元の150%）で
+   数値要素が無かったため、下で元の要素を倍率換算して補う。 */
+var REPLACED_ELEMENTS={
+  "Paquito|1|2":"チャンピオンスタンス時は別項目「ヘビーレフトパンチ（チャンピオンスタンス）」で計算",
+  "Paquito|2|1":"チャンピオンスタンス時は別項目「ジャブ（チャンピオンスタンス）」で計算",
+  "Paquito|3|2":"チャンピオンスタンス時は別項目「ノックアウトストライク（チャンピオンスタンス）」で計算（ヘイメーカーの代わりにアッパーカット）",
+  "Popol and Kupa|1|2":"アルファウルフ形態時は別項目「かかれ、クバ！（アルファウルフ形態）」で計算",
+  "Baxia|1|1":"跳躍時は別項目「人盾一体（跳躍）」で計算（突撃命中とは択一）",
+  "Suyou|1|2":"長押し発動時は別項目「ブレードサージ（長押し）」で計算（タップとは択一）",
+  "Suyou|2|1":"長押し発動時は別項目「ソウルセヴァー（長押し）」で計算（タップとは択一）",
+  "Suyou|2|2":"長押し発動時は別項目「ソウルセヴァー（長押し）」で計算（タップとは択一）",
+  "Suyou|2|3":"長押し発動時の回復のため本体側では参考表示のみ（別項目「ソウルセヴァー（長押し）」）",
+  "Suyou|5|1":"長押し発動時は別項目「イビルクエラー（長押し）」で計算（タップとは択一）",
+  "Ling|2|1":"壁上発動分は地上発動分と同一数値の択一のため重複計上しない"
+};
+function replacedNote(heroEn,skillIndex,ei){
+  return REPLACED_ELEMENTS[heroEn+"|"+skillIndex+"|"+ei]||null;
+}
+/* パキートSP（チャンピオンスタンス）はエルボーストライク→アッパーカットの順で
+   両方当たるため、別項目にエルボー分（本体SP要素1と同一数値）を補う。 */
+(function(){
+  var pq=SKILL_BY_EN["Paquito"];
+  if(pq&&pq.skills[3]&&pq.skills[6]&&(pq.skills[6].elements||[]).length===1)
+    pq.skills[6].elements=[pq.skills[3].elements[0]].concat(pq.skills[6].elements);
+  /* ディアス アビス強化（別項目）: 本体側に強化分の数値は無く重複はないが、
+     別項目に数値要素が無く計算できなかったため、説明文の倍率で換算して補う。
+     スキル1: 爆発ダメージが元の140%。スキル2: 突進分はそのまま、
+     アビスストライクが元の150%（射程延長・減速強化・防御低下強化は数値外）。 */
+  var dy=SKILL_BY_EN["Dyrroth"];
+  function scaledElement(e,k,context){
+    return {kind:e.kind,damageType:e.damageType,
+      baseValues:e.baseValues?e.baseValues.map(function(v){return v*k;}):null,
+      baseRange:e.baseRange?e.baseRange.map(function(v){return v*k;}):null,
+      baseIsPercent:e.baseIsPercent,
+      scalings:(e.scalings||[]).map(function(sc){
+        return {ratioPct:sc.ratioPct==null?null:sc.ratioPct*k,
+          ratioRange:sc.ratioRange?sc.ratioRange.map(function(v){return v*k;}):null,
+          flat:sc.flat==null?null:sc.flat*k,ref:sc.ref,refJa:sc.refJa};
+      }),context:context};
+  }
+  if(dy&&dy.skills[1]&&dy.skills[4]&&!(dy.skills[4].elements||[]).length)
+    dy.skills[4].elements=[scaledElement(dy.skills[1].elements[0],1.4,
+      "アビス強化：エクスプロードの射程が伸び、爆発ごとに元のダメージの140%（280 (+98%総物理攻撃)）を与える。減速効果は2倍になる。")];
+  if(dy&&dy.skills[2]&&dy.skills[5]&&!(dy.skills[5].elements||[]).length)
+    dy.skills[5].elements=[dy.skills[2].elements[0],
+      scaledElement(dy.skills[2].elements[1],1.5,
+      "アビス強化：アビスストライクの射程が延び、元のダメージの150%（517.5 (+180%追加物理攻撃)）を与え、対象を追加で90%減速させ、4秒間物理防御を60%低下させる。")];
+})();
 var MANUAL_REFS={consumed_rage:1,soul_steal_stacks:1,doppelganger_physical_attack:1,
   damage_taken_during_ring:1,crystal_energy:1,bone_shard_stacks:1,skill_damage:1};
 function skillKeyLabel(key){
@@ -1049,12 +1110,16 @@ function syncSkillPickUI(atk){
     for(var lv=1;lv<=maxLv;lv++)
       opts+='<option value="'+lv+'">Lv'+lv+(skill.key==="passive"?"（固定）":"")+'</option>';
     levelSel.innerHTML=opts;
-    var dmgCount=(skill.elements||[]).filter(function(e){return e.kind==="damage";}).length;
+    var dmgCount=(skill.elements||[]).filter(function(e,ei){
+      return e.kind==="damage"&&!replacedNote(sp.heroEn,sp.skillIndex,ei); }).length;
+    var replacedCount=(skill.elements||[]).filter(function(e,ei){
+      return !!replacedNote(sp.heroEn,sp.skillIndex,ei); }).length;
     document.getElementById("skillPickMeta").innerHTML=
       esc(atk.hero.ja+"「"+skillName(skill)+"」")
       +(skill.enName&&skill.enName!==skillName(skill)?' <span>'+esc(skill.enName)+'</span>':"")
       +(skill.verified?'':' <span class="badge">ゲーム内未確認</span>')
-      +' <span>ダメージ要素'+dmgCount+'件／全要素'+(skill.elements||[]).length+'件</span>';
+      +' <span>ダメージ要素'+dmgCount+'件／全要素'+(skill.elements||[]).length+'件'
+      +(replacedCount?'（置換要素'+replacedCount+'件は合計外・参考表示）':"")+'</span>';
     var skillDesc=(SKILL_DESC[sp.heroEn]||[])[sp.skillIndex];
     document.getElementById("skillPickDesc").innerHTML=skillDesc?esc(skillDesc)
       :'<span class="none">このスキルにはゲーム内の説明文がありません（ゲーム内未確認）。外部の説明文では埋めていません。</span>';
@@ -1074,6 +1139,7 @@ function syncSkillPickUI(atk){
     var hitWrap=document.getElementById("skillHitInputs");
     var hitCells="";
     (skill.elements||[]).forEach(function(e,ei){
+      if(replacedNote(sp.heroEn,sp.skillIndex,ei)) return;
       var info=multiHitInfo(sp.heroEn,sp.skillIndex,skill,ei);
       if(!info) return;
       var key=skillHitKey(sp.heroEn,sp.skillIndex,ei);
@@ -1758,7 +1824,7 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor){
   var ctx={atkCur:currentHpOf(atk,sp.atkCurrentHp),defCur:currentHpOf(def,sp.defCurrentHp)};
   var flat=num("flatUp")-num("flatDown");
   var elements=skill.elements||[];
-  var total=ivPoint(0), dmgCount=0, cards="", healRefs=[], shieldRefs=[];
+  var total=ivPoint(0), dmgCount=0, replacedCount=0, cards="", healRefs=[], shieldRefs=[];
   var targetHpRef=false;
   var mainPowerIv=ivPoint(0), magicPowers=[];
   var kindLabel={damage:"ダメージ",heal:"回復（参考・ダメージに計上しない）",shield:"シールド（参考・ダメージに計上しない）",other:"その他（参考・ダメージに計上しない）"};
@@ -1771,8 +1837,10 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor){
     });
     var res=elementPower(e,ei,skill,atk,def,ctx);
     var notes=res.notes.slice();
+    var repNote=replacedNote(sp.heroEn,sp.skillIndex,ei);
+    if(repNote){ replacedCount++; notes.push(repNote+"。置換要素のため合計・追加ダメージ判定には計上せず参考値として表示します"); }
     var val, valLabel, coefDesc="", hitBadge="";
-    if(e.kind==="damage"){
+    if(e.kind==="damage"&&!repNote){
       dmgCount++;
       var type=e.damageType==="physical"?"phys":e.damageType==="magic"?"magic"
               :e.damageType==="true"?"true":null;
@@ -1810,13 +1878,21 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor){
       coefDesc=(he?"回復効果 +"+fmt(he)+"% を反映（素の値 "+fmtIv(res.power,1)+"）"
                  :"回復効果%なし")+"。ダメージ合計には計上しません";
       healRefs.push(val);
+    }else if(repNote&&e.kind==="damage"){
+      var rType=e.damageType==="physical"?"phys":e.damageType==="magic"?"magic"
+              :e.damageType==="true"?"true":null;
+      var rDc=damageCoef(rType,atk,def);
+      val=ivScale(res.power,rDc.coef*factorFor(rType));
+      valLabel=fmtIv(val,1);
+      coefDesc="置換要素のためダメージ合計には計上しません（参考値・防御係数 "+fmt(rDc.coef,3)+" 適用後）";
     }else{
       val=res.power;
       valLabel=fmtIv(val,1);
       coefDesc="ダメージ合計には計上しません（参考値）";
       if(e.kind==="shield") shieldRefs.push(val);
     }
-    cards+='<div class="elem"><div class="head"><span>要素'+(ei+1)+' '+esc(kindLabel[e.kind]||e.kind)+'</span>'
+    cards+='<div class="elem"><div class="head"><span>要素'+(ei+1)+' '
+      +esc(repNote?"置換要素（参考・ダメージに計上しない）":(kindLabel[e.kind]||e.kind))+'</span>'
       +(e.kind==="damage"?'<span class="badge type">'+esc(typeLabel[e.damageType]||"種別不明")+'</span>':"")
       +hitBadge
       +'<span class="val">'+esc(valLabel)+'</span></div>'
@@ -1835,6 +1911,7 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor){
   var totalWithFlat=ivAdd(total,ivPoint(flat));
   var title=atk.hero.ja+"「"+skillName(skill)+"」Lv"+sp.level;
   var html='<div class="sub">'+esc(title)+' スキルダメージ合計（ダメージ要素'+dmgCount+'件'
+    +(replacedCount?'、置換要素'+replacedCount+'件は合計外':"")
     +(extras.entries.length?'＋追加ダメージ'+extras.entries.length+'件':"")+'）</div>'
     +'<div class="big">'+(hasTotal?fmtIv(totalWithFlat,1):"—")+'</div>';
   if(!elements.length)
@@ -1952,6 +2029,7 @@ function syncComboUI(atk){
         lvOpts+='<option value="'+lv+'"'+(lv===st.level?" selected":"")+'>Lv'+lv+(skill.key==="passive"?"（固定）":"")+'</option>';
       var hitCells="";
       (skill.elements||[]).forEach(function(e,ei){
+        if(replacedNote(state.combo.heroEn,st.skillIndex,ei)) return;
         var info=multiHitInfo(state.combo.heroEn,st.skillIndex,skill,ei);
         if(!info) return;
         hitCells+='<div><label class="f">要素'+(ei+1)+' ヒット数（初期値'+fmt(info.def)+'：'+esc(info.src)+'）</label>'
@@ -2192,8 +2270,9 @@ function renderComboDamage(atk,def,dmgInc,dmgRed,factorFor){
         sp.level=st.level;
         var ctx={atkCur:atkCur,defCur:remain.min};
         var mainIv=ivPoint(0), mainPowerIv=ivPoint(0), magicPowers=[], elemParts=[];
-        var healCount=0, shieldCount=0, otherCount=0;
+        var healCount=0, shieldCount=0, otherCount=0, replacedCnt=0;
         (skill.elements||[]).forEach(function(e,ei){
+          if(replacedNote(atk.hero.en,st.skillIndex,ei)){ replacedCnt++; return; }
           if(e.kind!=="damage"){
             if(e.kind==="heal") healCount++;
             else if(e.kind==="shield") shieldCount++;
@@ -2227,6 +2306,7 @@ function renderComboDamage(atk,def,dmgInc,dmgRed,factorFor){
         if(healCount) refParts.push("回復要素"+healCount+"件");
         if(shieldCount) refParts.push("シールド要素"+shieldCount+"件");
         if(otherCount) refParts.push("その他要素"+otherCount+"件");
+        if(replacedCnt) refParts.push("置換要素"+replacedCnt+"件（強化版は別項目で計算）");
         if(refParts.length) detail2+="<br>"+esc(refParts.join("、"))+"はダメージに計上しない（参考）";
         if(!skill.verified) detail2+="<br>このスキルはゲーム内未確認です";
         var sep2=extras2.separate.filter(function(e){
