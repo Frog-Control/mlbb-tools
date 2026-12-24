@@ -135,7 +135,7 @@
 </head>
 <body>
 <main>
-  <p class="lead">ヒーロー・レベル・装備・エンブレム・タレントを選ぶとステータスを合算し、攻撃側から防御側への通常攻撃・スキルダメージを計算します。条件付きパッシブは自動では足さず、各パネルのトグルで指定できます。装備・タレントの追加ダメージも「条件付き効果」で指定でき、無条件の通常攻撃追加分は自動合算します。</p>
+  <p class="lead">ヒーロー・レベル・装備・エンブレム・タレント・スキンボーナスを選ぶとステータスを合算し、攻撃側から防御側への通常攻撃・スキルダメージを計算します。条件付きパッシブは自動では足さず、各パネルのトグルで指定できます。装備・タレントの追加ダメージも「条件付き効果」で指定でき、無条件の通常攻撃追加分は自動合算します。</p>
   <div class="panels">
     <section class="panel atk" id="panel-atk"></section>
     <section class="panel def" id="panel-def"></section>
@@ -215,6 +215,7 @@
   <footer>
     <h3>計算の前提・注記</h3>
     <ul>
+      <li>スキンボーナスは各パネルのトグルで適用します（初期OFF）。系統はヒーローのロール／ダメージ種別から自動判定し、物理系は物理攻撃+8、魔法系は魔法攻撃+8、タンク／サポート系はHP+100を追加ステータスとして合算します（適応変換の判定にも含みます）。判定は各パネルに表示し、系統は手動で切り替えられます。ダメージ種別が混合のヒーローは暫定判定のため、実際のスキン表示に合わせて切り替えてください。</li>
       <li>適応攻撃／適応貫通は、追加物理攻撃と追加魔法攻撃の高い方へ変換します（同値は物理）。変換先は各パネルに表示します。</li>
       <li>武器マスターは（基礎＋追加）合計×1.08で計算します。実際のゲーム内では基礎込みで倍率がかかり、ディスペアブレイドのパッシブ発動時には武器マスターが二重に適用される場合があると把握されていますが、本ツールでは二重適用を再現していません（仕様未確定）。ディスペア（物理攻撃+25%）とガーディアンレリック（魔法攻撃+21〜35%、レベル連動）はトグルONで合計に素直に掛け算します。</li>
       <li>攻撃速度は「基礎攻速（レベル成長込み）＋ Lv1基礎攻速 × 攻速%」で近似しています。攻撃速度比率は追加分にのみかかりますが、比率データが未取得のため全ヒーロー比率1として計算しています。</li>
@@ -276,9 +277,37 @@ function norm(s){
 }
 function heroIdx(en){for(var i=0;i<HEROES.length;i++) if(HEROES[i].en===en) return i; return 0;}
 
+/* スキンボーナス系統判定用ロール／ダメージ種別（ヒーロー図鑑 encyclopedia-data-v28 由来） */
+var SKIN_INFO = {"Miya":[["Marksman"],"Physical"],"Balmond":[["Fighter"],"Physical"],"Saber":[["Assassin"],"Physical"],"Alice":[["Tank","Mage"],"Magic"],"Nana":[["Mage"],"Magic"],"Tigreal":[["Tank"],"Physical"],"Alucard":[["Fighter","Assassin"],"Physical"],"Karina":[["Assassin"],"Magic"],"Akai":[["Tank"],"Physical"],"Franco":[["Tank"],"Physical"],"Bane":[["Fighter","Mage"],"Mixed"],"Bruno":[["Marksman"],"Physical"],"Clint":[["Marksman"],"Physical"],"Rafaela":[["Support"],"Magic"],"Eudora":[["Mage"],"Magic"],"Zilong":[["Fighter","Assassin"],"Physical"],"Fanny":[["Assassin"],"Physical"],"Layla":[["Marksman"],"Physical"],"Minotaur":[["Tank","Support"],"Physical"],"Lolita":[["Support","Tank"],"Physical"],"Hayabusa":[["Assassin"],"Physical"],"Freya":[["Fighter"],"Physical"],"Gord":[["Mage"],"Magic"],"Natalia":[["Assassin"],"Physical"],"Kagura":[["Mage"],"Magic"],"Chou":[["Fighter"],"Physical"],"Sun":[["Fighter"],"Physical"],"Alpha":[["Fighter"],"Physical"],"Ruby":[["Fighter"],"Physical"],"Yi Sun-shin":[["Assassin","Marksman"],"Physical"],"Moskov":[["Marksman"],"Physical"],"Johnson":[["Tank","Support"],"Magic"],"Cyclops":[["Mage"],"Magic"],"Estes":[["Support"],"Magic"],"Hilda":[["Fighter","Tank"],"Physical"],"Aurora":[["Mage"],"Magic"],"Lapu-Lapu":[["Fighter"],"Physical"],"Vexana":[["Mage"],"Magic"],"Roger":[["Fighter","Marksman"],"Physical"],"Karrie":[["Marksman"],"Physical"],"Gatotkaca":[["Tank","Fighter"],"Magic"],"Harley":[["Assassin","Mage"],"Magic"],"Irithel":[["Marksman"],"Physical"],"Grock":[["Tank","Fighter"],"Physical"],"Argus":[["Fighter"],"Physical"],"Odette":[["Mage"],"Magic"],"Lancelot":[["Assassin"],"Physical"],"Diggie":[["Support"],"Magic"],"Hylos":[["Tank"],"Magic"],"Zhask":[["Mage"],"Magic"],"Helcurt":[["Assassin"],"Physical"],"Pharsa":[["Mage"],"Magic"],"Lesley":[["Marksman","Assassin"],"Physical"],"Jawhead":[["Fighter"],"Physical"],"Angela":[["Support"],"Magic"],"Gusion":[["Assassin"],"Magic"],"Valir":[["Mage"],"Magic"],"Martis":[["Fighter"],"Physical"],"Uranus":[["Tank"],"Magic"],"Hanabi":[["Marksman"],"Physical"],"Chang'e":[["Mage"],"Magic"],"Kaja":[["Support"],"Magic"],"Selena":[["Assassin","Mage"],"Magic"],"Aldous":[["Fighter"],"Physical"],"Claude":[["Marksman"],"Physical"],"Vale":[["Mage"],"Magic"],"Leomord":[["Fighter"],"Physical"],"Lunox":[["Mage"],"Magic"],"Hanzo":[["Assassin"],"Physical"],"Belerick":[["Tank"],"Magic"],"Kimmy":[["Marksman","Mage"],"Magic"],"Thamuz":[["Fighter"],"Physical"],"Harith":[["Mage"],"Magic"],"Minsitthar":[["Fighter"],"Physical"],"Kadita":[["Mage","Assassin"],"Magic"],"Faramis":[["Support","Mage"],"Magic"],"Badang":[["Fighter"],"Physical"],"Khufra":[["Tank"],"Mixed"],"Granger":[["Marksman"],"Physical"],"Guinevere":[["Fighter"],"Magic"],"Esmeralda":[["Tank","Mage"],"Mixed"],"Terizla":[["Fighter","Tank"],"Physical"],"X.Borg":[["Fighter"],"Physical"],"Ling":[["Assassin"],"Physical"],"Dyrroth":[["Fighter"],"Physical"],"Lylia":[["Mage"],"Magic"],"Baxia":[["Tank"],"Magic"],"Masha":[["Fighter","Tank"],"Physical"],"Wanwan":[["Marksman"],"Physical"],"Silvanna":[["Fighter"],"Magic"],"Cecilion":[["Mage"],"Magic"],"Carmilla":[["Support","Tank"],"Magic"],"Atlas":[["Tank"],"Magic"],"Popol and Kupa":[["Marksman"],"Mixed"],"Yu Zhong":[["Fighter"],"Physical"],"Luo Yi":[["Mage"],"Magic"],"Benedetta":[["Assassin","Fighter"],"Physical"],"Khaleed":[["Fighter"],"Physical"],"Barats":[["Tank","Fighter"],"Physical"],"Brody":[["Marksman"],"Physical"],"Yve":[["Mage"],"Magic"],"Mathilda":[["Support","Assassin"],"Magic"],"Paquito":[["Fighter","Assassin"],"Physical"],"Gloo":[["Tank"],"Magic"],"Beatrix":[["Marksman"],"Physical"],"Phoveus":[["Fighter"],"Mixed"],"Natan":[["Marksman"],"Magic"],"Aulus":[["Fighter"],"Physical"],"Aamon":[["Assassin"],"Magic"],"Valentina":[["Mage"],"Magic"],"Edith":[["Tank","Marksman"],"Mixed"],"Floryn":[["Support"],"Magic"],"Yin":[["Fighter","Assassin"],"Physical"],"Melissa":[["Marksman"],"Mixed"],"Xavier":[["Mage"],"Magic"],"Julian":[["Assassin","Fighter"],"Magic"],"Fredrinn":[["Tank","Fighter"],"Physical"],"Joy":[["Assassin"],"Magic"],"Novaria":[["Mage"],"Magic"],"Arlott":[["Fighter","Assassin"],"Physical"],"Ixia":[["Marksman"],"Physical"],"Nolan":[["Assassin"],"Physical"],"Cici":[["Fighter"],"Physical"],"Chip":[["Support","Tank"],"Magic"],"Zhuxin":[["Mage"],"Magic"],"Suyou":[["Assassin","Fighter"],"Physical"],"Lukas":[["Fighter"],"Physical"],"Kalea":[["Support","Fighter"],"Physical"],"Zetian":[["Mage"],"Magic"],"Obsidia":[["Marksman"],"Physical"],"Sora":[["Fighter","Assassin"],"Physical"],"Marcel":[["Support"],"Physical"],"Hirara":[["Assassin"],"Physical"],"Dori":[["Mage"],null]};
+var SKIN_BONUS = {pa:{label:"物理系", bonus:"物理攻撃+8", stats:{pa:8}},
+  ma:{label:"魔法系", bonus:"魔法攻撃+8", stats:{ma:8}},
+  hp:{label:"タンク／サポート系", bonus:"HP+100", stats:{hp:100}}};
+var ROLE_JA = {Tank:"タンク",Support:"サポート",Fighter:"ファイター",Mage:"メイジ",
+  Marksman:"マークスマン",Assassin:"アサシン"};
+var DMG_JA = {Physical:"物理",Magic:"魔法",Mixed:"混合"};
+/* 自動判定: 主ロールがタンク／サポートならHP、それ以外はダメージ種別で物理／魔法。
+   混合（Bane・Popol and Kupa・Melissa・Phoveus）は暫定判定（Phoveusのみ魔法、他は物理）で手動切替可。 */
+function skinAuto(hero){
+  var info=SKIN_INFO[hero.en]||[[],null], roles=info[0], dt=info[1];
+  var type, ambiguous=false;
+  if(roles[0]==="Tank"||roles[0]==="Support") type="hp";
+  else if(dt==="Physical") type="pa";
+  else if(dt==="Magic") type="ma";
+  else if(dt==="Mixed"){ type=(hero.en==="Phoveus")?"ma":"pa"; ambiguous=true; }
+  else if(roles[0]==="Mage") type="ma";
+  else type="pa";
+  return {type:type, roles:roles, damageType:dt, ambiguous:ambiguous};
+}
+function skinResolved(side, hero){
+  var auto=skinAuto(hero);
+  var manual=(side.skinType && side.skinType!=="auto")?side.skinType:null;
+  return {type:manual||auto.type, auto:auto, manual:manual};
+}
+
 function defaultSide(heroEn){
   return {hero:heroIdx(heroEn), level:15, items:[-1,-1,-1,-1,-1,-1], extraItem:-1,
     emblem:-1, talents:{1:-1,2:-1,3:-1}, jungleStacks:0, jungleType:"atk", roam:"none",
+    skin:false, skinType:"auto",
     cond:{despair:false,holy:false,golden:false,brute:0,waraxe:0,clock:0,festival:0}};
 }
 var state = {atk:defaultSide("Layla"), def:defaultSide("Lolita"), mode:"basic", dmgCond:{},
@@ -358,6 +387,9 @@ function computeSide(side){
     else add({adaptiveAtk:2*side.jungleStacks});
   }
   if(side.roam==="encourage") add({hybridDef:20});
+  /* スキンボーナス（追加ステータス。適応変換の判定にも含める） */
+  var skin=skinResolved(side, hero);
+  if(side.skin) add(SKIN_BONUS[skin.type].stats);
   /* 条件付きスタック */
   var has=function(en){return equipped.some(function(i){return i.en===en;});};
   if(has("Brute Force Breastplate") && side.cond.brute>0)
@@ -427,7 +459,7 @@ function computeSide(side){
     warnings:warnings, price:price, adaptiveSide:adaptiveSide,
     adaptiveAtk:adaptiveAtk, adaptivePen:adaptivePen, adaptivePenPct:adaptivePenPct,
     asPct:asPct, cdrRaw:cdrRaw, cdrCap:cdrCap, holyPct:holyPct,
-    multNotes:multNotes, has:has,
+    multNotes:multNotes, has:has, skin:skin,
     bargain: !!(TALENTS[side.talents[2]] && TALENTS[side.talents[2]].en==="Bargain Hunter")};
 }
 
@@ -479,6 +511,12 @@ function buildPanel(key, title){
     +'<option value="none">なし</option><option value="encourage">Encourage（混合防御+20）</option>'
     +'<option value="favor">Favor（条件付き回復）</option><option value="conceal">Conceal（アクティブ）</option>'
     +'<option value="direhit">Dire Hit（条件付き真ダメージ）</option></select></div></div>'
+    +'<h3>スキンボーナス</h3>'
+    +'<div class="cond"><label><input type="checkbox" id="'+key+'-skin"><span class="grow">スキンボーナスを適用</span><span class="auto" id="'+key+'-skinBonusLabel"></span></label></div>'
+    +'<div class="row" style="margin-top:8px"><div><label class="f">系統（手動切替）</label><select id="'+key+'-skinType">'
+    +'<option value="auto">自動判定</option><option value="pa">物理系（物理攻撃+8）</option>'
+    +'<option value="ma">魔法系（魔法攻撃+8）</option><option value="hp">タンク／サポート系（HP+100）</option></select></div></div>'
+    +'<div class="desc" id="'+key+'-skinDesc"></div>'
     +'<div id="'+key+'-condWrap"></div>'
     +'<h3>合計ステータス</h3><div class="stats" id="'+key+'-stats"></div>'
     +'<div id="'+key+'-notes"></div>'
@@ -585,6 +623,8 @@ document.querySelectorAll("[data-clear]").forEach(function(btn){
   });
   document.getElementById(key+"-jungleType").addEventListener("change",function(e){ side.jungleType=e.target.value; render(); });
   document.getElementById(key+"-roam").addEventListener("change",function(e){ side.roam=e.target.value; render(); });
+  document.getElementById(key+"-skin").addEventListener("change",function(e){ state[key].skin=e.target.checked; render(); });
+  document.getElementById(key+"-skinType").addEventListener("change",function(e){ state[key].skinType=e.target.value; render(); });
 });
 document.getElementById("swapBtn").addEventListener("click",function(){
   var t=state.atk; state.atk=state.def; state.def=t;
@@ -605,6 +645,8 @@ function syncInputs(){
     document.getElementById(key+"-jungleStacks").value=side.jungleStacks;
     document.getElementById(key+"-jungleType").value=side.jungleType;
     document.getElementById(key+"-roam").value=side.roam;
+    document.getElementById(key+"-skin").checked=!!side.skin;
+    document.getElementById(key+"-skinType").value=side.skinType||"auto";
   });
 }
 
@@ -680,7 +722,20 @@ function renderSide(key, calc){
   rows+=statRow("通常攻撃範囲",t.range,null,"",1);
   document.getElementById(key+"-stats").innerHTML=rows;
 
+  var skinB=SKIN_BONUS[calc.skin.type], skinAutoB=SKIN_BONUS[calc.skin.auto.type];
+  document.getElementById(key+"-skinBonusLabel").textContent=skinB.label+"："+skinB.bonus;
+  var roleJa=calc.skin.auto.roles.map(function(r){return ROLE_JA[r]||r;}).join("／")||"—";
+  var dmgJa=DMG_JA[calc.skin.auto.damageType]||"未登録";
+  var skinDesc=(calc.skin.manual
+      ? "手動指定: "+skinB.label+"（"+skinB.bonus+"）。自動判定は"+skinAutoB.label+"です。"
+      : "自動判定: "+skinB.label+"（"+skinB.bonus+"）。")
+    +" ロール: "+roleJa+"／ダメージ種別: "+dmgJa+"。"
+    +(calc.skin.auto.ambiguous && !calc.skin.manual ? "ダメージ種別が混合のため暫定判定です。実際のスキン表示に合わせて系統を切り替えてください。" : "")
+    +(side.skin ? "" : " OFFの間は合算しません。");
+  document.getElementById(key+"-skinDesc").textContent=skinDesc;
+
   var notes=[];
+  if(side.skin) notes.push("スキンボーナス: "+skinB.bonus+"（"+skinB.label+(calc.skin.manual?"・手動指定":"・自動判定")+"）");
   if(calc.adaptiveAtk||calc.adaptivePen||calc.adaptivePenPct){
     var parts=[];
     if(calc.adaptiveAtk) parts.push("適応攻撃+"+fmt(calc.adaptiveAtk));
