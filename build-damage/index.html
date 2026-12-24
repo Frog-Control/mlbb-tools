@@ -158,11 +158,14 @@
   .combo-hit{border-top:1px solid var(--line);padding:8px 2px;font-size:13px;line-height:1.7;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
   .combo-hit:first-of-type{border-top:0}
   .combo-hit .kill{color:var(--accent);font-weight:800}
+  .hit-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:10px}
+  .hit-inputs:empty{display:none}
+  .combo-hits{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}
 </style>
 </head>
 <body>
 <main>
-  <p class="lead">ヒーロー・レベル・装備・エンブレム・タレント・スキンボーナスを選ぶとステータスを合算し、攻撃側から防御側への通常攻撃・スキルダメージと、複数を組み合わせたコンボの合計ダメージを計算します。条件付きパッシブは自動では足さず、各パネルのトグルで指定できます。装備・タレントの追加ダメージも「条件付き効果」で指定でき、無条件の通常攻撃追加分は自動合算します。</p>
+  <p class="lead">ヒーロー・レベル・装備・エンブレム・タレント・スキンボーナスを選ぶとステータスを合算し、攻撃側から防御側への通常攻撃・スキルダメージと、複数を組み合わせたコンボの合計ダメージを計算します。条件付きパッシブは自動では足さず、各パネルのトグルで指定できます。装備・タレントの追加ダメージも「条件付き効果」で指定でき、無条件の通常攻撃追加分は自動合算します。多段ヒット系のスキル要素はヒット数を指定でき、回復・シールド要素はダメージに計上しません（参考値のみ表示）。</p>
   <div class="panels">
     <section class="panel atk" id="panel-atk"></section>
     <section class="panel def" id="panel-def"></section>
@@ -186,7 +189,7 @@
       </div>
       <div id="comboSteps"></div>
       <div class="grid2" id="comboManualInputs"></div>
-      <p class="note">条件付き効果・追加ダメージは下の共通トグルを使います。周期発動・スキル後の通常攻撃など1回だけのものは、最初に該当する手順で1回だけ発動します。不純な怒り／リーサルイグニッションの回数、ウィッシュランタンの手入力回数はコンボ全体の上限として手順へ割り当てます（ランタン空欄時は各スキル手順で900判定を自動計算）。燃焼・継続ダメージの秒数はコンボ全体で1回分です。デモンハント等の現在HP参照は、各手順の本体ダメージ後の残りHPで判定します。</p>
+      <p class="note">条件付き効果・追加ダメージは下の共通トグルを使います。周期発動・スキル後の通常攻撃など1回だけのものは、最初に該当する手順で1回だけ発動します。不純な怒り／リーサルイグニッションの回数、ウィッシュランタンの手入力回数はコンボ全体の上限として手順へ割り当てます（ランタン空欄時は各スキル手順で900判定を自動計算）。燃焼・継続ダメージの秒数はコンボ全体で1回分です。デモンハント等の現在HP参照は、各手順の本体ダメージ後の残りHPで判定します。多段ヒット系のスキル手順は、要素ごとにヒット数を指定できます。回復・シールド要素はダメージに計上しません。</p>
     </div>
     <div id="skillPickInputs" style="display:none">
       <div class="skillpick-grid">
@@ -201,7 +204,8 @@
         <div class="skill-desc-body" id="skillPickDesc"></div>
       </details>
       <div class="grid2" id="skillManualInputs"></div>
-      <p class="note">特殊参照の手入力欄は、選んだスキルに必要な場合だけ表示されます（未入力は0として計算）。</p>
+      <div class="hit-inputs" id="skillHitInputs"></div>
+      <p class="note">特殊参照の手入力欄は、選んだスキルに必要な場合だけ表示されます（未入力は0として計算）。多段ヒット系のダメージ要素にはヒット数入力が表示され、初期値はスキル説明から読み取れる最大ヒット数（読み取れない要素は1）です。回数によるダメージ減衰は反映しません。回復・シールド要素はダメージに計上しません（参考値のみ）。</p>
     </div>
     <div id="skillInputs" style="display:none">
       <div class="grid4">
@@ -267,12 +271,12 @@
       <li>同名ユニークパッシブは重複しません（例: スピリットシャウトとマジックガンのArmor Busterは割合貫通30%が1回だけ）。同じ装備を複数積んだ場合もユニーク分のステータスは1回だけ数えます。ポーションは同時1つまでです。</li>
       <li>条件付きパッシブ（スタック系・発動系）は自動合算せず、トグル／スタック数で指定した分だけ反映します。説明文は各パネル下部の折りたたみに表示します。</li>
       <li>エンブレムは最大レベル前提です。ジャングルブレッシングは1スタックごとに適応攻撃+2（タンク／サポートは最大HP+25）。ロームのEncourageは混合防御+20を反映します。</li>
-      <li>スキル選択の合計は、選んだスキルのダメージ要素がすべて当たった場合の単純合計です。命中回数・スタック・条件で変わる要素は、各要素の説明文を確認してください。回復／シールド／その他の要素は合計に入れず参考値として表示し、回復には攻撃側の回復効果%を反映します。</li>
+      <li>スキル選択の合計は、選んだスキルのダメージ要素がすべて当たった場合の単純合計です。多段・継続ヒット系のダメージ要素（「○回ヒット」「○秒ごとに」「毎秒」「各○○は」等）はヒット数を指定でき、初期値はスキル説明から読み取れる最大ヒット数（持続ダメージは持続時間÷間隔の切り捨てが目安、読み取れない要素は1）です。1ヒットダメージ×ヒット数で計算し、回数によるダメージ減衰（2回目以降○%等）は反映しません。「合計」表記で値自体が総量の要素と、「○回目」など連続攻撃の1回分の要素にはヒット数入力を出しません。回復／シールド／その他の要素はダメージ合計・コンボ合計・撃破判定・残りHP計算のいずれにも計上せず参考値として表示し、回復には攻撃側の回復効果%を反映します。</li>
       <li>基礎値や倍率が範囲表記の要素は、レベル連動と読めるものはスキルLv（パッシブはヒーローLv）で線形補間し、それ以外は最小〜最大の範囲で表示します。ダメージ種別が不明な要素は防御係数1で計算します。固定上昇／固定減少は要素ごとではなく合計に1回だけ適用します。</li>
       <li>追加ダメージ（装備パッシブ・コアタレント等）は「条件付き効果・追加ダメージ」に、該当装備／タレントを選んだ場合だけ表示されます。発動条件付きはトグル／回数／秒数で指定し、無条件の通常攻撃追加分（ラスティサイズ、ヘヴンウィング、デモンハント、高速連弩、バーサークのクリ時分）は通常攻撃モードで自動合算します。モード対象外のものはラベルに明記し、ONでも加算しません。同名ユニークパッシブは1回分だけ数えます（カースヘルムとモルトエッセンスのBurning Soulは上位のカースヘルムのみ）。</li>
-      <li>コンボは手順を順に逐次計算し、各手順（回数分を含む）のダメージを防御側の残りHPから引いていきます。撃破した時点で以降の手順は計算しません。合計はオーバーキル分を含み、最大HPに対する割合も表示します。固定上昇／固定減少はコンボ全体で1回だけ、最初の手順に含めて残りHPを計算します。通常攻撃手順は「クリティカルとして計算」の指定でクリ時ダメージを使い、未指定は非クリ時です（期待値は参考表示）。スキル手順の回復／シールド要素は合計に入れません。範囲表記の要素を含む場合は合計・残りHPを範囲で表示し、次手順の現在HP参照は残りHPの下限（最大ダメージ時）で計算します。ダメージ増減の条件付きトグル（強靭、クイーンズウィング等）は残りHPで自動判定せず、指定した状態のまま全手順に適用します。</li>
+      <li>コンボは手順を順に逐次計算し、各手順（回数分を含む）のダメージを防御側の残りHPから引いていきます。撃破した時点で以降の手順は計算しません。合計はオーバーキル分を含み、最大HPに対する割合も表示します。固定上昇／固定減少はコンボ全体で1回だけ、最初の手順に含めて残りHPを計算します。通常攻撃手順は「クリティカルとして計算」の指定でクリ時ダメージを使い、未指定は非クリ時です（期待値は参考表示）。スキル手順の多段ヒット要素は手順ごとにヒット数を指定でき（初期値はスキル選択と同じ）、回復／シールド要素は合計・残りHP・撃破判定に計上しません。範囲表記の要素を含む場合は合計・残りHPを範囲で表示し、次手順の現在HP参照は残りHPの下限（最大ダメージ時）で計算します。ダメージ増減の条件付きトグル（強靭、クイーンズウィング等）は残りHPで自動判定せず、指定した状態のまま全手順に適用します。</li>
       <li>追加ダメージにも、種別ごとの防御係数（貫通込み）とダメージ増加／軽減（種別限定の補正含む）を既存要素と同じく適用します。固定上昇／固定減少は合計に1回だけです。真ダメージは係数1、適応ダメージは攻撃側の適応変換先の種別で軽減します。通常攻撃DPSには毎回発動する自動追加分とバーサーク期待値を含め、周期発動分（オーシャンエッジ等）は含めません。</li>
-      <li>ウィッシュランタンは、スキル本体の1ヒットの軽減前魔法ダメージ威力が900以上で初めて発動します。発動回数はスキル本体の魔法ダメージ要素（1ヒット）ごとに威力÷900の切り捨てを合計して自動表示します。900未満の要素は、合計が900を超えても発動しません。ボルトロッド等の装備追加ダメージ、タレント追加ダメージ、ランタン自身のダメージは判定に入りません。手入力で上書きでき、空欄に戻すと自動になります。現在HPを参照する追加ダメージ（デモンハント、ウィッシュランタン）は、スキル／通常攻撃本体の最終ダメージ（軽減後）を防御側現在HPから引いた残りHPを参照します（残りHPは0未満にしません。本体で倒し切る場合は追加ダメージ0です）。ランタンが複数回発動する場合は、1回ごとにその最終ダメージを引いた残りHPで次回を計算します。他の追加ダメージ分は残りHPから引いていません。スキル要素自体の対象現在HP／損失HP参照は入力現在HP基準で、要素間のHP変化は反映しません。ウィンドテラー（150–362）とリーサルイグニッション（162–750）はレベル依存の範囲表記のため、攻撃側Lvで線形補間しています。強震撃はデータの説明文通り「100+総HP7%」です。サンダーベルト／常勝の神斧のロール半減は自動判定できないため半減トグルで指定してください。ブレイドアーマーの反射と天空の刃の処刑条件は合計に入れず別表示します。ロームDire Hitは真ダメージ量の数値がデータに無いため未合算です。</li>
+      <li>ウィッシュランタンは、スキル本体の1ヒットの軽減前魔法ダメージ威力が900以上で初めて発動します。発動回数はスキル本体の魔法ダメージ要素ごとに（1ヒット威力÷900の切り捨て）×ヒット数を合計して自動表示します（ヒット数を掛けた合計威力では900判定しません）。900未満の要素は、合計が900を超えても発動しません。ボルトロッド等の装備追加ダメージ、タレント追加ダメージ、ランタン自身のダメージは判定に入りません。手入力で上書きでき、空欄に戻すと自動になります。現在HPを参照する追加ダメージ（デモンハント、ウィッシュランタン）は、スキル／通常攻撃本体の最終ダメージ（軽減後）を防御側現在HPから引いた残りHPを参照します（残りHPは0未満にしません。本体で倒し切る場合は追加ダメージ0です）。ランタンが複数回発動する場合は、1回ごとにその最終ダメージを引いた残りHPで次回を計算します。他の追加ダメージ分は残りHPから引いていません。スキル要素自体の対象現在HP／損失HP参照は入力現在HP基準で、要素間のHP変化は反映しません。ウィンドテラー（150–362）とリーサルイグニッション（162–750）はレベル依存の範囲表記のため、攻撃側Lvで線形補間しています。強震撃はデータの説明文通り「100+総HP7%」です。サンダーベルト／常勝の神斧のロール半減は自動判定できないため半減トグルで指定してください。ブレイドアーマーの反射と天空の刃の処刑条件は合計に入れず別表示します。ロームDire Hitは真ダメージ量の数値がデータに無いため未合算です。</li>
     </ul>
     <h3>データ出典（2026-12-24時点）</h3>
     <ul>
@@ -360,7 +364,7 @@ function defaultSide(heroEn){
 }
 var state = {atk:defaultSide("Layla"), def:defaultSide("Lolita"), mode:"basic", dmgCond:{},
   dmgCount:{impure:1,lethal:1,cursedSec:1,moltenSec:1,glowingSec:3,skyStacks:0,deterStacks:0,geniusStacks:0,lantern:null},
-  skillPick:{heroEn:"Layla", skillIndex:3, level:3, manual:{}, atkCurrentHp:"", defCurrentHp:""},
+  skillPick:{heroEn:"Layla", skillIndex:3, level:3, manual:{}, hits:{}, atkCurrentHp:"", defCurrentHp:""},
   combo:{heroEn:"Layla", steps:[
     {kind:"basic", count:1, crit:false},
     {kind:"skill", key:"ultimate", skillIndex:3, level:3, count:1}
@@ -918,6 +922,114 @@ function manualNeeds(skill){
   });
   return order.map(function(k){ return {key:k,label:needs[k]}; });
 }
+
+/* ---------- 多段ヒット判定 ----------
+   ダメージ要素の context とスキル説明文から、多段・継続ヒット要素かどうかと
+   初期ヒット数（説明から読み取れる最大ヒット数、読み取れなければ1）を判定する。
+   「合計」表記（値自体が総量）・「順に」表記（回ごとに値が違う）・
+   「○回目／○撃目」（連続攻撃のうちの1回分）は多段対象にしない。
+   説明文由来の初期値は、要素の context が説明文に含まれる場合だけ使う
+   （追加スキル枠などで説明文と要素がずれている場合の誤判定防止）。 */
+var multiHitCache={};
+function multiHitInfo(heroEn,skillIndex,skill,ei){
+  var cacheKey=heroEn+"|"+skillIndex+"|"+ei;
+  if(cacheKey in multiHitCache) return multiHitCache[cacheKey];
+  var e=(skill.elements||[])[ei];
+  var info=null;
+  if(e&&e.kind==="damage") info=detectMultiHit(e,(SKILL_DESC[heroEn]||[])[skillIndex]||"");
+  multiHitCache[cacheKey]=info;
+  return info;
+}
+function detectMultiHit(e,desc){
+  var c=(e.context||"").replace(/\s+/g," ");
+  var d=String(desc||"").replace(/\s+/g," ");
+  if(c.indexOf("合計")>=0||c.indexOf("順に")>=0) return null;
+  if(/ダメージを、?\d+(?:\.\d+)?秒間かけて与える/.test(c)) return null; /* 総量を時間で割る表記 */
+  var m;
+  m=c.match(/最大(\d+(?:\.\d+)?)回/);
+  if(m) return {def:parseFloat(m[1]),src:"説明の最大ヒット数"};
+  m=c.match(/最初の(\d+)(?:回|撃)は/);
+  if(m) return {def:parseFloat(m[1]),src:"説明のヒット数"};
+  m=c.match(/(\d+)・(\d+)回目はそれぞれ/);
+  if(m) return {def:parseFloat(m[2]),src:"説明のヒット数"};
+  if(/\d+(?:回目|撃目)/.test(c)) return null;
+  m=c.match(/(\d+)回(?:与える|攻撃|受ける|行う|パルス|、)/);
+  if(m) return {def:parseFloat(m[1]),src:"説明のヒット数"};
+  m=c.match(/into (\d+)\b.*\beach\b/);
+  if(m) return {def:parseFloat(m[1]),src:"説明のヒット数"};
+  m=c.match(/(\d+(?:\.\d+)?)秒間、?毎秒/);
+  if(m) return {def:parseFloat(m[1]),src:"持続時間分の毎秒ヒット"};
+  var cue=/毎回|各|それぞれ|たびに|複数回|継続|毎秒|秒ごと|1回につき|1回ごとに|1枚ごとに|1本につき|1本ごとに|1発ごとに|1撃につき|\beach\b/.test(c);
+  if(!cue){
+    m=c.match(/(\d+)発発射し/);
+    if(m) return {def:parseFloat(m[1]),src:"説明の発射数"};
+    return null;
+  }
+  /* context 内に持続時間と間隔が両方ある場合はそれを優先（説明文の別回数に引っ張られない） */
+  m=c.match(/(\d+(?:\.\d+)?)秒間[^。]{0,40}?(\d+(?:\.\d+)?)秒ごと/);
+  if(m){
+    var nCtx=Math.floor(parseFloat(m[1])/parseFloat(m[2])+1e-9);
+    if(nCtx>=2) return {def:nCtx,src:"持続時間÷間隔の目安"};
+  }
+  /* ここから説明文由来。context の冒頭が説明文に含まれる場合だけ使う */
+  var cHead=c.replace(/[\s　]/g,"").slice(0,14);
+  var dNorm=d.replace(/[\s　]/g,"");
+  if(d&&cHead&&dNorm.indexOf(cHead)>=0){
+    m=d.match(/(\d+)回に分けて.{0,30}?(\d+)枚/);
+    if(m) return {def:parseFloat(m[1])*parseFloat(m[2]),src:"説明の最大ヒット数"};
+    if(c.indexOf("たびに")>=0){
+      m=d.match(/最大(\d+)回[)）]/);
+      if(m) return {def:parseFloat(m[1]),src:"説明の最大ヒット数"};
+    }
+    if(/それぞれ|各/.test(c)){
+      m=d.match(/最大(\d+)(?:本|個|発|枚)/);
+      if(m) return {def:parseFloat(m[1]),src:"説明の最大ヒット数"};
+    }
+    m=d.match(/(\d+)回(?:攻撃|爆発|回転|射撃|砲撃|追撃|斬撃|突撃|命中)/);
+    if(m) return {def:parseFloat(m[1]),src:"説明のヒット数"};
+    m=d.match(/(\d+)回の(?:砲撃|追撃|攻撃|斬撃|爆発)/);
+    if(m) return {def:parseFloat(m[1]),src:"説明のヒット数"};
+    m=d.match(/(\d+)(?:個|発|本|枚)(?:放ち|放つ|連射|投げ|発射)/);
+    if(m) return {def:parseFloat(m[1]),src:"説明のヒット数"};
+    m=d.match(/(\d+)(?:個|発|本|枚)の[^。]{0,24}?(?:放つ|放ち|それぞれ|各)/);
+    if(m) return {def:parseFloat(m[1]),src:"説明のヒット数"};
+  }
+  /* 継続ダメージ: 持続時間÷間隔の切り捨てを初期値の目安にする */
+  var iv=null;
+  m=c.match(/(\d+(?:\.\d+)?)秒ごと/);
+  if(m) iv=parseFloat(m[1]);
+  else if(c.indexOf("毎秒")>=0) iv=1;
+  if(iv){
+    var dur=null;
+    m=c.match(/(\d+(?:\.\d+)?)秒間[^。]{0,40}?(?:秒ごと|毎秒)/);
+    if(m) dur=parseFloat(m[1]);
+    if(dur==null&&d&&cHead&&dNorm.indexOf(cHead)>=0){
+      var key=(iv===1)?"毎秒":(String(iv)+"秒ごと");
+      var idx=d.indexOf(key);
+      if(idx>=0){
+        var back=d.slice(Math.max(0,idx-80),idx);
+        var ms=back.match(/(\d+(?:\.\d+)?)秒間/g);
+        if(ms) dur=parseFloat(ms[ms.length-1]);
+      }
+      if(dur==null&&iv===1){
+        m=d.match(/(\d+(?:\.\d+)?)秒間持続/);
+        if(m) dur=parseFloat(m[1]);
+      }
+    }
+    if(dur){
+      var n=Math.floor(dur/iv+1e-9);
+      if(n>=2) return {def:n,src:"持続時間÷間隔の目安"};
+    }
+  }
+  return {def:1,src:"説明から最大数が読み取れず初期値1"};
+}
+function hitsOf(store,key,info){
+  var v=parseFloat(store?store[key]:null);
+  if(!isFinite(v)) return info.def;
+  return Math.max(0,Math.min(999,v));
+}
+function skillHitKey(heroEn,skillIndex,ei){ return heroEn+"|"+skillIndex+"|"+ei; }
+
 var skillPickSignature="";
 function syncSkillPickUI(atk){
   var skill=ensureSkillPick(atk.hero.en);
@@ -958,6 +1070,24 @@ function syncSkillPickUI(atk){
         state.skillPick.manual[inp.dataset.skillmanual]=inp.value;
         render();
       });
+    });
+    var hitWrap=document.getElementById("skillHitInputs");
+    var hitCells="";
+    (skill.elements||[]).forEach(function(e,ei){
+      var info=multiHitInfo(sp.heroEn,sp.skillIndex,skill,ei);
+      if(!info) return;
+      var key=skillHitKey(sp.heroEn,sp.skillIndex,ei);
+      hitCells+='<div><label class="f">要素'+(ei+1)+' ヒット数（初期値'+fmt(info.def)+'：'+esc(info.src)+'）</label>'
+        +'<input type="number" min="0" max="999" step="any" data-skillhits="'+esc(key)+'" aria-label="要素'+(ei+1)+' ヒット数" value="'
+        +esc(fmt(hitsOf(sp.hits,key,info)))+'"></div>';
+    });
+    hitWrap.innerHTML=hitCells;
+    hitWrap.querySelectorAll("[data-skillhits]").forEach(function(inp){
+      inp.addEventListener("input",function(){
+        state.skillPick.hits[inp.dataset.skillhits]=inp.value;
+        render();
+      });
+      inp.addEventListener("change",function(){ render(); });
     });
   }
   if(levelSel.value!==String(sp.level)) levelSel.value=String(sp.level);
@@ -1280,7 +1410,7 @@ function dmgCountVal(id,fallback){
   return (v==null||!isFinite(v))?fallback:Math.max(0,v);
 }
 /* 追加ダメージの収集。ctx: {mode, mainPowerIv, magicPowers, mainFinalIv, mainFinalCrit}
-   magicPowers は本体の魔法ダメージ要素ごとの軽減前威力（1要素=1ヒット）の配列。
+   magicPowers は本体の魔法ダメージ要素ごとの {p:1ヒットの軽減前威力, hits:ヒット数} の配列。
    ウィッシュランタンは要素ごとに900以上か判定するため、合計ではなく要素別に渡す。
    mainFinalIv は本体の最終ダメージ（軽減後）。現在HP参照の追加ダメージ
    （デモンハント、ウィッシュランタン）は、本体ダメージ後の残りHPを参照する。
@@ -1337,9 +1467,13 @@ function collectExtras(atk,def,ctx,factorFor){
        ボルトロッド等の装備追加ダメージ・タレント追加ダメージ・ランタン自身は判定に入れない。
        回数 = 要素ごとに floor(威力/900) の合計。 */
     function lanternHits(power){ return Math.floor(Math.max(0,power)/900); }
+    /* magicPowers は {p:1ヒットの軽減前威力, hits:ヒット数} の配列。
+       900判定は1ヒットごとの威力で行い、ヒット数を掛けた合計威力では判定しない。 */
     var hitPowers=(ctx.magicPowers||[]).slice();
-    var hitLabels=hitPowers.map(function(p){ return fmt(p,1); });
-    var autoCount=hitPowers.reduce(function(s,p){ return s+lanternHits(p); },0);
+    var hitLabels=hitPowers.map(function(h){
+      return fmt(h.p,1)+(h.hits!==1?"×"+fmt(h.hits)+"ヒット":"");
+    });
+    var autoCount=hitPowers.reduce(function(s,h){ return s+h.hits*lanternHits(h.p); },0);
     var manual=state.dmgCount.lantern;
     var lanternCount=(manual==null)?autoCount:Math.max(0,manual);
     var lanternInput=document.querySelector('[data-dmgcount="lantern"]');
@@ -1378,7 +1512,7 @@ function collectExtras(atk,def,ctx,factorFor){
         +(lanternCount>0?"、"+seq.join("、"):"、発動0回")
         +"、発動 "+fmt(lanternCount)+"回"
         +(manual==null
-          ?"（自動: スキル本体の1ヒットの威力900以上で発動、要素ごとに威力÷900の切り捨てを合計［"
+          ?"（自動: スキル本体の1ヒットの威力900以上で発動、要素ごとに（1ヒット威力÷900の切り捨て）×ヒット数を合計［"
             +(hitLabels.length?"スキル本体の威力: "+hitLabels.join("、"):"スキル本体に魔法ダメージ要素なし")
             +"］→ "+fmt(autoCount)+"回）"
           :"（手入力。自動なら "+fmt(autoCount)+"回）")
@@ -1627,7 +1761,7 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor){
   var total=ivPoint(0), dmgCount=0, cards="", healRefs=[], shieldRefs=[];
   var targetHpRef=false;
   var mainPowerIv=ivPoint(0), magicPowers=[];
-  var kindLabel={damage:"ダメージ",heal:"回復（参考）",shield:"シールド（参考）",other:"その他（参考）"};
+  var kindLabel={damage:"ダメージ",heal:"回復（参考・ダメージに計上しない）",shield:"シールド（参考・ダメージに計上しない）",other:"その他（参考・ダメージに計上しない）"};
   var typeLabel={physical:"物理",magic:"魔法",true:"確定"};
   elements.forEach(function(e,ei){
     (e.scalings||[]).forEach(function(sc){
@@ -1637,17 +1771,25 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor){
     });
     var res=elementPower(e,ei,skill,atk,def,ctx);
     var notes=res.notes.slice();
-    var val, valLabel, coefDesc="";
+    var val, valLabel, coefDesc="", hitBadge="";
     if(e.kind==="damage"){
       dmgCount++;
       var type=e.damageType==="physical"?"phys":e.damageType==="magic"?"magic"
               :e.damageType==="true"?"true":null;
       var dc=damageCoef(type,atk,def);
-      val=ivScale(res.power,dc.coef*factorFor(type));
-      mainPowerIv=ivAdd(mainPowerIv,res.power);
-      if(type==="magic") magicPowers.push(res.power.min);
+      var perHit=ivScale(res.power,dc.coef*factorFor(type));
+      var hitInfo=multiHitInfo(sp.heroEn,sp.skillIndex,skill,ei);
+      var hits=hitInfo?hitsOf(sp.hits,skillHitKey(sp.heroEn,sp.skillIndex,ei),hitInfo):1;
+      val=ivScale(perHit,hits);
+      mainPowerIv=ivAdd(mainPowerIv,ivScale(res.power,hits));
+      if(type==="magic") magicPowers.push({p:res.power.min,hits:hits});
       total=ivAdd(total,val);
       valLabel=fmtIv(val,1);
+      if(hitInfo){
+        hitBadge='<span class="badge type">'+fmt(hits)+'ヒット</span>';
+        notes.push("多段ヒット要素: 1ヒット "+fmtIv(perHit,1)+" × "+fmt(hits)+"ヒット = "+fmtIv(val,1)
+          +"（初期値"+fmt(hitInfo.def)+"："+hitInfo.src+"。回数による減衰は未反映）");
+      }
       if(type==="true") coefDesc="確定ダメージのため防御係数1.000";
       else if(type==null){
         coefDesc="ダメージ種別不明のため防御係数1で計算";
@@ -1665,16 +1807,18 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor){
       var he=atk.extra.healingEffect||0;
       val=ivScale(res.power,1+he/100);
       valLabel=fmtIv(val,1);
-      coefDesc=he?"回復効果 +"+fmt(he)+"% を反映（素の値 "+fmtIv(res.power,1)+"）"
-                 :"回復効果%なし";
+      coefDesc=(he?"回復効果 +"+fmt(he)+"% を反映（素の値 "+fmtIv(res.power,1)+"）"
+                 :"回復効果%なし")+"。ダメージ合計には計上しません";
       healRefs.push(val);
     }else{
       val=res.power;
       valLabel=fmtIv(val,1);
+      coefDesc="ダメージ合計には計上しません（参考値）";
       if(e.kind==="shield") shieldRefs.push(val);
     }
     cards+='<div class="elem"><div class="head"><span>要素'+(ei+1)+' '+esc(kindLabel[e.kind]||e.kind)+'</span>'
       +(e.kind==="damage"?'<span class="badge type">'+esc(typeLabel[e.damageType]||"種別不明")+'</span>':"")
+      +hitBadge
       +'<span class="val">'+esc(valLabel)+'</span></div>'
       +'<div>'+esc(res.desc)+'</div>'
       +(coefDesc?'<div>'+esc(coefDesc)+'</div>':"")
@@ -1696,10 +1840,10 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor){
   if(!elements.length)
     html+='<div class="sub">数値要素なし（このスキルには計算できる数値要素がありません）</div>';
   else if(!dmgCount)
-    html+='<div class="sub">ダメージ要素なし（回復／シールド等の参考値のみ）</div>';
+    html+='<div class="sub">ダメージ要素なし（回復／シールド等はダメージに計上せず参考値のみ）</div>';
   var cols="";
-  if(healRefs.length) cols+='<div>回復要素（参考）<b>'+healRefs.length+'件</b></div>';
-  if(shieldRefs.length) cols+='<div>シールド要素（参考）<b>'+shieldRefs.length+'件</b></div>';
+  if(healRefs.length) cols+='<div>回復要素（参考・計上しない）<b>'+healRefs.length+'件</b></div>';
+  if(shieldRefs.length) cols+='<div>シールド要素（参考・計上しない）<b>'+shieldRefs.length+'件</b></div>';
   if(extras.entries.length) cols+='<div>追加ダメージ合計<b>'+fmtIv(extraSum,1)+'</b></div>';
   if(flat) cols+='<div>固定上昇／減少（合計に1回）<b>'+(flat>0?"+":"")+fmt(flat)+'</b></div>';
   if(cols) html+='<div class="cols">'+cols+'</div>';
@@ -1722,7 +1866,7 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor){
       proc+='<div style="margin-top:10px">合計 = ダメージ要素の和 '+fmtIv(total,2)
         +(flat?' + 固定 '+(flat>0?"+":"")+fmt(flat):"")
         +' = <b>'+fmtIv(totalWithFlat,2)+'</b>'
-        +'（全ダメージ要素が当たった場合の単純合計）</div>';
+        +'（全ダメージ要素が指定ヒット数分当たった場合の単純合計。回復／シールド要素は計上していません）</div>';
   }else{
     proc+='<p class="note">数値要素なし。別のスキルを選んでください。</p>';
     if(extras.entries.length) proc+=extraEntryCards(extras.entries,"ダメージ増加／軽減は種別ごとに適用");
@@ -1751,6 +1895,7 @@ function syncComboHero(atk){
       st.skillIndex=found>=0?found:defaultSkillIndex(skills);
       st.key=skills[st.skillIndex].key;
       st.level=Math.min(st.level||1,skillMaxLevel(skills[st.skillIndex]));
+      st.hits={};
     });
     comboSignature="";
   }
@@ -1805,13 +1950,23 @@ function syncComboUI(atk){
       var maxLv=skillMaxLevel(skill), lvOpts="";
       for(var lv=1;lv<=maxLv;lv++)
         lvOpts+='<option value="'+lv+'"'+(lv===st.level?" selected":"")+'>Lv'+lv+(skill.key==="passive"?"（固定）":"")+'</option>';
+      var hitCells="";
+      (skill.elements||[]).forEach(function(e,ei){
+        var info=multiHitInfo(state.combo.heroEn,st.skillIndex,skill,ei);
+        if(!info) return;
+        hitCells+='<div><label class="f">要素'+(ei+1)+' ヒット数（初期値'+fmt(info.def)+'：'+esc(info.src)+'）</label>'
+          +'<input type="number" min="0" max="999" step="any" data-combo-hits="'+i+':'+ei+'" aria-label="手順'+(i+1)+' 要素'+(ei+1)+' ヒット数" value="'
+          +esc(fmt(hitsOf(st.hits,ei,info)))+'"></div>';
+      });
       return '<div class="combo-step"><div class="head"><span>手順'+(i+1)+'</span>'
         +'<span class="badge type">スキル</span>'+ops+'</div>'
         +'<div class="combo-controls">'
         +'<div><label class="f">攻撃側ヒーローのスキル</label><select data-combo-skill="'+i+'">'+skillOpts+'</select></div>'
         +'<div><label class="f">スキルLv</label><select data-combo-level="'+i+'">'+lvOpts+'</select></div>'
         +'<div class="count-cell"><label class="f">回数（最大99）</label><input type="number" min="1" max="99" step="1" data-combo-count="'+i+'" value="'+esc(st.count)+'"></div>'
-        +'</div></div>';
+        +'</div>'
+        +(hitCells?'<div class="combo-hits">'+hitCells+'</div>':"")
+        +'</div>';
     }).join("");
   }
   var mwrap=document.getElementById("comboManualInputs");
@@ -1835,12 +1990,22 @@ function syncComboUI(atk){
       state.combo.steps[Number(cb.dataset.comboCrit)].crit=cb.checked; render();
     });
   });
+  wrap.querySelectorAll("[data-combo-hits]").forEach(function(inp){
+    inp.addEventListener("input",function(){
+      var parts=inp.dataset.comboHits.split(":");
+      var st=state.combo.steps[Number(parts[0])];
+      if(!st.hits) st.hits={};
+      st.hits[parts[1]]=inp.value;
+      render();
+    });
+    inp.addEventListener("change",function(){ render(); });
+  });
   wrap.querySelectorAll("[data-combo-skill]").forEach(function(sel){
     sel.addEventListener("change",function(){
       var st=state.combo.steps[Number(sel.dataset.comboSkill)];
       st.skillIndex=Number(sel.value);
       var sk=comboSkills(state.combo.heroEn)[st.skillIndex];
-      st.key=sk.key; st.level=skillMaxLevel(sk);
+      st.key=sk.key; st.level=skillMaxLevel(sk); st.hits={};
       comboSignature=""; render();
     });
   });
@@ -1882,7 +2047,7 @@ document.getElementById("comboAddSkill").addEventListener("click",function(){
   var skills=comboSkills(state.combo.heroEn);
   var idx=skills.length?defaultSkillIndex(skills):0;
   state.combo.steps.push({kind:"skill",key:skills[idx]?skills[idx].key:"ultimate",
-    skillIndex:idx,level:skills[idx]?skillMaxLevel(skills[idx]):1,count:1});
+    skillIndex:idx,level:skills[idx]?skillMaxLevel(skills[idx]):1,count:1,hits:{}});
   comboSignature=""; render();
 });
 document.getElementById("comboClear").addEventListener("click",function(){
@@ -1934,13 +2099,13 @@ function renderComboDamage(atk,def,dmgInc,dmgRed,factorFor){
     if(lethalBudget>0){ lethalAlloc=Math.min(1,lethalBudget); lethalBudget-=lethalAlloc; }
     state.dmgCount.lethal=lethalAlloc;
     if(lanternBudget!=null){
-      var auto=(magicPowers||[]).reduce(function(s,p){return s+Math.floor(Math.max(0,p)/900);},0);
+      var auto=(magicPowers||[]).reduce(function(s,h){return s+h.hits*Math.floor(Math.max(0,h.p)/900);},0);
       var alloc=Math.min(lanternBudget,auto);
       lanternBudget-=alloc;
       state.dmgCount.lantern=alloc;
     }else{
       state.dmgCount.lantern=null;
-      lanternAutoTotal+=(magicPowers||[]).reduce(function(s,p){return s+Math.floor(Math.max(0,p)/900);},0);
+      lanternAutoTotal+=(magicPowers||[]).reduce(function(s,h){return s+h.hits*Math.floor(Math.max(0,h.p)/900);},0);
     }
     var hasMagic=(magicPowers||[]).length>0;
     state.dmgCount.glowingSec=(hasMagic&&glowingLeft>0)?glowingLeft:0;
@@ -2039,11 +2204,13 @@ function renderComboDamage(atk,def,dmgInc,dmgRed,factorFor){
           var type=e.damageType==="physical"?"phys":e.damageType==="magic"?"magic"
                   :e.damageType==="true"?"true":null;
           var dc2=damageCoef(type,atk,def);
-          var val=ivScale(res.power,dc2.coef*factorFor(type));
+          var hitInfo=multiHitInfo(atk.hero.en,st.skillIndex,skill,ei);
+          var hits=hitInfo?hitsOf(st.hits,ei,hitInfo):1;
+          var val=ivScale(ivScale(res.power,dc2.coef*factorFor(type)),hits);
           mainIv=ivAdd(mainIv,val);
-          mainPowerIv=ivAdd(mainPowerIv,res.power);
-          if(type==="magic") magicPowers.push(res.power.min);
-          elemParts.push("要素"+(ei+1)+" "+fmtIv(val,1));
+          mainPowerIv=ivAdd(mainPowerIv,ivScale(res.power,hits));
+          if(type==="magic") magicPowers.push({p:res.power.min,hits:hits});
+          elemParts.push("要素"+(ei+1)+" "+fmtIv(val,1)+(hitInfo?"（"+fmt(hits)+"ヒット）":""));
         });
         prepareHit("skill",magicPowers);
         var extras2=collectExtras(atk,def,{mode:"skillPick",mainPowerIv:mainPowerIv,
@@ -2060,7 +2227,7 @@ function renderComboDamage(atk,def,dmgInc,dmgRed,factorFor){
         if(healCount) refParts.push("回復要素"+healCount+"件");
         if(shieldCount) refParts.push("シールド要素"+shieldCount+"件");
         if(otherCount) refParts.push("その他要素"+otherCount+"件");
-        if(refParts.length) detail2+="<br>"+esc(refParts.join("、"))+"は合計外（参考）";
+        if(refParts.length) detail2+="<br>"+esc(refParts.join("、"))+"はダメージに計上しない（参考）";
         if(!skill.verified) detail2+="<br>このスキルはゲーム内未確認です";
         var sep2=extras2.separate.filter(function(e){
           if(e.name.indexOf("天空の刃")>=0){ if(skyShown) return false; skyShown=true; return true; }
@@ -2167,7 +2334,7 @@ function renderDamage(atk, def){
   var flat=num("flatUp")-num("flatDown");
   var mainDmg=power*coef*factorFor(type);
   var extras=collectExtras(atk,def,{mode:state.mode,mainPowerIv:ivPoint(power),
-    magicPowers:(!isBasic&&type==="magic")?[power]:[],
+    magicPowers:(!isBasic&&type==="magic")?[{p:power,hits:1}]:[],
     mainFinalIv:ivPoint(mainDmg),
     mainFinalCrit:isBasic?power*(atk.total.critDamage/100)*coef*factorFor(type):null},factorFor);
   var extraSum=0, critExtraSum=0, expectedExtraSum=0, dpsExtraSum=0;
