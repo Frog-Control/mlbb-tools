@@ -133,6 +133,10 @@
     min-height:40px;display:flex;align-items:center}
   .skill-desc-body{font-size:13.5px;line-height:1.75;white-space:pre-line;overflow-wrap:anywhere}
   .skill-desc-body .none{color:var(--sub)}
+  .skill-desc-body .lv-num{font-weight:800;color:var(--accent)}
+  .skill-desc-note{font-size:11.5px;color:var(--sub);margin-top:6px;line-height:1.6}
+  .skill-desc-note:empty{display:none}
+  .combo-step .skill-desc{margin-top:8px}
   .elem{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px;background:var(--input-bg)}
   .elem .head{font-weight:700;font-size:13.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
   .elem .val{margin-left:auto;font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -202,10 +206,11 @@
       <details class="skill-desc" id="skillDescBox" open>
         <summary>スキル説明</summary>
         <div class="skill-desc-body" id="skillPickDesc"></div>
+        <div class="skill-desc-note" id="skillPickDescNote"></div>
       </details>
       <div class="grid2" id="skillManualInputs"></div>
       <div class="hit-inputs" id="skillHitInputs"></div>
-      <p class="note">特殊参照の手入力欄は、選んだスキルに必要な場合だけ表示されます（未入力は0として計算）。多段ヒット系のダメージ要素にはヒット数入力が表示され、初期値はスキル説明から読み取れる最大ヒット数（読み取れない要素は1）です。回数によるダメージ減衰は反映しません。回復・シールド要素はダメージに計上しません（参考値のみ）。</p>
+      <p class="note">特殊参照の手入力欄は、選んだスキルに必要な場合だけ表示されます（未入力は0として計算）。多段ヒット系のダメージ要素にはヒット数入力が表示され、初期値はスキル説明から読み取れる最大ヒット数（読み取れない要素は1）です。回数によるダメージ減衰は反映しません。回復・シールド要素はダメージに計上しません（参考値のみ）。スキル説明欄の数値は選択中のスキルLvに合わせて置換し（太字）、対応が特定できない数値は原文表記（Lv1値）のままです。</p>
     </div>
     <div id="skillInputs" style="display:none">
       <div class="grid4">
@@ -283,7 +288,7 @@
       <li>ヒーロー基礎値: ゲーム内スクリーンショット由来のユーザーCSV（134体）。</li>
       <li>装備: MLBBDex（CC BY-SA）のデータを基に、ゲーム内スクリーンショットで確認した値を優先して修正（タリスマン魔攻+75、ヒートロッド2,050G、廃止装備の除外など）。</li>
       <li>エンブレム・タレント: mlbb.io等の外部データを基に、ゲーム内スクリーンショットで確認した値を優先（ファイター／ハンターエンブレム、頑丈+8、致命クリダメ+5%、強靭はダメージ軽減+5%、ブラッディディナー最大12スタック、武器マスター+8%、啓発MP回復+2）。</li>
-      <li>スキル: ヒーロー図鑑データ（encyclopedia-data-v29）から抽出。ゲーム内スクリーンショット／画面録画で確認済み604/609件（2026-12-24時点）。未確認の5件には「ゲーム内未確認」バッジを付けています。スキル選択時はゲーム内文言準拠の説明文を表示し、ゲーム内に説明文が無いスキルはその旨を表示します（外部の説明文では埋めていません）。</li>
+      <li>スキル: ヒーロー図鑑データ（encyclopedia-data-v29）から抽出。ゲーム内スクリーンショット／画面録画で確認済み604/609件（2026-12-24時点）。未確認の5件には「ゲーム内未確認」バッジを付けています。スキル選択時・コンボのスキル手順ではゲーム内文言準拠の説明文を表示し、説明文中の基礎値・レベル連動倍率は選択中のスキルLvの値に置換します（太字表示。対応が特定できない数値と、基礎値・倍率とも範囲表記のチャージ系要素は原文表記＝Lv1値のまま）。ゲーム内に説明文が無いスキルはその旨を表示します（外部の説明文では埋めていません）。</li>
     </ul>
   </footer>
 </main>
@@ -1091,7 +1096,198 @@ function hitsOf(store,key,info){
 }
 function skillHitKey(heroEn,skillIndex,ei){ return heroEn+"|"+skillIndex+"|"+ei; }
 
+/* ---------- スキル説明文のLv連動置換 ----------
+   説明文はLv1表記。各要素の基礎値（baseValues／範囲表記はスキルLv補間）と
+   レベル連動倍率（ratioRange）を、選択中スキルLvの値に置き換える。
+   置き換え箇所は要素の context・倍率署名「基礎値 (+倍率%参照)」等で特定し、
+   既に置換済みの箇所は再利用しない（同一数値の複数要素は順に割り当てる）。
+   特定できない数値は原文のまま残し、注記でその旨を示す。
+   基礎値と倍率の両方が「最小〜最大」表記の要素（チャージ系）は、
+   Lvでの対応が確定できないため置換しない。パッシブはLv固定のため対象外。 */
+function descNumStr(v){
+  var n=Math.round(Number(v)*100)/100;
+  return String(n);
+}
+function descTokenOccurrences(text,v){
+  var needle=descNumStr(v), out=[], idx=0;
+  while(true){
+    var i=text.indexOf(needle,idx);
+    if(i<0) break;
+    var before=i>0?text.charAt(i-1):"", after=text.charAt(i+needle.length);
+    if(!/[\d.]/.test(before)&&!/[\d.]/.test(after)) out.push([i,i+needle.length]);
+    idx=i+1;
+  }
+  return out;
+}
+function skillDescReplacements(desc,skill,level){
+  var result={reps:[],candidates:0};
+  if(!desc||!skill||skill.key==="passive"||!(level>1)) return result;
+  var maxLv=skillMaxLevel(skill), claimed=[];
+  function overlaps(s,e){
+    return claimed.some(function(c){ return s<c[1]&&c[0]<e; });
+  }
+  function claim(s,e,newText){
+    if(overlaps(s,e)) return false;
+    claimed.push([s,e]); result.reps.push([s,e,newText]); return true;
+  }
+  function suffixAt(end){ return desc.slice(end,end+40); }
+  (skill.elements||[]).forEach(function(e){
+    var ctx=e.context||"", bv=e.baseValues, br=e.baseRange;
+    var scalings=e.scalings||[];
+    var hasRatioRange=scalings.some(function(sc){ return !!sc.ratioRange; });
+    /* 基礎値 */
+    var baseFrom=null, baseTo=null, rangeForm=false;
+    if(bv&&bv.length>1){
+      baseFrom=bv[0]; baseTo=bv[Math.min(level,bv.length)-1];
+    }else if(!bv&&br&&br[0]!==br[1]&&!/charging|チャージ/.test(ctx)){
+      baseFrom=br[0]; baseTo=interpRange(br,level,maxLv); rangeForm=true;
+    }
+    var chargeSkip=false;
+    if(baseFrom!=null&&Number(baseFrom)!==Number(baseTo)){
+      result.candidates++;
+      if(hasRatioRange&&descTokenOccurrences(desc,baseFrom).some(function(o){
+           return /^\s*\(\+[^)]*\)\s*[〜～]/.test(suffixAt(o[1])); }))
+        chargeSkip=true;
+      var done=false;
+      if(!chargeSkip){
+        if(rangeForm){
+          descTokenOccurrences(desc,br[0]).forEach(function(o){
+            if(done) return;
+            var m=suffixAt(o[1]).match(/^\s*[–\-〜～]\s*/);
+            if(!m) return;
+            var rest=desc.slice(o[1]+m[0].length);
+            var needle=descNumStr(br[1]);
+            if(rest.indexOf(needle)===0&&!/[\d.]/.test(rest.charAt(needle.length)))
+              done=claim(o[0],o[1]+m[0].length+needle.length,descNumStr(baseTo));
+          });
+        }
+        if(!done&&ctx&&desc.indexOf(ctx)>=0){
+          var cs=desc.indexOf(ctx);
+          var occ=descTokenOccurrences(ctx,baseFrom).map(function(o){
+            return [cs+o[0],cs+o[1]]; });
+          var pref=occ.filter(function(o){
+            return /^\s*\(\+|%|の/.test(suffixAt(o[1])); });
+          (pref.length?pref:occ).forEach(function(o){
+            if(!done) done=claim(o[0],o[1],descNumStr(baseTo)); });
+        }
+        if(!done){
+          scalings.forEach(function(sc){
+            if(done||sc.ratioPct==null||!sc.refJa) return;
+            var sig=" (+"+descNumStr(sc.ratioPct)+"%"+sc.refJa+")";
+            var sigNoSpace="(+"+descNumStr(sc.ratioPct)+"%"+sc.refJa+")";
+            descTokenOccurrences(desc,baseFrom).forEach(function(o){
+              if(done) return;
+              var suf=suffixAt(o[1]);
+              if(suf.indexOf(sig)===0||suf.indexOf(sigNoSpace)===0)
+                done=claim(o[0],o[1],descNumStr(baseTo));
+            });
+          });
+        }
+        if(!done&&ctx){
+          var ctxOcc=descTokenOccurrences(ctx,baseFrom);
+          if(ctxOcc.length){
+            var anchor=ctx.slice(Math.max(0,ctxOcc[0][0]-12),ctxOcc[0][0]);
+            if(anchor.length>=4){
+              var needle=anchor+descNumStr(baseFrom), idx=0;
+              while(!done){
+                var i=desc.indexOf(needle,idx);
+                if(i<0) break;
+                if(!/[\d.]/.test(desc.charAt(i+needle.length)))
+                  done=claim(i+anchor.length,i+needle.length,descNumStr(baseTo));
+                idx=i+1;
+              }
+            }
+          }
+        }
+        if(!done&&e.baseIsPercent){
+          descTokenOccurrences(desc,baseFrom).forEach(function(o){
+            if(!done&&desc.charAt(o[1])==="%")
+              done=claim(o[0],o[1],descNumStr(baseTo)); });
+        }
+        if(!done){
+          var all=descTokenOccurrences(desc,baseFrom);
+          if(all.length===1) claim(all[0][0],all[0][1],descNumStr(baseTo));
+        }
+      }
+    }
+    /* レベル連動倍率（ratioRange）。計算側 ratioInterval と同じ条件で補間する */
+    if(chargeSkip) return;
+    scalings.forEach(function(sc){
+      var rr=sc.ratioRange;
+      if(!rr||rr[0]===rr[1]) return;
+      if(/溜めた|チャージ|charging/.test(ctx)) return;
+      var hpRefs=["max_hp","target_max_hp","lost_hp","target_lost_hp","current_hp"];
+      if(!((bv&&bv.length>1)||hpRefs.indexOf(sc.ref)>=0)) return;
+      /* %基礎値そのものが倍率範囲と同一の要素は基礎値側で置換済み */
+      if(bv&&bv.length>1&&Number(rr[0])===Number(bv[0])
+         &&Number(rr[1])===Number(bv[bv.length-1])) return;
+      var to=interpRange(rr,level,maxLv);
+      if(Number(to)===Number(rr[0])) return;
+      result.candidates++;
+      var done=false;
+      descTokenOccurrences(desc,rr[0]).forEach(function(o){
+        if(done||desc.charAt(o[1])!=="%") return;
+        var m=suffixAt(o[1]+1).match(/^\s*[〜～–\-]\s*/);
+        if(!m) return;
+        var rest=desc.slice(o[1]+1+m[0].length), needle=descNumStr(rr[1]);
+        if(rest.indexOf(needle+"%")===0)
+          done=claim(o[0],o[1]+1+m[0].length+needle.length+1,descNumStr(to)+"%");
+      });
+      if(!done&&sc.refJa){
+        var pat="(+"+descNumStr(rr[0])+"%"+sc.refJa+")", idx=0;
+        while(!done){
+          var i=desc.indexOf(pat,idx);
+          if(i<0) break;
+          done=claim(i+2,i+2+descNumStr(rr[0]).length,descNumStr(to));
+          idx=i+1;
+        }
+      }
+      if(!done&&sc.refJa){
+        var pat2=sc.refJa+"の"+descNumStr(rr[0]), idx2=0;
+        while(!done){
+          var j=desc.indexOf(pat2,idx2);
+          if(j<0) break;
+          if(/^\s*[%（(]/.test(suffixAt(j+pat2.length)))
+            done=claim(j+pat2.length-descNumStr(rr[0]).length,j+pat2.length,descNumStr(to));
+          idx2=j+1;
+        }
+      }
+      if(!done&&ctx&&desc.indexOf(ctx)>=0){
+        var cs2=desc.indexOf(ctx);
+        descTokenOccurrences(ctx,rr[0]).forEach(function(o){
+          if(!done&&/^\s*[%（(]/.test(suffixAt(cs2+o[1])))
+            done=claim(cs2+o[0],cs2+o[1],descNumStr(to)); });
+      }
+    });
+  });
+  result.reps.sort(function(a,b){ return a[0]-b[0]; });
+  return result;
+}
+function skillDescHtml(heroEn,skillIndex,skill,level){
+  var desc=(SKILL_DESC[heroEn]||[])[skillIndex];
+  if(!desc)
+    return {html:'<span class="none">このスキルにはゲーム内の説明文がありません（ゲーム内未確認）。外部の説明文では埋めていません。</span>',note:""};
+  var r=skillDescReplacements(desc,skill,level), html="", pos=0;
+  r.reps.forEach(function(rep){
+    html+=esc(desc.slice(pos,rep[0]))
+      +'<span class="lv-num">'+esc(rep[2])+'</span>';
+    pos=rep[1];
+  });
+  html+=esc(desc.slice(pos));
+  var note="";
+  if(level>1&&skill.key!=="passive"&&r.candidates>0){
+    if(r.reps.length)
+      note="太字の数値はスキルLv"+level+"の値に置換しています。"
+        +(r.reps.length<r.candidates
+          ?"対応が特定できない数値は原文表記（Lv1値）のままです。":"");
+    else
+      note="この説明文の数値は対応が特定できないため、原文表記（Lv1値）のままです。";
+  }
+  return {html:html,note:note};
+}
+
 var skillPickSignature="";
+var skillDescCache="";
 function syncSkillPickUI(atk){
   var skill=ensureSkillPick(atk.hero.en);
   if(!skill) return;
@@ -1120,9 +1316,7 @@ function syncSkillPickUI(atk){
       +(skill.verified?'':' <span class="badge">ゲーム内未確認</span>')
       +' <span>ダメージ要素'+dmgCount+'件／全要素'+(skill.elements||[]).length+'件'
       +(replacedCount?'（置換要素'+replacedCount+'件は合計外・参考表示）':"")+'</span>';
-    var skillDesc=(SKILL_DESC[sp.heroEn]||[])[sp.skillIndex];
-    document.getElementById("skillPickDesc").innerHTML=skillDesc?esc(skillDesc)
-      :'<span class="none">このスキルにはゲーム内の説明文がありません（ゲーム内未確認）。外部の説明文では埋めていません。</span>';
+
     var needs=manualNeeds(skill);
     var wrap=document.getElementById("skillManualInputs");
     wrap.innerHTML=needs.map(function(n){
@@ -1155,6 +1349,13 @@ function syncSkillPickUI(atk){
       });
       inp.addEventListener("change",function(){ render(); });
     });
+  }
+  var descInfo=skillDescHtml(sp.heroEn,sp.skillIndex,skill,sp.level);
+  var descKey=sp.heroEn+"|"+sp.skillIndex+"|"+sp.level;
+  if(descKey!==skillDescCache){
+    skillDescCache=descKey;
+    document.getElementById("skillPickDesc").innerHTML=descInfo.html;
+    document.getElementById("skillPickDescNote").textContent=descInfo.note;
   }
   if(levelSel.value!==String(sp.level)) levelSel.value=String(sp.level);
   var sel=document.getElementById("skillPickSelect");
@@ -2043,6 +2244,13 @@ function syncComboUI(atk){
         +'<div><label class="f">スキルLv</label><select data-combo-level="'+i+'">'+lvOpts+'</select></div>'
         +'<div class="count-cell"><label class="f">回数（最大99）</label><input type="number" min="1" max="99" step="1" data-combo-count="'+i+'" value="'+esc(st.count)+'"></div>'
         +'</div>'
+        +(function(){
+          var di=skillDescHtml(state.combo.heroEn,st.skillIndex,skill,st.level);
+          return '<details class="skill-desc"><summary>スキル説明（Lv'+st.level+'）</summary>'
+            +'<div class="skill-desc-body">'+di.html+'</div>'
+            +(di.note?'<div class="skill-desc-note">'+esc(di.note)+'</div>':"")
+            +'</details>';
+        })()
         +(hitCells?'<div class="combo-hits">'+hitCells+'</div>':"")
         +'</div>';
     }).join("");
