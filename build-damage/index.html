@@ -227,7 +227,7 @@
       <li>基礎値や倍率が範囲表記の要素は、レベル連動と読めるものはスキルLv（パッシブはヒーローLv）で線形補間し、それ以外は最小〜最大の範囲で表示します。ダメージ種別が不明な要素は防御係数1で計算します。固定上昇／固定減少は要素ごとではなく合計に1回だけ適用します。</li>
       <li>追加ダメージ（装備パッシブ・コアタレント等）は「条件付き効果・追加ダメージ」に、該当装備／タレントを選んだ場合だけ表示されます。発動条件付きはトグル／回数／秒数で指定し、無条件の通常攻撃追加分（ラスティサイズ、ヘヴンウィング、デモンハント、高速連弩、バーサークのクリ時分）は通常攻撃モードで自動合算します。モード対象外のものはラベルに明記し、ONでも加算しません。同名ユニークパッシブは1回分だけ数えます（カースヘルムとモルトエッセンスのBurning Soulは上位のカースヘルムのみ）。</li>
       <li>追加ダメージにも、種別ごとの防御係数（貫通込み）とダメージ増加／軽減（種別限定の補正含む）を既存要素と同じく適用します。固定上昇／固定減少は合計に1回だけです。真ダメージは係数1、適応ダメージは攻撃側の適応変換先の種別で軽減します。通常攻撃DPSには毎回発動する自動追加分とバーサーク期待値を含め、周期発動分（オーシャンエッジ等）は含めません。</li>
-      <li>ウィッシュランタンの発動回数は、軽減前魔法ダメージ合計（スキル本体＋ボルトロッド／希望の花／魔法適応の不純な怒り・リーサルイグニッション。燃焼等の二次ダメージは除く）÷900の切り捨てを自動表示し、手入力で上書きできます（空欄に戻すと自動）。ウィンドテラー（150–362）とリーサルイグニッション（162–750）はレベル依存の範囲表記のため、攻撃側Lvで線形補間しています。強震撃はデータの説明文通り「100+総HP7%」です。サンダーベルト／常勝の神斧のロール半減は自動判定できないため半減トグルで指定してください。ブレイドアーマーの反射と天空の刃の処刑条件は合計に入れず別表示します。ロームDire Hitは真ダメージ量の数値がデータに無いため未合算です。</li>
+      <li>ウィッシュランタンは、スキル本体の1ヒットの軽減前魔法ダメージ威力が900以上で初めて発動します。発動回数はスキル本体の魔法ダメージ要素（1ヒット）ごとに威力÷900の切り捨てを合計して自動表示します。900未満の要素は、合計が900を超えても発動しません。ボルトロッド等の装備追加ダメージ、タレント追加ダメージ、ランタン自身のダメージは判定に入りません。手入力で上書きでき、空欄に戻すと自動になります。ウィンドテラー（150–362）とリーサルイグニッション（162–750）はレベル依存の範囲表記のため、攻撃側Lvで線形補間しています。強震撃はデータの説明文通り「100+総HP7%」です。サンダーベルト／常勝の神斧のロール半減は自動判定できないため半減トグルで指定してください。ブレイドアーマーの反射と天空の刃の処刑条件は合計に入れず別表示します。ロームDire Hitは真ダメージ量の数値がデータに無いため未合算です。</li>
     </ul>
     <h3>データ出典（2026-12-24時点）</h3>
     <ul>
@@ -1092,7 +1092,7 @@ function renderDmgCond(atk, def){
   if(def.has("Valkyrie's Shield")) check("valkyrie","ヴァルキュリアブレス Shield（防御側：魔法ダメージ-25%）");
   /* スキル系追加ダメージ */
   if(atk.has("Lightning Truncheon")) check("bolt","ボルトロッド Resonate（6秒ごとの次スキル：255+85%総魔法攻撃の魔法ダメージ）［スキル系モードのみ］");
-  if(atk.has("Wishing Lantern")) checkCount("lantern","ウィッシュランタン Butterfly Goddess（軽減前魔法ダメージ900ごとに現在HP8%の魔法ダメージ）［スキル系モードのみ］","lantern","回（空欄=自動）");
+  if(atk.has("Wishing Lantern")) checkCount("lantern","ウィッシュランタン Butterfly Goddess（スキル本体の1ヒットの軽減前魔法ダメージ威力900以上で発動：900ごとに現在HP8%の魔法ダメージ。900未満のヒットは合計しても発動せず、ボルトロッド等の装備ダメージは判定に入らない）［スキル系モードのみ］","lantern","回（空欄=自動）");
   if(t3 && t3.en==="Impure Rage") checkCount("impure","不純な怒り（スキル命中：対象最大HP4%の適応ダメージ→"+adaptJa+"）［スキル系モードのみ］","impure","回");
   if(t3 && t3.en==="Lethal Ignition") checkCount("lethal","リーサルイグニッション（条件達成：162–750の適応ダメージ→"+adaptJa+"、Lv補間）","lethal","回");
   if(atk.has("Flower of Hope")) check("flower","希望の花（6秒ごとの次スキル／通常攻撃：60+30%総物理攻撃+30%総魔法攻撃の魔法ダメージ）");
@@ -1162,7 +1162,9 @@ function dmgCountVal(id,fallback){
   var v=state.dmgCount[id];
   return (v==null||!isFinite(v))?fallback:Math.max(0,v);
 }
-/* 追加ダメージの収集。ctx: {mode, mainPowerIv, preMagicIv}（いずれも軽減前の威力） */
+/* 追加ダメージの収集。ctx: {mode, mainPowerIv, magicPowers}
+   magicPowers は本体の魔法ダメージ要素ごとの軽減前威力（1要素=1ヒット）の配列。
+   ウィッシュランタンは要素ごとに900以上か判定するため、合計ではなく要素別に渡す。 */
 function collectExtras(atk,def,ctx,factorFor){
   var entries=[], separate=[], excluded=[];
   var isBasic=ctx.mode==="basic", isSkill=!isBasic;
@@ -1197,12 +1199,14 @@ function collectExtras(atk,def,ctx,factorFor){
     else wrongMode("ボルトロッド（スキル系モードのみ）",dmgOn("bolt"));
   }
   if(atk.has("Wishing Lantern")){
-    var preMagic=ctx.preMagicIv.min
-      +((isSkill&&dmgOn("bolt"))?boltPower:0)
-      +(dmgOn("flower")?flowerPower:0)
-      +((isSkill&&dmgOn("impure")&&adaptType==="magic")?impurePower:0)
-      +((dmgOn("lethal")&&adaptType==="magic")?lethalPower:0);
-    var autoCount=Math.floor(Math.max(0,preMagic)/900);
+    /* 発動判定はスキル本体の魔法ダメージ要素のみ、1ヒットごと。
+       威力900未満の要素は合計が900を超えても発動しない。
+       ボルトロッド等の装備追加ダメージ・タレント追加ダメージ・ランタン自身は判定に入れない。
+       回数 = 要素ごとに floor(威力/900) の合計。 */
+    function lanternHits(power){ return Math.floor(Math.max(0,power)/900); }
+    var hitPowers=(ctx.magicPowers||[]).slice();
+    var hitLabels=hitPowers.map(function(p){ return fmt(p,1); });
+    var autoCount=hitPowers.reduce(function(s,p){ return s+lanternHits(p); },0);
     var manual=state.dmgCount.lantern;
     var lanternCount=(manual==null)?autoCount:Math.max(0,manual);
     var lanternInput=document.querySelector('[data-dmgcount="lantern"]');
@@ -1213,9 +1217,13 @@ function collectExtras(atk,def,ctx,factorFor){
       add("ウィッシュランタン×"+fmt(lanternCount)+"回","magic",per*lanternCount,
         "1回威力 = 防御側現在HP "+fmt(defCur,0)+" × 8% = "+fmt(per,1)
         +"、発動 "+fmt(lanternCount)+"回"
-        +(manual==null?"（自動: 軽減前魔法ダメージ "+fmt(preMagic,1)+" ÷ 900 の切り捨て）":"（手入力。自動なら "+autoCount+"回）")
+        +(manual==null
+          ?"（自動: スキル本体の1ヒットの威力900以上で発動、要素ごとに威力÷900の切り捨てを合計［"
+            +(hitLabels.length?"スキル本体の威力: "+hitLabels.join("、"):"スキル本体に魔法ダメージ要素なし")
+            +"］→ "+fmt(autoCount)+"回）"
+          :"（手入力。自動なら "+fmt(autoCount)+"回）")
         +" = 威力 "+fmt(per*lanternCount,1),
-        {note:"現在HPは発動ごとに減るため、回数が多い場合は過大評価になります"});
+        {note:"判定はスキル本体の魔法要素のみで、ボルトロッド等の装備ダメージは判定に入りません。900未満のヒットは合計が900を超えても発動しません。現在HPは発動ごとに減るため、回数が多い場合は過大評価になります"});
     }else wrongMode("ウィッシュランタン（スキル系モードのみ）",dmgOn("lantern"));
   }
   if(t3&&t3.en==="Impure Rage"){
@@ -1440,7 +1448,7 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor){
   var flat=num("flatUp")-num("flatDown");
   var elements=skill.elements||[];
   var total=ivPoint(0), dmgCount=0, cards="", healRefs=[], shieldRefs=[];
-  var mainPowerIv=ivPoint(0), preMagicIv=ivPoint(0);
+  var mainPowerIv=ivPoint(0), magicPowers=[];
   var kindLabel={damage:"ダメージ",heal:"回復（参考）",shield:"シールド（参考）",other:"その他（参考）"};
   var typeLabel={physical:"物理",magic:"魔法",true:"確定"};
   elements.forEach(function(e,ei){
@@ -1454,7 +1462,7 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor){
       var dc=damageCoef(type,atk,def);
       val=ivScale(res.power,dc.coef*factorFor(type));
       mainPowerIv=ivAdd(mainPowerIv,res.power);
-      if(type==="magic") preMagicIv=ivAdd(preMagicIv,res.power);
+      if(type==="magic") magicPowers.push(res.power.min);
       total=ivAdd(total,val);
       valLabel=fmtIv(val,1);
       if(type==="true") coefDesc="確定ダメージのため防御係数1.000";
@@ -1491,7 +1499,7 @@ function renderSkillPickDamage(atk,def,dmgInc,dmgRed,factorFor){
       +(e.context?'<div class="ctx">'+esc(e.context)+'</div>':"")
       +'</div>';
   });
-  var extras=collectExtras(atk,def,{mode:"skillPick",mainPowerIv:mainPowerIv,preMagicIv:preMagicIv},factorFor);
+  var extras=collectExtras(atk,def,{mode:"skillPick",mainPowerIv:mainPowerIv,magicPowers:magicPowers},factorFor);
   var extraSum=ivPoint(0);
   extras.entries.forEach(function(e){ extraSum=ivAdd(extraSum,e.val); });
   total=ivAdd(total,extraSum);
@@ -1584,7 +1592,7 @@ function renderDamage(atk, def){
   var flat=num("flatUp")-num("flatDown");
   var mainDmg=power*coef*factorFor(type);
   var extras=collectExtras(atk,def,{mode:state.mode,mainPowerIv:ivPoint(power),
-    preMagicIv:ivPoint((!isBasic&&type==="magic")?power:0)},factorFor);
+    magicPowers:(!isBasic&&type==="magic")?[power]:[]},factorFor);
   var extraSum=0, critExtraSum=0, expectedExtraSum=0, dpsExtraSum=0;
   var cc=atk.total.critChance/100, critMultFactor=atk.total.critDamage/100;
   extras.entries.forEach(function(e){
