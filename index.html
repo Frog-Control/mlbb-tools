@@ -3,7 +3,7 @@
   ============================================================
   モバレ ツール集（mobare-turuji）
   ============================================================
-  Mobile Legends 用ツール全13つへの入口ページ。
+  Mobile Legends 用ツール全14つへの入口ページ。
   カードをタップすると各ツール（同じサイト内の相対パス）へ移動するだけの、
   JavaScript・外部データ取得・内蔵データを持たない静的ページ。
   データ更新の仕組みはないため、週次（内蔵データ）更新の対象外。
@@ -15,7 +15,7 @@
 
   ツールを増減するときに手で合わせるもの:
     - カード（<a class="card …">）の追加・削除
-    - 冒頭文の「全13つ」と、各グループ見出し右の件数（<span class="n">）
+    - 冒頭文の「全14つ」と、各グループ見出し右の件数（<span class="n">）
     - 新ツール用の色分けクラス（CSS の .a-xxxx、ライト/ダーク両方）
 
   編集時に保持するもの:
@@ -288,10 +288,10 @@
   </head>
   <body>
     <main>
-      <!-- 冒頭: 見出しと案内文。「全13つ」はツール増減時に手で合わせる -->
+      <!-- 冒頭: 見出しと案内文。「全14つ」はツール増減時に手で合わせる -->
       <header class="intro">
         <h1>どのツールを開きますか？</h1>
-        <p>Mobile Legends のドラフト・データ・履歴ツール、全13つへの入口です。タップで各ツールへ移動します。</p>
+        <p>Mobile Legends のドラフト・データ・履歴ツール、全14つへの入口です。タップで各ツールへ移動します。</p>
       </header>
 
       <!-- グループ1「ピックと相性」: ドラフト判断まわり。
@@ -302,7 +302,7 @@
         <div class="group-head">
           <h2 id="g-pick">ピックと相性</h2>
           <span class="rule" aria-hidden="true"></span>
-          <span class="n">3</span>
+          <span class="n">4</span>
         </div>
         <div class="cards">
           <!-- featured: このカードだけ少し大きく見せる強調（ドラフトピックのみ） -->
@@ -359,6 +359,22 @@
             <span class="body">
               <span class="name">モバレ カウンタークイズ</span>
               <span class="desc">カウンター・相性・ドラフト状況の10問クイズ（難易度切替あり）</span>
+            </span>
+            <span class="arrow" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+            </span>
+          </a>
+
+          <a class="card a-quiz" target="_blank" rel="noopener"
+             href="hero-traits/">
+            <span class="icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>
+              </svg>
+            </span>
+            <span class="body">
+              <span class="name">モバレ ヒーロー特性ピック</span>
+              <span class="desc">特性バランスと取れる戦術、不足要素をピック構成から評価</span>
             </span>
             <span class="arrow" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
