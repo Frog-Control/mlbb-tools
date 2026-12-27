@@ -775,7 +775,9 @@ function fmtPct(st, idx){
 function signed1(v){ var r = Math.round(v * 10) / 10; if (r === 0) r = 0; return (r >= 0 ? "+" : "") + r.toFixed(1); }
 function tierHtml(h){
   var t = MATCH && MATCH.byId[h.hero_id] ? MATCH.byId[h.hero_id].tier : null;
-  return t ? ' <span class="tier tier-' + t + '">' + t + "</span>" : "";
+  // tier はライブ取得データ由来のため、既知の値だけを通す（HTMLへの未検証埋め込み防止）。
+  if (["SS", "S", "A", "B", "C", "D"].indexOf(t) < 0) return "";
+  return ' <span class="tier tier-' + t + '">' + t + "</span>";
 }
 function findPair(list, id){
   for (var i = 0; i < list.length; i++) if (list[i][0] === id) return list[i][1];
