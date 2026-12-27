@@ -1,21 +1,34 @@
 <!doctype html>
 <!--
-  モバレ ヒーロー特性ピック（index.html）
+  モバレ ヒーロー特性ピック（index.html）— 統合版
   ======================================================================
   ■ 何をするツールか
-    味方・敵のピック（各5枠）をドラフトボードに置くと、戦術5つ
-    （エンゲージ／ピックアップ／プロテクト／スプリット／ポーク）の
-    成立判定・不足要素、戦術相性、おすすめピックをその場で計算して表示する。
-    画面構成・操作感は「モバレ ドラフトピックツール」に寄せてある:
-    スロットを選んでからヒーロー一覧をタップして配置、配置済みスロットの
-    × で取り消し、カード右下の i でヒーロー詳細（特性値・配置ボタン）。
+    味方・敵のピックとBAN（各5枠）をドラフトボードに置くと、
+    1) 特性側: 戦術5つ（エンゲージ／ピックアップ／プロテクト／スプリット／ポーク）の
+       成立判定・不足要素、戦術相性
+    2) 相性側: ドラフトピックツールと同じ相性スコア
+       （対面カウンター＋シナジー×0.6＋勝率補正＋脅威消失ボーナス−脅威残存ペナルティ）
+       とおすすめBAN
+    を計算し、おすすめピックを合計順／特性順／相性順で切り替えて表示する。
+    既存のドラフトピックツール（mobare-dorahutopitukuturu）は別に残してある。
+    画面構成・操作感はドラフトピックツール準拠: スロットを選んでから
+    ヒーロー一覧をタップして配置、配置済みスロットの × で取り消し、
+    カード右下の i でヒーロー詳細（特性値・相性内訳・配置ボタン）。
     配置やフィルターはメモリ上の state だけに持ち、再読み込みで初期状態に戻る。
 
   ■ データと評価ロジック
-    HEROES（特性値134体）・TACTICS（戦術の必須／支援要素）・MATCHUP（戦術相性表）
+    特性側: HEROES（特性値134体）・TACTICS（戦術の必須／支援要素）・MATCHUP（戦術相性表）
     と effective / evaluate / distribution / matchupValue / candidates の計算は
     メンテ画面側のデータ書き出しに基づく。特性値は各ヒーローのピーク時間帯での値。
-    画面の見た目を変えるときも、この計算部分は触らないこと。
+    特性スコア = 成立化×30 + 条件付き化×10 + 戦術スコア改善合計 + 戦術相性改善×15
+    （従来のおすすめ順位の指標そのもの）。合計スコア = 特性スコア + 相性スコア。
+    相性側: mlbb.io由来データを GitHub Frog-Control/mlbb-draft-data から
+    ライブ取得し、失敗・タイムアウト時は assets/data.js の内蔵スナップショットを使う
+    （公開リンクは外部取得が遮断されるため内蔵データ表示になる）。
+    mlbb.io の counters は「そのヒーローを脅かす側（苦手な相手）」、
+    weakAgainst は「そのヒーローに弱い側（獲物＝有利な相手）」。内部では
+    thr=苦手 / fav=有利 として保持する（convertMatch で対応付け）。
+    相性スコアの式・係数はドラフトピックツールと同一。変えるときは両方そろえること。
 
   ■ アイコン
     Muse版は assets/icons/ 配下の「ヒーローid.webp」を使う。ドラフトピック
@@ -148,6 +161,7 @@
       .active-label { font-size: 13px; font-weight: 900; }
       .active-label.ally { color: var(--ally); }
       .active-label.enemy { color: var(--enemy); }
+      .active-label.aban, .active-label.eban { color: var(--gold); }
       select, .btn {
         min-height: 38px; padding: 6px 12px;
         background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
@@ -206,6 +220,22 @@
         padding: 3px 5px 0 0; font-size: 15px; font-weight: 900; color: #fff;
         text-shadow: 0 1px 4px rgba(0,0,0,.8); z-index: 2;
       }
+      .ban-row { display: flex; align-items: center; gap: 7px; margin-top: 9px; }
+      .ban-row .ban-label { font-size: 11px; font-weight: 900; color: var(--muted); letter-spacing: .06em; flex: none; }
+      .ban-slots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; flex: 1; }
+      .bslot {
+        position: relative; border-radius: 9px; overflow: hidden; cursor: pointer; padding: 0;
+        background: var(--surface); border: 2px solid var(--line); aspect-ratio: 1.35;
+        display: flex; align-items: center; justify-content: center; color: var(--faint);
+        min-height: 36px; font-size: 17px;
+      }
+      .bslot.active { border-color: var(--active-ring); box-shadow: 0 0 0 2px var(--gold-bg); }
+      .bslot img { width: 100%; height: 100%; object-fit: cover; display: block; filter: grayscale(0.85); }
+      .bslot .slash {
+        position: absolute; inset: 0; pointer-events: none;
+        background: linear-gradient(to top right, transparent calc(50% - 1.5px), var(--enemy-strong) calc(50% - 1.5px), var(--enemy-strong) calc(50% + 1.5px), transparent calc(50% + 1.5px));
+      }
+      .bslot .slot-x { width: 30px; height: 30px; font-size: 13px; }
       .vs-divider { text-align: center; font-weight: 900; color: var(--faint); font-size: 12px; letter-spacing: .3em; margin: -4px 0 8px; }
 
       /* ---------- tactic evaluation ---------- */
@@ -256,6 +286,30 @@
       .rec .score .total.pos { color: var(--good); }
       .rec .score .total.neg { color: var(--bad); }
       .rec .score .cap { font-size: 10.5px; color: var(--muted); font-weight: 700; display: block; }
+      .rec .score .sub-scores { font-size: 11.5px; color: var(--muted); font-weight: 700; display: block; margin-top: 3px; line-height: 1.4; white-space: nowrap; }
+      .rec .score .sub-scores b.pos { color: var(--good); }
+      .rec .score .sub-scores b.neg { color: var(--bad); }
+      .bd-chip img { width: 16px; height: 16px; border-radius: 50%; object-fit: cover; vertical-align: -3px; }
+      /* ティアバッジは通常はインライン（おすすめカード・詳細シート）。
+         一覧カード上だけアイコン左上に重ねる（ドラフトピックツールと同じ注意）。 */
+      .tier {
+        display: inline-block; vertical-align: middle;
+        font-size: 11px; font-weight: 900; padding: 1px 7px; border-radius: 6px; color: #fff;
+        font-family: "Barlow Condensed", sans-serif; letter-spacing: .04em; line-height: 1.4;
+      }
+      .hcard .tier { position: absolute; top: 5px; left: 5px; z-index: 2; }
+      .tier-SS { background: #d92d20; } .tier-S { background: #e86a17; } .tier-A { background: #8e4ec6; }
+      .tier-B { background: #2f7fd0; } .tier-C { background: #5b8a3c; } .tier-D { background: #6d7a94; }
+      .ban-rec { margin-top: 14px; }
+      .ban-rec h3 { margin: 0 0 8px; font-size: 13.5px; font-weight: 900; color: var(--muted); }
+      .ban-rec h3 .sub { font-size: 12px; font-weight: 500; }
+      .ban-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+      .ban-chip {
+        display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px 4px 4px; min-height: 38px;
+        border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); font-weight: 700; font-size: 13px;
+      }
+      .ban-chip img { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; }
+      .ban-chip .bs { color: var(--bad); font-size: 12.5px; }
 
       /* ---------- hero grid ---------- */
       .grid-tools { display: flex; flex-direction: column; gap: 9px; margin-bottom: 11px; }
@@ -285,6 +339,7 @@
         padding: 2px 7px; border-radius: 6px; color: #fff;
       }
       .placed.ally { background: var(--ally-strong); } .placed.enemy { background: var(--enemy-strong); }
+      .placed.aban, .placed.eban { background: #6d7a94; }
       .hcard .info-btn {
         position: absolute; bottom: 47px; right: 4px; z-index: 2; width: 36px; height: 36px;
         display: flex; align-items: center; justify-content: center;
@@ -332,6 +387,7 @@
       .assign-row button { min-height: 46px; border-radius: 11px; font-weight: 900; font-size: 14px; border: 1px solid var(--line); }
       .assign-row .a-ally { background: var(--ally-bg); color: var(--ally); }
       .assign-row .a-enemy { background: var(--enemy-bg); color: var(--enemy); }
+      .assign-row .a-ban { background: var(--surface-2); color: var(--muted); }
       .assign-row button.placed-now { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 
       footer.note { font-size: 12.5px; color: var(--muted); text-align: center; padding: 4px 0 8px; }
@@ -339,6 +395,9 @@
       /* スマホでは候補カードの内訳チップが狭く潰れないよう、順位・アイコン・スコアを詰める */
       @media (max-width: 640px) {
         .controls .btn { padding: 6px 9px; font-size: 13px; }
+        .controls select { padding: 6px 8px; font-size: 13px; }
+        #rankSel { max-width: 132px; }
+        #tfSel { max-width: 98px; }
         .rec { grid-template-columns: 20px 44px minmax(0, 1fr) auto; gap: 8px; padding: 8px; }
         .rec img { width: 44px; height: 44px; }
         .rec .rank { font-size: 17px; }
@@ -349,11 +408,16 @@
   </head>
   <body>
     <div class="wrap">
-      <!-- 上部バー: 現在の配置先表示と、敵味方入替／リセット -->
+      <!-- 上部バー: 現在の配置先表示、相性データのランク帯・集計期間、敵味方入替／リセット。
+           ランク・期間の選択肢はJSが相性データから生成する -->
       <div class="controls" role="group" aria-label="ピック操作">
         <span class="ctl-label">配置先</span>
         <span class="active-label ally" id="activeLabel">味方・EXP枠</span>
         <span class="spacer"></span>
+        <span class="ctl-label">ランク</span>
+        <select id="rankSel" aria-label="ランク帯"></select>
+        <span class="ctl-label">期間</span>
+        <select id="tfSel" aria-label="集計期間"></select>
         <button class="btn" id="swapBtn" type="button">敵味方を入替</button>
         <button class="btn" id="resetBtn" type="button">リセット</button>
       </div>
@@ -364,7 +428,7 @@
           <section class="panel" aria-label="ドラフトボード">
             <h2><span class="title-text">ドラフトボード</span> <span class="sub">スロットを選んでからヒーローをタップ</span></h2>
             <div id="board"></div>
-            <p class="hint">配置済みスロットの × で取り消し。ヒーロー一覧のカードをタップすると選択中スロットに入ります（カード右下の i で詳細）。</p>
+            <p class="hint">配置済みスロットの × で取り消し。ヒーロー一覧のカードをタップすると選択中スロットに入ります（カード右下の i で詳細）。BAN枠も同じ操作で配置できます。</p>
           </section>
 
           <section class="panel" aria-label="戦術相性">
@@ -385,9 +449,11 @@
 
         <div class="col-main">
           <section class="panel" aria-label="おすすめピック">
-            <h2>おすすめピック <span class="sub">不足必須要素の補完・戦術スコア改善・相性改善の大きい順。タップで味方に追加</span></h2>
+            <h2>おすすめピック <span class="sub">特性スコア＋相性スコア（対面・シナジー・勝率補正・脅威消失）。タップで味方に追加</span></h2>
+            <div class="chips" id="recSortChips" role="group" aria-label="おすすめピックの並び順" style="margin-bottom:8px"></div>
             <div class="chips" id="recLaneChips" role="group" aria-label="おすすめピックのレーン絞込み" style="margin-bottom:10px"></div>
             <div id="recBox"></div>
+            <div class="ban-rec" id="banRecBox"></div>
           </section>
 
           <section class="panel" aria-label="ヒーロー一覧">
@@ -400,6 +466,8 @@
                 <select id="sortSel" aria-label="並び替え">
                   <option value="name">名前順</option>
                   <option value="trait">特性合計が高い順</option>
+                  <option value="win">勝率が高い順</option>
+                  <option value="ban">バン率が高い順</option>
                 </select>
               </div>
             </div>
@@ -408,7 +476,7 @@
         </div>
       </div>
 
-      <footer class="note">特性値は各ヒーローのピーク時間帯での値。データ書き出し: 2026/12/27</footer>
+      <footer class="note" id="dataNote"></footer>
     </div>
 
     <!-- ヒーロー詳細シート。中身は openDetail が組み立てて #sheet に入れる -->
@@ -418,6 +486,9 @@
 
     <!-- GitHub Pages版はドラフトピックの icons.js（全134体実アイコン）を共有する -->
     <script src="../draft/assets/icons.js?v=20261222-real-icons"></script>
+    <!-- 相性データの内蔵スナップショット（window.MLBB_MATCH_EMBEDDED）を先に読み込む。
+         ライブ取得に成功したら本体スクリプトが差し替える -->
+    <script src="assets/data.js"></script>
     <script>
 "use strict";
 var HEROES = [{"hero_id":1,"ja":"マイヤ","en":"Miya","role":"Marksman","lane":"Gold Lane","traits":{"single_target":3,"aoe":2,"poke":0,"objective":3,"wave_clear":2,"initiate":0,"catch":0,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":1,"mid":1,"late":3},"split_aptitude":2,"special_tags":[]},{"hero_id":2,"ja":"バルモンド","en":"Balmond","role":"Fighter","lane":"Jungle, Exp Lane","traits":{"single_target":1,"aoe":1,"poke":0,"objective":3,"wave_clear":2,"initiate":1,"catch":1,"peel":0,"cc":1,"frontline":2,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":3,"ja":"セイバー","en":"Saber","role":"Assassin","lane":"Jungle, Roam","traits":{"single_target":3,"aoe":1,"poke":0,"objective":2,"wave_clear":1,"initiate":2,"catch":3,"peel":1,"cc":2,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":1},"split_aptitude":1,"special_tags":[]},{"hero_id":4,"ja":"アリス","en":"Alice","role":"Tank, Mage","lane":"Exp Lane, Jungle","traits":{"single_target":1,"aoe":2,"poke":0,"objective":1,"wave_clear":2,"initiate":2,"catch":1,"peel":0,"cc":1,"frontline":3,"sustain":0},"timing":{"early":1,"mid":2,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":5,"ja":"ナナ","en":"Nana","role":"Mage","lane":"Mid Lane","traits":{"single_target":2,"aoe":2,"poke":2,"objective":1,"wave_clear":1,"initiate":1,"catch":2,"peel":1,"cc":3,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":6,"ja":"ティグラル","en":"Tigreal","role":"Tank","lane":"Roam","traits":{"single_target":1,"aoe":1,"poke":0,"objective":0,"wave_clear":1,"initiate":3,"catch":2,"peel":2,"cc":3,"frontline":3,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":7,"ja":"アルカード","en":"Alucard","role":"Fighter, Assassin","lane":"Jungle","traits":{"single_target":2,"aoe":1,"poke":0,"objective":2,"wave_clear":1,"initiate":1,"catch":1,"peel":0,"cc":0,"frontline":1,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":2,"special_tags":[]},{"hero_id":8,"ja":"カリナ","en":"Karina","role":"Assassin","lane":"Jungle","traits":{"single_target":2,"aoe":1,"poke":0,"objective":3,"wave_clear":1,"initiate":1,"catch":1,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":9,"ja":"ガイ","en":"Akai","role":"Tank","lane":"Roam","traits":{"single_target":1,"aoe":1,"poke":0,"objective":1,"wave_clear":1,"initiate":3,"catch":2,"peel":2,"cc":3,"frontline":3,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":10,"ja":"フランコ","en":"Franco","role":"Tank","lane":"Roam","traits":{"single_target":1,"aoe":0,"poke":0,"objective":0,"wave_clear":0,"initiate":2,"catch":3,"peel":1,"cc":3,"frontline":2,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":11,"ja":"ベイン","en":"Bane","role":"Fighter, Mage","lane":"Jungle, Exp Lane","traits":{"single_target":2,"aoe":3,"poke":3,"objective":2,"wave_clear":3,"initiate":1,"catch":0,"peel":2,"cc":2,"frontline":1,"sustain":1},"timing":{"early":1,"mid":2,"late":3},"split_aptitude":2,"special_tags":[]},{"hero_id":12,"ja":"ブルーノ","en":"Bruno","role":"Marksman","lane":"Gold Lane","traits":{"single_target":3,"aoe":1,"poke":0,"objective":2,"wave_clear":2,"initiate":0,"catch":0,"peel":0,"cc":1,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":13,"ja":"クリント","en":"Clint","role":"Marksman","lane":"Gold Lane","traits":{"single_target":2,"aoe":1,"poke":2,"objective":1,"wave_clear":2,"initiate":0,"catch":0,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":3,"mid":2,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":14,"ja":"ラファエル","en":"Rafaela","role":"Support","lane":"Roam","traits":{"single_target":0,"aoe":1,"poke":1,"objective":0,"wave_clear":1,"initiate":1,"catch":1,"peel":3,"cc":2,"frontline":0,"sustain":2},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":["蘇生","味方移動支援"]},{"hero_id":15,"ja":"エウドラ","en":"Eudora","role":"Mage","lane":"Mid Lane","traits":{"single_target":3,"aoe":2,"poke":0,"objective":2,"wave_clear":2,"initiate":1,"catch":2,"peel":1,"cc":2,"frontline":0,"sustain":0},"timing":{"early":2,"mid":3,"late":1},"split_aptitude":0,"special_tags":[]},{"hero_id":16,"ja":"子龍","en":"Zilong","role":"Fighter, Assassin","lane":"Exp Lane","traits":{"single_target":2,"aoe":1,"poke":0,"objective":2,"wave_clear":2,"initiate":1,"catch":2,"peel":1,"cc":1,"frontline":1,"sustain":0},"timing":{"early":2,"mid":1,"late":2},"split_aptitude":3,"special_tags":[]},{"hero_id":17,"ja":"ファニー","en":"Fanny","role":"Assassin","lane":"Jungle","traits":{"single_target":3,"aoe":1,"poke":0,"objective":1,"wave_clear":1,"initiate":1,"catch":1,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":3,"mid":2,"late":1},"split_aptitude":2,"special_tags":[]},{"hero_id":18,"ja":"ライラ","en":"Layla","role":"Marksman","lane":"Gold Lane","traits":{"single_target":3,"aoe":1,"poke":2,"objective":3,"wave_clear":2,"initiate":0,"catch":1,"peel":0,"cc":1,"frontline":0,"sustain":0},"timing":{"early":1,"mid":1,"late":3},"split_aptitude":1,"special_tags":[]},{"hero_id":19,"ja":"ミノタウル","en":"Minotaur","role":"Tank, Support","lane":"Roam","traits":{"single_target":1,"aoe":1,"poke":0,"objective":0,"wave_clear":1,"initiate":2,"catch":1,"peel":2,"cc":3,"frontline":3,"sustain":2},"timing":{"early":2,"mid":2,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":20,"ja":"ロイン","en":"Lolita","role":"Support, Tank","lane":"Roam","traits":{"single_target":1,"aoe":1,"poke":0,"objective":0,"wave_clear":1,"initiate":2,"catch":1,"peel":3,"cc":3,"frontline":2,"sustain":2},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":21,"ja":"隼","en":"Hayabusa","role":"Assassin","lane":"Jungle","traits":{"single_target":3,"aoe":1,"poke":2,"objective":2,"wave_clear":2,"initiate":1,"catch":1,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":3,"special_tags":[]},{"hero_id":22,"ja":"フレイヤ","en":"Freya","role":"Fighter","lane":"Exp Lane, Jungle","traits":{"single_target":2,"aoe":1,"poke":0,"objective":3,"wave_clear":2,"initiate":2,"catch":1,"peel":0,"cc":1,"frontline":2,"sustain":0},"timing":{"early":3,"mid":3,"late":2},"split_aptitude":2,"special_tags":[]},{"hero_id":23,"ja":"グールド","en":"Gord","role":"Mage","lane":"Mid Lane","traits":{"single_target":2,"aoe":2,"poke":3,"objective":1,"wave_clear":3,"initiate":1,"catch":1,"peel":0,"cc":1,"frontline":0,"sustain":0},"timing":{"early":1,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":24,"ja":"ナタリア","en":"Natalia","role":"Assassin","lane":"Jungle, Roam","traits":{"single_target":3,"aoe":0,"poke":0,"objective":2,"wave_clear":2,"initiate":1,"catch":3,"peel":0,"cc":1,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":3,"special_tags":[]},{"hero_id":25,"ja":"カグラ","en":"Kagura","role":"Mage","lane":"Mid Lane","traits":{"single_target":3,"aoe":2,"poke":1,"objective":1,"wave_clear":2,"initiate":1,"catch":1,"peel":1,"cc":1,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":26,"ja":"シュウ","en":"Chou","role":"Fighter","lane":"Exp Lane, Roam","traits":{"single_target":2,"aoe":1,"poke":0,"objective":1,"wave_clear":2,"initiate":3,"catch":3,"peel":2,"cc":3,"frontline":2,"sustain":0},"timing":{"early":3,"mid":3,"late":2},"split_aptitude":2,"special_tags":[]},{"hero_id":27,"ja":"悟空","en":"Sun","role":"Fighter","lane":"Exp Lane, Jungle","traits":{"single_target":3,"aoe":1,"poke":0,"objective":3,"wave_clear":3,"initiate":1,"catch":1,"peel":0,"cc":0,"frontline":1,"sustain":0},"timing":{"early":1,"mid":2,"late":3},"split_aptitude":3,"special_tags":[]},{"hero_id":28,"ja":"アルファ","en":"Alpha","role":"Fighter","lane":"Jungle, Exp Lane","traits":{"single_target":2,"aoe":2,"poke":1,"objective":2,"wave_clear":2,"initiate":2,"catch":1,"peel":0,"cc":2,"frontline":2,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":29,"ja":"ルビー","en":"Ruby","role":"Fighter","lane":"Exp Lane","traits":{"single_target":2,"aoe":1,"poke":0,"objective":1,"wave_clear":2,"initiate":3,"catch":2,"peel":2,"cc":3,"frontline":3,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":30,"ja":"イスンシン","en":"Yi Sun-shin","role":"Assassin, Marksman","lane":"Jungle","traits":{"single_target":2,"aoe":1,"poke":1,"objective":3,"wave_clear":2,"initiate":1,"catch":2,"peel":0,"cc":1,"frontline":0,"sustain":0},"timing":{"early":2,"mid":3,"late":3},"split_aptitude":1,"special_tags":["視界確保"]},{"hero_id":31,"ja":"モスコブ","en":"Moskov","role":"Marksman","lane":"Gold Lane","traits":{"single_target":3,"aoe":1,"poke":0,"objective":3,"wave_clear":3,"initiate":1,"catch":1,"peel":1,"cc":2,"frontline":0,"sustain":0},"timing":{"early":1,"mid":2,"late":3},"split_aptitude":3,"special_tags":[]},{"hero_id":32,"ja":"ジェイソン","en":"Johnson","role":"Tank, Support","lane":"Roam","traits":{"single_target":1,"aoe":2,"poke":1,"objective":0,"wave_clear":1,"initiate":3,"catch":2,"peel":1,"cc":3,"frontline":3,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":0,"special_tags":["グローバル合流","味方移動支援"]},{"hero_id":33,"ja":"サイクロプス","en":"Cyclops","role":"Mage","lane":"Mid Lane","traits":{"single_target":2,"aoe":1,"poke":2,"objective":1,"wave_clear":1,"initiate":1,"catch":2,"peel":0,"cc":2,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":34,"ja":"エスタス","en":"Estes","role":"Support","lane":"Roam","traits":{"single_target":0,"aoe":1,"poke":1,"objective":0,"wave_clear":1,"initiate":0,"catch":0,"peel":2,"cc":0,"frontline":0,"sustain":3},"timing":{"early":2,"mid":2,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":35,"ja":"ヒルダ","en":"Hilda","role":"Fighter, Tank","lane":"Roam, Exp Lane","traits":{"single_target":2,"aoe":1,"poke":0,"objective":1,"wave_clear":1,"initiate":2,"catch":2,"peel":1,"cc":2,"frontline":3,"sustain":0},"timing":{"early":3,"mid":2,"late":1},"split_aptitude":1,"special_tags":[]},{"hero_id":36,"ja":"オーロラ","en":"Aurora","role":"Mage","lane":"Mid Lane","traits":{"single_target":2,"aoe":3,"poke":2,"objective":1,"wave_clear":2,"initiate":1,"catch":1,"peel":1,"cc":3,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":37,"ja":"ラプラプ","en":"Lapu-Lapu","role":"Fighter","lane":"Exp Lane","traits":{"single_target":2,"aoe":2,"poke":0,"objective":1,"wave_clear":2,"initiate":2,"catch":1,"peel":0,"cc":1,"frontline":2,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":38,"ja":"サナ","en":"Vexana","role":"Mage","lane":"Mid Lane","traits":{"single_target":1,"aoe":3,"poke":2,"objective":2,"wave_clear":3,"initiate":1,"catch":1,"peel":1,"cc":2,"frontline":0,"sustain":0},"timing":{"early":1,"mid":2,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":39,"ja":"ロジャー","en":"Roger","role":"Fighter, Marksman","lane":"Jungle","traits":{"single_target":2,"aoe":1,"poke":0,"objective":2,"wave_clear":1,"initiate":1,"catch":1,"peel":0,"cc":0,"frontline":1,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":2,"special_tags":[]},{"hero_id":40,"ja":"キャリー","en":"Karrie","role":"Marksman","lane":"Gold Lane","traits":{"single_target":3,"aoe":1,"poke":0,"objective":3,"wave_clear":2,"initiate":0,"catch":0,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":1,"mid":1,"late":3},"split_aptitude":1,"special_tags":[]},{"hero_id":41,"ja":"ガトートカチャ","en":"Gatotkaca","role":"Tank, Fighter","lane":"Roam, Exp Lane","traits":{"single_target":1,"aoe":2,"poke":0,"objective":0,"wave_clear":1,"initiate":3,"catch":1,"peel":1,"cc":3,"frontline":3,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":42,"ja":"ハーリー","en":"Harley","role":"Assassin, Mage","lane":"Jungle, Mid Lane","traits":{"single_target":3,"aoe":1,"poke":2,"objective":1,"wave_clear":1,"initiate":1,"catch":1,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":3,"mid":2,"late":1},"split_aptitude":0,"special_tags":[]},{"hero_id":43,"ja":"エレシル","en":"Irithel","role":"Marksman","lane":"Gold Lane","traits":{"single_target":3,"aoe":2,"poke":0,"objective":3,"wave_clear":3,"initiate":0,"catch":0,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":1,"mid":2,"late":3},"split_aptitude":1,"special_tags":[]},{"hero_id":44,"ja":"ガレック","en":"Grock","role":"Tank, Fighter","lane":"Roam","traits":{"single_target":1,"aoe":1,"poke":0,"objective":1,"wave_clear":1,"initiate":3,"catch":1,"peel":2,"cc":3,"frontline":3,"sustain":0},"timing":{"early":3,"mid":3,"late":2},"split_aptitude":0,"special_tags":["地形生成"]},{"hero_id":45,"ja":"アルゴス","en":"Argus","role":"Fighter","lane":"Exp Lane","traits":{"single_target":3,"aoe":1,"poke":0,"objective":3,"wave_clear":1,"initiate":1,"catch":1,"peel":0,"cc":1,"frontline":1,"sustain":0},"timing":{"early":1,"mid":2,"late":3},"split_aptitude":3,"special_tags":[]},{"hero_id":46,"ja":"オデット","en":"Odette","role":"Mage","lane":"Mid Lane","traits":{"single_target":1,"aoe":3,"poke":1,"objective":1,"wave_clear":2,"initiate":0,"catch":1,"peel":1,"cc":1,"frontline":0,"sustain":0},"timing":{"early":1,"mid":3,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":47,"ja":"ランスロット","en":"Lancelot","role":"Assassin","lane":"Jungle","traits":{"single_target":3,"aoe":2,"poke":0,"objective":1,"wave_clear":1,"initiate":1,"catch":1,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":3,"mid":3,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":48,"ja":"ディガー","en":"Diggie","role":"Support","lane":"Roam","traits":{"single_target":0,"aoe":1,"poke":2,"objective":0,"wave_clear":1,"initiate":0,"catch":1,"peel":3,"cc":1,"frontline":0,"sustain":1},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":["味方CC解除"]},{"hero_id":49,"ja":"ヒロス","en":"Hylos","role":"Tank","lane":"Roam","traits":{"single_target":1,"aoe":1,"poke":0,"objective":1,"wave_clear":1,"initiate":2,"catch":1,"peel":2,"cc":2,"frontline":3,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":50,"ja":"ザスク","en":"Zhask","role":"Mage","lane":"Mid Lane","traits":{"single_target":2,"aoe":3,"poke":1,"objective":2,"wave_clear":3,"initiate":0,"catch":1,"peel":0,"cc":1,"frontline":0,"sustain":0},"timing":{"early":2,"mid":3,"late":3},"split_aptitude":1,"special_tags":[]},{"hero_id":51,"ja":"ハカート","en":"Helcurt","role":"Assassin","lane":"Jungle, Roam","traits":{"single_target":3,"aoe":1,"poke":0,"objective":2,"wave_clear":1,"initiate":3,"catch":3,"peel":0,"cc":1,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":2,"special_tags":["視界制限"]},{"hero_id":52,"ja":"ファーサ","en":"Pharsa","role":"Mage","lane":"Mid Lane","traits":{"single_target":2,"aoe":3,"poke":3,"objective":1,"wave_clear":3,"initiate":0,"catch":0,"peel":0,"cc":1,"frontline":0,"sustain":0},"timing":{"early":2,"mid":3,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":53,"ja":"ラズリー","en":"Lesley","role":"Marksman, Assassin","lane":"Gold Lane","traits":{"single_target":3,"aoe":1,"poke":3,"objective":1,"wave_clear":1,"initiate":0,"catch":1,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":1,"mid":1,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":54,"ja":"メタルヘッド","en":"Jawhead","role":"Fighter","lane":"Exp Lane, Roam","traits":{"single_target":2,"aoe":1,"poke":0,"objective":1,"wave_clear":1,"initiate":2,"catch":3,"peel":1,"cc":2,"frontline":2,"sustain":0},"timing":{"early":3,"mid":2,"late":1},"split_aptitude":0,"special_tags":[]},{"hero_id":55,"ja":"アンジェラ","en":"Angela","role":"Support","lane":"Roam","traits":{"single_target":0,"aoe":1,"poke":1,"objective":0,"wave_clear":1,"initiate":1,"catch":1,"peel":3,"cc":1,"frontline":0,"sustain":2},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":["グローバル合流"]},{"hero_id":56,"ja":"ゴセン","en":"Gusion","role":"Assassin","lane":"Jungle, Mid Lane","traits":{"single_target":3,"aoe":1,"poke":1,"objective":1,"wave_clear":1,"initiate":1,"catch":1,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":3,"mid":3,"late":1},"split_aptitude":0,"special_tags":[]},{"hero_id":57,"ja":"ヴァリル","en":"Valir","role":"Mage","lane":"Mid Lane","traits":{"single_target":1,"aoe":3,"poke":1,"objective":1,"wave_clear":3,"initiate":0,"catch":0,"peel":2,"cc":2,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":58,"ja":"マーティス","en":"Martis","role":"Fighter","lane":"Jungle, Exp Lane","traits":{"single_target":2,"aoe":2,"poke":0,"objective":2,"wave_clear":1,"initiate":2,"catch":1,"peel":1,"cc":2,"frontline":2,"sustain":0},"timing":{"early":3,"mid":2,"late":1},"split_aptitude":1,"special_tags":[]},{"hero_id":59,"ja":"ウラノス","en":"Uranus","role":"Tank","lane":"Exp Lane","traits":{"single_target":1,"aoe":1,"poke":0,"objective":1,"wave_clear":2,"initiate":1,"catch":0,"peel":1,"cc":0,"frontline":3,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":60,"ja":"ハナビ","en":"Hanabi","role":"Marksman","lane":"Gold Lane","traits":{"single_target":1,"aoe":3,"poke":0,"objective":2,"wave_clear":3,"initiate":0,"catch":0,"peel":0,"cc":2,"frontline":0,"sustain":0},"timing":{"early":1,"mid":2,"late":3},"split_aptitude":1,"special_tags":[]},{"hero_id":61,"ja":"嫦娥","en":"Chang'e","role":"Mage","lane":"Mid Lane","traits":{"single_target":2,"aoe":3,"poke":3,"objective":1,"wave_clear":3,"initiate":0,"catch":0,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":62,"ja":"カチャ","en":"Kaja","role":"Support","lane":"Roam","traits":{"single_target":1,"aoe":1,"poke":1,"objective":0,"wave_clear":1,"initiate":3,"catch":3,"peel":1,"cc":3,"frontline":2,"sustain":0},"timing":{"early":3,"mid":2,"late":1},"split_aptitude":0,"special_tags":[]},{"hero_id":63,"ja":"セリナ","en":"Selena","role":"Assassin, Mage","lane":"Mid Lane","traits":{"single_target":2,"aoe":1,"poke":2,"objective":1,"wave_clear":1,"initiate":2,"catch":3,"peel":0,"cc":2,"frontline":0,"sustain":0},"timing":{"early":3,"mid":2,"late":1},"split_aptitude":0,"special_tags":["視界確保"]},{"hero_id":64,"ja":"アルダス","en":"Aldous","role":"Fighter","lane":"Exp Lane","traits":{"single_target":2,"aoe":1,"poke":0,"objective":2,"wave_clear":1,"initiate":2,"catch":2,"peel":0,"cc":1,"frontline":2,"sustain":0},"timing":{"early":1,"mid":2,"late":2},"split_aptitude":3,"special_tags":["視界確保","グローバル合流"]},{"hero_id":65,"ja":"クラウド","en":"Claude","role":"Marksman","lane":"Gold Lane","traits":{"single_target":3,"aoe":3,"poke":0,"objective":3,"wave_clear":3,"initiate":0,"catch":0,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":1,"mid":1,"late":3},"split_aptitude":1,"special_tags":[]},{"hero_id":66,"ja":"ヴェル","en":"Vale","role":"Mage","lane":"Mid Lane","traits":{"single_target":1,"aoe":2,"poke":2,"objective":1,"wave_clear":3,"initiate":1,"catch":0,"peel":1,"cc":2,"frontline":0,"sustain":0},"timing":{"early":1,"mid":1,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":67,"ja":"レオモルド","en":"Leomord","role":"Fighter","lane":"Jungle","traits":{"single_target":2,"aoe":2,"poke":0,"objective":1,"wave_clear":1,"initiate":2,"catch":1,"peel":0,"cc":1,"frontline":2,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":68,"ja":"星夢","en":"Lunox","role":"Mage","lane":"Mid Lane","traits":{"single_target":2,"aoe":1,"poke":1,"objective":2,"wave_clear":2,"initiate":0,"catch":0,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":2,"mid":3,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":69,"ja":"半蔵","en":"Hanzo","role":"Assassin","lane":"Jungle","traits":{"single_target":2,"aoe":1,"poke":2,"objective":2,"wave_clear":1,"initiate":1,"catch":1,"peel":0,"cc":1,"frontline":0,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":2,"special_tags":[]},{"hero_id":70,"ja":"ベレリック","en":"Belerick","role":"Tank","lane":"Roam","traits":{"single_target":1,"aoe":1,"poke":0,"objective":0,"wave_clear":1,"initiate":2,"catch":1,"peel":3,"cc":2,"frontline":3,"sustain":1},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":71,"ja":"ジミー","en":"Kimmy","role":"Marksman, Mage","lane":"Mid Lane, Gold Lane","traits":{"single_target":2,"aoe":1,"poke":3,"objective":2,"wave_clear":2,"initiate":0,"catch":0,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":72,"ja":"デームス","en":"Thamuz","role":"Fighter","lane":"Exp Lane, Jungle","traits":{"single_target":2,"aoe":1,"poke":0,"objective":2,"wave_clear":1,"initiate":1,"catch":0,"peel":0,"cc":1,"frontline":3,"sustain":0},"timing":{"early":3,"mid":2,"late":2},"split_aptitude":2,"special_tags":[]},{"hero_id":73,"ja":"ハリス","en":"Harith","role":"Mage","lane":"Gold Lane","traits":{"single_target":2,"aoe":3,"poke":1,"objective":2,"wave_clear":3,"initiate":0,"catch":0,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":1,"mid":2,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":74,"ja":"マイシータール","en":"Minsitthar","role":"Fighter","lane":"Exp Lane","traits":{"single_target":1,"aoe":1,"poke":0,"objective":1,"wave_clear":1,"initiate":2,"catch":2,"peel":1,"cc":3,"frontline":2,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":["ダッシュ妨害"]},{"hero_id":75,"ja":"カティタ","en":"Kadita","role":"Mage, Assassin","lane":"Mid Lane","traits":{"single_target":2,"aoe":2,"poke":0,"objective":1,"wave_clear":2,"initiate":2,"catch":1,"peel":0,"cc":1,"frontline":0,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":76,"ja":"ファラミス","en":"Faramis","role":"Support, Mage","lane":"Mid Lane, Roam","traits":{"single_target":1,"aoe":2,"poke":1,"objective":1,"wave_clear":2,"initiate":1,"catch":1,"peel":1,"cc":1,"frontline":0,"sustain":2},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":77,"ja":"バターン","en":"Badang","role":"Fighter","lane":"Roam, Exp Lane","traits":{"single_target":2,"aoe":2,"poke":0,"objective":1,"wave_clear":1,"initiate":2,"catch":2,"peel":1,"cc":3,"frontline":2,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":78,"ja":"クッフラー","en":"Khufra","role":"Tank","lane":"Roam","traits":{"single_target":1,"aoe":1,"poke":0,"objective":0,"wave_clear":1,"initiate":3,"catch":1,"peel":2,"cc":3,"frontline":3,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":["ダッシュ妨害"]},{"hero_id":79,"ja":"グレンジャー","en":"Granger","role":"Marksman","lane":"Gold Lane","traits":{"single_target":3,"aoe":1,"poke":2,"objective":2,"wave_clear":2,"initiate":0,"catch":0,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":2,"mid":3,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":80,"ja":"グィネヴィア","en":"Guinevere","role":"Fighter","lane":"Exp Lane","traits":{"single_target":2,"aoe":3,"poke":0,"objective":1,"wave_clear":2,"initiate":3,"catch":0,"peel":0,"cc":3,"frontline":2,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":81,"ja":"エスメラルダ","en":"Esmeralda","role":"Tank, Mage","lane":"Exp Lane","traits":{"single_target":1,"aoe":1,"poke":0,"objective":1,"wave_clear":2,"initiate":1,"catch":1,"peel":0,"cc":1,"frontline":3,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":82,"ja":"ディスラー","en":"Terizla","role":"Fighter, Tank","lane":"Exp Lane","traits":{"single_target":1,"aoe":2,"poke":0,"objective":1,"wave_clear":2,"initiate":2,"catch":1,"peel":0,"cc":2,"frontline":3,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":83,"ja":"エックス","en":"X.Borg","role":"Fighter","lane":"Exp Lane","traits":{"single_target":1,"aoe":3,"poke":1,"objective":1,"wave_clear":3,"initiate":1,"catch":0,"peel":0,"cc":1,"frontline":2,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":84,"ja":"リン","en":"Ling","role":"Assassin","lane":"Jungle","traits":{"single_target":3,"aoe":1,"poke":0,"objective":2,"wave_clear":1,"initiate":1,"catch":1,"peel":0,"cc":1,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":3,"special_tags":[]},{"hero_id":85,"ja":"ディアス","en":"Dyrroth","role":"Fighter","lane":"Exp Lane, Jungle","traits":{"single_target":2,"aoe":1,"poke":0,"objective":1,"wave_clear":1,"initiate":1,"catch":1,"peel":0,"cc":1,"frontline":2,"sustain":0},"timing":{"early":3,"mid":2,"late":1},"split_aptitude":1,"special_tags":[]},{"hero_id":86,"ja":"リリア","en":"Lylia","role":"Mage","lane":"Mid Lane","traits":{"single_target":2,"aoe":3,"poke":1,"objective":1,"wave_clear":3,"initiate":0,"catch":0,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":2,"mid":3,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":87,"ja":"玄覇","en":"Baxia","role":"Tank","lane":"Jungle, Roam","traits":{"single_target":1,"aoe":1,"poke":0,"objective":1,"wave_clear":2,"initiate":3,"catch":1,"peel":1,"cc":1,"frontline":3,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":88,"ja":"マーシャ","en":"Masha","role":"Fighter, Tank","lane":"Exp Lane","traits":{"single_target":3,"aoe":0,"poke":0,"objective":3,"wave_clear":1,"initiate":3,"catch":1,"peel":0,"cc":1,"frontline":2,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":3,"special_tags":[]},{"hero_id":89,"ja":"琥珀","en":"Wanwan","role":"Marksman","lane":"Gold Lane","traits":{"single_target":3,"aoe":1,"poke":1,"objective":2,"wave_clear":2,"initiate":0,"catch":0,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":1,"mid":3,"late":3},"split_aptitude":1,"special_tags":[]},{"hero_id":90,"ja":"シルバンナ","en":"Silvanna","role":"Fighter","lane":"Exp Lane","traits":{"single_target":2,"aoe":1,"poke":0,"objective":1,"wave_clear":1,"initiate":2,"catch":2,"peel":1,"cc":2,"frontline":2,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":91,"ja":"セシリオン","en":"Cecilion","role":"Mage","lane":"Mid Lane","traits":{"single_target":2,"aoe":3,"poke":3,"objective":2,"wave_clear":3,"initiate":0,"catch":1,"peel":1,"cc":1,"frontline":0,"sustain":0},"timing":{"early":1,"mid":2,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":92,"ja":"カーミラ","en":"Carmilla","role":"Support, Tank","lane":"Roam","traits":{"single_target":1,"aoe":1,"poke":0,"objective":0,"wave_clear":1,"initiate":3,"catch":1,"peel":1,"cc":2,"frontline":2,"sustain":1},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":93,"ja":"アテラス","en":"Atlas","role":"Tank","lane":"Roam","traits":{"single_target":1,"aoe":1,"poke":0,"objective":0,"wave_clear":1,"initiate":3,"catch":2,"peel":1,"cc":3,"frontline":3,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":94,"ja":"ボボル＆クバ","en":"Popol and Kupa","role":"Marksman","lane":"Jungle, Gold Lane","traits":{"single_target":2,"aoe":1,"poke":1,"objective":2,"wave_clear":2,"initiate":1,"catch":1,"peel":1,"cc":2,"frontline":0,"sustain":0},"timing":{"early":3,"mid":2,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":95,"ja":"ゾン","en":"Yu Zhong","role":"Fighter","lane":"Exp Lane","traits":{"single_target":2,"aoe":2,"poke":0,"objective":1,"wave_clear":1,"initiate":2,"catch":0,"peel":0,"cc":2,"frontline":3,"sustain":0},"timing":{"early":2,"mid":3,"late":3},"split_aptitude":1,"special_tags":[]},{"hero_id":96,"ja":"ローイー","en":"Luo Yi","role":"Mage","lane":"Mid Lane","traits":{"single_target":1,"aoe":3,"poke":1,"objective":1,"wave_clear":3,"initiate":1,"catch":0,"peel":1,"cc":2,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":["グローバル合流","味方移動支援"]},{"hero_id":97,"ja":"ベラ","en":"Benedetta","role":"Assassin, Fighter","lane":"Exp Lane","traits":{"single_target":1,"aoe":2,"poke":0,"objective":1,"wave_clear":1,"initiate":1,"catch":1,"peel":0,"cc":1,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":3,"special_tags":[]},{"hero_id":98,"ja":"カレード","en":"Khaleed","role":"Fighter","lane":"Roam, Exp Lane","traits":{"single_target":2,"aoe":2,"poke":0,"objective":1,"wave_clear":2,"initiate":2,"catch":1,"peel":1,"cc":2,"frontline":3,"sustain":0},"timing":{"early":3,"mid":2,"late":1},"split_aptitude":1,"special_tags":[]},{"hero_id":99,"ja":"バラッツ","en":"Barats","role":"Tank, Fighter","lane":"Exp Lane","traits":{"single_target":2,"aoe":2,"poke":0,"objective":1,"wave_clear":2,"initiate":2,"catch":2,"peel":1,"cc":2,"frontline":3,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":100,"ja":"ブロディ","en":"Brody","role":"Marksman","lane":"Gold Lane","traits":{"single_target":3,"aoe":2,"poke":1,"objective":2,"wave_clear":2,"initiate":0,"catch":0,"peel":1,"cc":1,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":101,"ja":"イヴ","en":"Yve","role":"Mage","lane":"Mid Lane","traits":{"single_target":1,"aoe":3,"poke":3,"objective":1,"wave_clear":3,"initiate":0,"catch":0,"peel":1,"cc":0,"frontline":0,"sustain":0},"timing":{"early":2,"mid":3,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":102,"ja":"マチルダ","en":"Mathilda","role":"Support, Assassin","lane":"Roam","traits":{"single_target":1,"aoe":1,"poke":1,"objective":0,"wave_clear":1,"initiate":2,"catch":2,"peel":3,"cc":1,"frontline":0,"sustain":2},"timing":{"early":3,"mid":2,"late":1},"split_aptitude":0,"special_tags":["味方移動支援"]},{"hero_id":103,"ja":"パキート","en":"Paquito","role":"Fighter, Assassin","lane":"Exp Lane, Jungle","traits":{"single_target":2,"aoe":1,"poke":0,"objective":1,"wave_clear":1,"initiate":2,"catch":1,"peel":1,"cc":2,"frontline":2,"sustain":0},"timing":{"early":3,"mid":3,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":104,"ja":"グルー","en":"Gloo","role":"Tank","lane":"Roam, Exp Lane","traits":{"single_target":1,"aoe":1,"poke":0,"objective":0,"wave_clear":1,"initiate":2,"catch":1,"peel":1,"cc":1,"frontline":3,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":105,"ja":"ビアトリクス","en":"Beatrix","role":"Marksman","lane":"Gold Lane","traits":{"single_target":3,"aoe":3,"poke":2,"objective":3,"wave_clear":3,"initiate":0,"catch":0,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":2,"mid":3,"late":3},"split_aptitude":1,"special_tags":[]},{"hero_id":106,"ja":"フォヴィウス","en":"Phoveus","role":"Fighter","lane":"Exp Lane","traits":{"single_target":2,"aoe":2,"poke":0,"objective":1,"wave_clear":1,"initiate":2,"catch":0,"peel":0,"cc":1,"frontline":2,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":107,"ja":"ニュート","en":"Natan","role":"Marksman","lane":"Gold Lane","traits":{"single_target":3,"aoe":2,"poke":1,"objective":2,"wave_clear":2,"initiate":0,"catch":0,"peel":0,"cc":1,"frontline":0,"sustain":0},"timing":{"early":1,"mid":1,"late":3},"split_aptitude":1,"special_tags":[]},{"hero_id":108,"ja":"アウルス","en":"Aulus","role":"Fighter","lane":"Jungle, Exp Lane","traits":{"single_target":3,"aoe":2,"poke":0,"objective":2,"wave_clear":1,"initiate":1,"catch":0,"peel":0,"cc":1,"frontline":2,"sustain":0},"timing":{"early":1,"mid":2,"late":3},"split_aptitude":1,"special_tags":[]},{"hero_id":109,"ja":"アモン","en":"Aamon","role":"Assassin","lane":"Jungle","traits":{"single_target":2,"aoe":1,"poke":1,"objective":1,"wave_clear":1,"initiate":1,"catch":1,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":110,"ja":"バレンティナ","en":"Valentina","role":"Mage","lane":"Mid Lane","traits":{"single_target":2,"aoe":2,"poke":1,"objective":1,"wave_clear":2,"initiate":1,"catch":1,"peel":1,"cc":1,"frontline":0,"sustain":0},"timing":{"early":2,"mid":3,"late":3},"split_aptitude":0,"special_tags":["ウルトコピー"]},{"hero_id":111,"ja":"イーディス","en":"Edith","role":"Tank, Marksman","lane":"Exp Lane","traits":{"single_target":1,"aoe":2,"poke":0,"objective":2,"wave_clear":2,"initiate":2,"catch":1,"peel":1,"cc":2,"frontline":3,"sustain":0},"timing":{"early":2,"mid":3,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":112,"ja":"フローラ","en":"Floryn","role":"Support","lane":"Roam","traits":{"single_target":0,"aoe":1,"poke":1,"objective":0,"wave_clear":1,"initiate":0,"catch":1,"peel":3,"cc":1,"frontline":0,"sustain":3},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":113,"ja":"イン","en":"Yin","role":"Fighter, Assassin","lane":"Jungle, Exp Lane","traits":{"single_target":2,"aoe":1,"poke":0,"objective":1,"wave_clear":1,"initiate":2,"catch":3,"peel":0,"cc":2,"frontline":1,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":1,"special_tags":["隔離"]},{"hero_id":114,"ja":"メリッサ","en":"Melissa","role":"Marksman","lane":"Gold Lane","traits":{"single_target":3,"aoe":2,"poke":0,"objective":3,"wave_clear":2,"initiate":0,"catch":0,"peel":1,"cc":0,"frontline":0,"sustain":0},"timing":{"early":1,"mid":2,"late":3},"split_aptitude":1,"special_tags":[]},{"hero_id":115,"ja":"ザビエル","en":"Xavier","role":"Mage","lane":"Mid Lane","traits":{"single_target":2,"aoe":3,"poke":3,"objective":2,"wave_clear":3,"initiate":0,"catch":1,"peel":0,"cc":1,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":116,"ja":"ジュリアン","en":"Julian","role":"Assassin, Fighter","lane":"Jungle, Exp Lane","traits":{"single_target":2,"aoe":1,"poke":0,"objective":2,"wave_clear":1,"initiate":2,"catch":1,"peel":0,"cc":2,"frontline":1,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":117,"ja":"フレッドリン","en":"Fredrinn","role":"Tank, Fighter","lane":"Jungle","traits":{"single_target":1,"aoe":1,"poke":0,"objective":2,"wave_clear":2,"initiate":2,"catch":1,"peel":1,"cc":2,"frontline":3,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":118,"ja":"ジョイ","en":"Joy","role":"Assassin","lane":"Jungle","traits":{"single_target":2,"aoe":2,"poke":0,"objective":1,"wave_clear":2,"initiate":1,"catch":1,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":119,"ja":"ノヴァリア","en":"Novaria","role":"Mage","lane":"Mid Lane","traits":{"single_target":2,"aoe":2,"poke":3,"objective":1,"wave_clear":2,"initiate":0,"catch":1,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":3},"split_aptitude":0,"special_tags":["視界確保"]},{"hero_id":120,"ja":"アーロット","en":"Arlott","role":"Fighter, Assassin","lane":"Exp Lane","traits":{"single_target":2,"aoe":2,"poke":0,"objective":1,"wave_clear":1,"initiate":2,"catch":1,"peel":1,"cc":2,"frontline":2,"sustain":0},"timing":{"early":3,"mid":3,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":121,"ja":"イクシア","en":"Ixia","role":"Marksman","lane":"Gold Lane","traits":{"single_target":3,"aoe":3,"poke":2,"objective":3,"wave_clear":3,"initiate":0,"catch":0,"peel":1,"cc":1,"frontline":0,"sustain":0},"timing":{"early":1,"mid":3,"late":3},"split_aptitude":1,"special_tags":[]},{"hero_id":122,"ja":"ノーラン","en":"Nolan","role":"Assassin","lane":"Jungle","traits":{"single_target":3,"aoe":1,"poke":0,"objective":2,"wave_clear":1,"initiate":1,"catch":1,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":3,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":123,"ja":"シーシー","en":"Cici","role":"Fighter","lane":"Exp Lane","traits":{"single_target":2,"aoe":1,"poke":1,"objective":1,"wave_clear":2,"initiate":0,"catch":0,"peel":0,"cc":0,"frontline":1,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":124,"ja":"チップ","en":"Chip","role":"Support, Tank","lane":"Roam","traits":{"single_target":0,"aoe":1,"poke":1,"objective":0,"wave_clear":1,"initiate":3,"catch":1,"peel":2,"cc":2,"frontline":2,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":["グローバル合流","味方移動支援"]},{"hero_id":125,"ja":"燭心","en":"Zhuxin","role":"Mage","lane":"Mid Lane","traits":{"single_target":1,"aoe":1,"poke":1,"objective":1,"wave_clear":3,"initiate":1,"catch":0,"peel":1,"cc":3,"frontline":0,"sustain":0},"timing":{"early":2,"mid":3,"late":3},"split_aptitude":0,"special_tags":[]},{"hero_id":126,"ja":"粛遊","en":"Suyou","role":"Assassin, Fighter","lane":"Jungle","traits":{"single_target":2,"aoe":1,"poke":0,"objective":1,"wave_clear":1,"initiate":2,"catch":2,"peel":0,"cc":1,"frontline":1,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":127,"ja":"ルーカス","en":"Lukas","role":"Fighter","lane":"Exp Lane, Jungle","traits":{"single_target":2,"aoe":1,"poke":0,"objective":1,"wave_clear":1,"initiate":2,"catch":1,"peel":0,"cc":3,"frontline":3,"sustain":0},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":1,"special_tags":[]},{"hero_id":128,"ja":"カレア","en":"Kalea","role":"Support, Fighter","lane":"Roam","traits":{"single_target":1,"aoe":1,"poke":0,"objective":0,"wave_clear":1,"initiate":3,"catch":2,"peel":1,"cc":2,"frontline":2,"sustain":2},"timing":{"early":2,"mid":3,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":129,"ja":"則天","en":"Zetian","role":"Mage","lane":"Mid Lane","traits":{"single_target":1,"aoe":3,"poke":2,"objective":1,"wave_clear":3,"initiate":1,"catch":0,"peel":1,"cc":3,"frontline":0,"sustain":0},"timing":{"early":2,"mid":2,"late":3},"split_aptitude":0,"special_tags":["視界確保"]},{"hero_id":130,"ja":"アイーダ","en":"Obsidia","role":"Marksman","lane":"Gold Lane","traits":{"single_target":3,"aoe":1,"poke":1,"objective":2,"wave_clear":2,"initiate":0,"catch":1,"peel":0,"cc":1,"frontline":0,"sustain":0},"timing":{"early":1,"mid":1,"late":3},"split_aptitude":1,"special_tags":[]},{"hero_id":131,"ja":"ソラ","en":"Sora","role":"Fighter, Assassin","lane":"Exp Lane","traits":{"single_target":2,"aoe":2,"poke":0,"objective":1,"wave_clear":1,"initiate":2,"catch":1,"peel":0,"cc":3,"frontline":2,"sustain":0},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":132,"ja":"マルセル","en":"Marcel","role":"Support","lane":"Roam","traits":{"single_target":0,"aoe":1,"poke":0,"objective":0,"wave_clear":1,"initiate":2,"catch":1,"peel":3,"cc":2,"frontline":1,"sustain":2},"timing":{"early":2,"mid":2,"late":2},"split_aptitude":0,"special_tags":[]},{"hero_id":133,"ja":"ヒララ","en":"Hirara","role":"Assassin","lane":"Jungle","traits":{"single_target":3,"aoe":1,"poke":0,"objective":2,"wave_clear":1,"initiate":1,"catch":2,"peel":0,"cc":0,"frontline":0,"sustain":0},"timing":{"early":3,"mid":2,"late":1},"split_aptitude":1,"special_tags":[]},{"hero_id":134,"ja":"ドリー","en":"Dori","role":"Mage","lane":"Mid Lane","traits":{"single_target":2,"aoe":3,"poke":3,"objective":1,"wave_clear":3,"initiate":1,"catch":1,"peel":1,"cc":2,"frontline":0,"sustain":0},"timing":{"early":3,"mid":3,"late":2},"split_aptitude":0,"special_tags":[]}];
@@ -486,7 +557,7 @@ function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
 function candidates(ally, enemy){
   if (ally.length>=5) return [];
   var picked = {};
-  allyIds.concat(enemyIds).forEach(function(id){ picked[id]=true; });
+  allyIds.concat(enemyIds, slots.aban, slots.eban).forEach(function(id){ if (id) picked[id]=true; });
   var base = evaluate(ally), enemyEvals = enemy.length ? evaluate(enemy) : null;
   var baseMatchup = enemyEvals ? matchupValue(base, enemyEvals) : null;
   return HEROES.filter(function(h){ return !picked[h.hero_id]; }).map(function(h){
@@ -498,18 +569,26 @@ function candidates(ally, enemy){
       n.required.forEach(function(r,j){ if (b.required[j].value<0.9 && r.value>=0.9) filled.push(n.ja+":"+r.label); });
     });
     var mg = enemyEvals ? matchupValue(next, enemyEvals)-baseMatchup : null;
+    // 特性スコアは従来のおすすめ順位の指標そのもの。相性スコアと分けて表示し、
+    // 合計スコア = 特性スコア + 相性スコア で並び替えにも使う。
+    var traitScore = established.length*30 + conditional.length*10 + gain + (mg||0)*15;
     return {hero:h, established:established, conditional:conditional, filled:filled, gain:gain, mg:mg,
-      rank: established.length*30 + conditional.length*10 + gain + (mg||0)*15};
-  }).sort(function(a,b){return b.rank-a.rank;}).slice(0,30);
+      traitScore:traitScore, rank:traitScore};
+  }).sort(function(a,b){return b.rank-a.rank;});
+  // 上位の切り取りは renderRecs 側（並び順・レーン絞込みの後）で行うため、ここでは全件返す。
 }
 
 /* ---------- 画面状態と表示用定数（ドラフトピックツール準拠） ---------- */
 // slots はヒーローidか null の配列（各5枠）。active は選択中スロットで、
 // 次に一覧カードをタップしたときの配置先。全部埋まれば null になり、
 // その状態で一覧をタップすると詳細が開く。
-var slots = { ally: [null, null, null, null, null], enemy: [null, null, null, null, null] };
+var slots = { ally: [null, null, null, null, null], enemy: [null, null, null, null, null],
+              aban: [null, null, null, null, null], eban: [null, null, null, null, null] };
+var ZONES = ["ally", "enemy", "aban", "eban"];
 var active = { zone: "ally", i: 0 };
-var roleFilter = "", sortMode = "name", recLane = "", detailId = null;
+var roleFilter = "", sortMode = "name", recLane = "", recSort = "total", detailId = null;
+// 相性データの統計条件（勝率補正・おすすめBAN・一覧の勝率表示に使う）。初期値はドラフトピックツールと同じ ALL・過去7日。
+var statRank = "ALL", statTf = 7;
 var LANE_JP = { "Exp Lane": "EXP", "Jungle": "ジャングル", "Mid Lane": "ミッド", "Gold Lane": "ゴールド", "Roam": "ローム" };
 var SLOT_LANES = ["Exp Lane", "Jungle", "Mid Lane", "Gold Lane", "Roam"];
 var TRAIT_LABELS = [["single_target","単体火力"],["aoe","範囲火力"],["poke","ポーク"],["objective","オブジェクト"],["wave_clear","ウェーブ処理"],["initiate","イニシエート"],["catch","キャッチ"],["peel","ピール"],["cc","CC"],["frontline","前衛"],["sustain","継戦"]];
@@ -521,8 +600,10 @@ function icon(h){ return (window.MLBB_ICONS && window.MLBB_ICONS[h.hero_id]) || 
 function laneJp(l){ return l.split(", ").map(function(x){ return LANE_JP[x] || x; }).join(" / "); }
 function nameHtml(h){ return '<span class="name-pair">' + esc(h.ja) + ' <span class="en-sub">' + esc(h.en) + "</span></span>"; }
 function placedZone(id){
-  var i = slots.ally.indexOf(id); if (i >= 0) return { zone: "ally", i: i };
-  i = slots.enemy.indexOf(id); if (i >= 0) return { zone: "enemy", i: i };
+  for (var z = 0; z < ZONES.length; z++){
+    var i = slots[ZONES[z]].indexOf(id);
+    if (i >= 0) return { zone: ZONES[z], i: i };
+  }
   return null;
 }
 function syncIds(){
@@ -539,7 +620,11 @@ function timingText(t){
 function renderControls(){
   var el = $("activeLabel");
   if (!active){ el.textContent = "なし（タップで詳細）"; el.className = "active-label"; return; }
-  el.textContent = (active.zone === "ally" ? "味方" : "敵") + "・" + LANE_JP[SLOT_LANES[active.i]] + "枠";
+  if (active.zone === "aban" || active.zone === "eban"){
+    el.textContent = (active.zone === "aban" ? "味方" : "敵") + "BAN・" + (active.i + 1) + "枠";
+  } else {
+    el.textContent = (active.zone === "ally" ? "味方" : "敵") + "・" + LANE_JP[SLOT_LANES[active.i]] + "枠";
+  }
   el.className = "active-label " + active.zone;
 }
 function slotHtml(zone, i){
@@ -551,12 +636,24 @@ function slotHtml(zone, i){
   var h = byId(id);
   return '<div class="slot filled' + act + '" role="button" tabindex="0" data-zone="' + zone + '" data-i="' + i + '" aria-label="' + esc(h.ja) + '（' + esc(h.en) + '）"><img src="' + icon(h) + '" alt="" loading="lazy" /><span class="slot-x" data-clear="1" role="button" aria-label="外す">✕</span><span class="slot-name">' + esc(h.ja) + '</span><span class="slot-en">' + esc(h.en) + "</span></div>";
 }
+function bslotHtml(zone, i){
+  var id = slots[zone][i];
+  var act = active && active.zone === zone && active.i === i ? " active" : "";
+  if (!id){
+    return '<button type="button" class="bslot' + act + '" data-zone="' + zone + '" data-i="' + i + '" aria-label="空きBANスロット">+</button>';
+  }
+  var h = byId(id);
+  return '<div class="bslot filled' + act + '" role="button" tabindex="0" data-zone="' + zone + '" data-i="' + i + '" aria-label="BAN ' + esc(h.ja) + '（' + esc(h.en) + '）"><img src="' + icon(h) + '" alt="" loading="lazy" /><span class="slash"></span><span class="slot-x" data-clear="1" role="button" aria-label="外す">✕</span></div>';
+}
 function teamHtml(zone, label, t){
   var html = '<div class="team ' + zone + '"><div class="team-head"><span class="dot"></span><h3>' + label + "</h3>" +
     (t.length ? '<span class="avg">E/M/L実効値 <b class="num">' + timingText(t).replace(/^E | \/ M | \/ L /g, function(m){ return m === "E " ? "" : " / "; }) + "</b></span>" : "") + "</div>";
   html += '<div class="slots">';
   for (var i = 0; i < 5; i++) html += slotHtml(zone, i);
-  return html + "</div></div>";
+  html += '</div><div class="ban-row"><span class="ban-label">BAN</span><div class="ban-slots">';
+  var bz = zone === "ally" ? "aban" : "eban";
+  for (var j = 0; j < 5; j++) html += bslotHtml(bz, j);
+  return html + "</div></div></div>";
 }
 function renderBoard(){
   $("board").innerHTML = teamHtml("ally", "味方チーム", team(allyIds)) +
@@ -600,15 +697,236 @@ function renderTactics(ally, enemy, allyEvals, enemyEvals){
   $("enemyPanel").innerHTML = tacticPanelHtml("enemy", enemy, enemyEvals);
 }
 
+/* ---------- 相性データ（ドラフトピックツール統合） ---------- */
+// MATCH は相性・統計データの内部形。byId[hero_id] = { tier, fav, thr, syn, st }。
+//   fav = 有利な相手（mlbb.io weakAgainst＝そのヒーローに弱い側／獲物）
+//   thr = 苦手な相手（mlbb.io counters＝そのヒーローを脅かす側）
+//   syn = シナジー相手。いずれも [hero_id, weighted_score] のペア配列。
+//   st[ランク帯][期間の添字] = [勝率, ピック率, BAN率]
+// 初期表示は assets/data.js の内蔵スナップショットで即描画し、GitHub からの
+// ライブ取得に成功したら差し替えて再描画する（公開リンクは外部取得遮断のため
+// 内蔵データのまま）。どちらも取れなければ MATCH=null で特性側だけ表示する。
+var MATCH = null;
+
+function convertMatch(statistics, counters){
+  if (!statistics || statistics.format !== "mlbb-stats-normalized-v1" || !counters) throw new Error("bad data");
+  var RANK_ORDER = ["ALL", "Epic", "Legend", "Mythic", "Mythical Honor", "Mythical Glory+"];
+  var ranks = RANK_ORDER.filter(function(r){ return (statistics.ranks || []).indexOf(r) >= 0; });
+  (statistics.ranks || []).forEach(function(r){ if (ranks.indexOf(r) < 0) ranks.push(r); });
+  var tfs = (statistics.timeframes || []).map(function(t){
+    var m = /(\d+)/.exec(t || ""); return m ? parseInt(m[1], 10) : null;
+  }).filter(function(t){ return t !== null; }).sort(function(a, b){ return a - b; });
+  if (!ranks.length || !tfs.length) throw new Error("bad statistics");
+  // 正規化形式の各行は [ヒーローid, ランク帯の添字, 期間の添字, 勝率, ピック率, BAN率]。
+  // 添字は statistics.ranks / timeframes の並び基準なので、表示順の ranks / tfs へ写し直す。
+  var statById = {};
+  (statistics.rows || []).forEach(function(r){
+    var rank = (statistics.ranks || [])[r[1]];
+    var tfm = /(\d+)/.exec((statistics.timeframes || [])[r[2]] || "");
+    if (!rank || !tfm) return;
+    var ti = tfs.indexOf(parseInt(tfm[1], 10));
+    if (ti < 0 || ranks.indexOf(rank) < 0) return;
+    var byRank = statById[r[0]] || (statById[r[0]] = {});
+    var arr = byRank[rank] || (byRank[rank] = []);
+    arr[ti] = [r[3] || 0, r[4] || 0, r[5] || 0];
+  });
+  var idByEn = {};
+  HEROES.forEach(function(h){ idByEn[h.en] = h.hero_id; });
+  function idPairs(list){
+    return (list || []).filter(function(p){ return idByEn[p.name] != null; })
+      .map(function(p){ return [idByEn[p.name], p.score]; });
+  }
+  var byIdMap = {}, withStats = 0;
+  HEROES.forEach(function(h){
+    var c = counters[h.en] || {};
+    var st = statById[h.hero_id] || {};
+    if (statById[h.hero_id]) withStats++;
+    ranks.forEach(function(r){
+      var arr = st[r] || (st[r] = []);
+      for (var i = 0; i < tfs.length; i++) if (!arr[i]) arr[i] = [0, 0, 0];
+    });
+    // counters=脅威（苦手）/ weakAgainst=獲物（有利）の対応付けはここ1か所だけ。
+    byIdMap[h.hero_id] = { tier: c.tier || null, fav: idPairs(c.weakAgainst),
+      thr: idPairs(c.counters), syn: idPairs(c.synergies), st: st };
+  });
+  if (withStats < HEROES.length * 0.9) throw new Error("statistics incomplete");
+  return { ranks: ranks, tfs: tfs, byId: byIdMap,
+           fetchedAt: String(statistics.created_at || "").slice(0, 10), source: "embedded" };
+}
+function tfIdx(){
+  if (!MATCH) return 0;
+  var i = MATCH.tfs.indexOf(statTf);
+  return i >= 0 ? i : 0;
+}
+function statOf(h){
+  if (!MATCH || !MATCH.byId[h.hero_id]) return [0, 0, 0];
+  var byRank = MATCH.byId[h.hero_id].st[statRank];
+  return (byRank && byRank[tfIdx()]) || [0, 0, 0];
+}
+// データなし（全ゼロ）行とピック率0行の扱いはドラフトピックツールと同じ:
+// 全ゼロは「—」表示で補正・平均から除外、ピック率0は勝率だけ「—」。
+function isNoData(st){ return !st || (!(+st[0]) && !(+st[1]) && !(+st[2])); }
+function hasWin(st){ return !isNoData(st) && !!(+st[1]); }
+function fmtPct(st, idx){
+  if (isNoData(st)) return "—";
+  if (idx === 0 && !hasWin(st)) return "—";
+  return (+st[idx]).toFixed(1) + "%";
+}
+function signed1(v){ var r = Math.round(v * 10) / 10; if (r === 0) r = 0; return (r >= 0 ? "+" : "") + r.toFixed(1); }
+function tierHtml(h){
+  var t = MATCH && MATCH.byId[h.hero_id] ? MATCH.byId[h.hero_id].tier : null;
+  return t ? ' <span class="tier tier-' + t + '">' + t + "</span>" : "";
+}
+function findPair(list, id){
+  for (var i = 0; i < list.length; i++) if (list[i][0] === id) return list[i][1];
+  return 0;
+}
+// h が e に対してどれだけ有利か（正=有利）。両方向のリストを見て強い方を採用。
+function matchupPair(hId, eId){
+  if (!MATCH) return 0;
+  var H = MATCH.byId[hId], E = MATCH.byId[eId];
+  if (!H || !E) return 0;
+  var pos = Math.max(findPair(H.fav, eId), findPair(E.thr, hId));
+  var neg = Math.max(findPair(H.thr, eId), findPair(E.fav, hId));
+  return pos - neg;
+}
+// 味方同士のシナジーの生スコア。反映係数（0.6）は scoreMatch 側で掛ける。
+function synergyPair(hId, aId){
+  if (!MATCH) return 0;
+  var H = MATCH.byId[hId], A = MATCH.byId[aId];
+  if (!H || !A) return 0;
+  return Math.max(findPair(H.syn, aId), findPair(A.syn, hId));
+}
+// 候補1体の相性スコアと内訳。式・係数はドラフトピックツールの scoreCandidate と同一:
+//   合計 = 対面合計 ＋ シナジー合計×0.6 ＋ 勝率補正 ＋ 脅威消失ボーナス ＋ 脅威残存ペナルティ
+// 配置済みヒーロー（詳細シート）でも使えるよう、自分自身は味方・敵から除く。
+function scoreMatch(h){
+  if (!MATCH) return null;
+  var id = h.hero_id;
+  var enemies = enemyIds.filter(function(x){ return x !== id; });
+  var allies = allyIds.filter(function(x){ return x !== id; });
+  var vs = 0, parts = [];
+  enemies.forEach(function(e){
+    var m = matchupPair(id, e);
+    vs += m;
+    parts.push({ id: e, v: m });
+  });
+  var syn = 0;
+  allies.forEach(function(a){ syn += synergyPair(id, a); });
+  var st = statOf(h);
+  var meta = hasWin(st) ? (st[0] - 50) * 0.2 : 0;
+  // 脅威消失ボーナス／脅威残存ペナルティ（考え方・係数はドラフトピックツールと同じ）。
+  // ボーナス = min(3.0, 0.3 × max(0, 消えた一番重いカウンター − まだあり得る最大の脅威))
+  //            × (敵の残りピックスロット / 5)
+  // ペナルティ = −min(3.0, 0.3 × max(0, 残ってる一番重い脅威 − 7.0)) × (敵の残りピックスロット / 5)
+  // どちらも敵ピックが5体確定すると0になる。
+  var threatBonus = 0, threatId = null, threatSource = null;
+  var threatPenalty = 0, threatPenaltyId = null;
+  var bans = slots.aban.concat(slots.eban).filter(Boolean);
+  var thr = MATCH.byId[id] ? MATCH.byId[id].thr : [];
+  if (thr.length){
+    var removedMax = 0, remainingThreat = 0;
+    var remainingPickableThreat = 0, remainingPickableId = null;
+    thr.forEach(function(pair){
+      var tid = pair[0], v = pair[1];
+      var isBanned = bans.indexOf(tid) >= 0;
+      var isAllyPick = allies.indexOf(tid) >= 0;
+      var isEnemyPick = enemies.indexOf(tid) >= 0;
+      if (isBanned || isAllyPick){
+        if (v > removedMax){
+          removedMax = v;
+          threatId = tid;
+          threatSource = isBanned ? "ban" : "ally";
+        }
+      } else {
+        if (v > remainingThreat) remainingThreat = v;
+        if (!isEnemyPick && v > remainingPickableThreat){
+          remainingPickableThreat = v;
+          remainingPickableId = tid;
+        }
+      }
+    });
+    // 残りスロットは敵ピック総数で数える（自分が敵枠にいる詳細表示でも「敵5体確定で0」を保つ）。
+    var enemyRemaining = Math.max(0, 5 - enemyIds.length);
+    if (threatId){
+      threatBonus = Math.min(3.0, 0.3 * Math.max(0, removedMax - remainingThreat)) * (enemyRemaining / 5);
+    }
+    if (remainingPickableThreat > 7.0){
+      threatPenalty = -Math.min(3.0, 0.3 * (remainingPickableThreat - 7.0)) * (enemyRemaining / 5);
+      threatPenaltyId = remainingPickableId;
+    }
+  }
+  return { total: vs + syn * 0.6 + meta + threatBonus + threatPenalty, vs: vs, parts: parts,
+           syn: syn * 0.6, meta: meta, threatBonus: threatBonus, threatId: threatId,
+           threatSource: threatSource, threatPenalty: threatPenalty, threatPenaltyId: threatPenaltyId };
+}
+// おすすめカードとヒーロー詳細で共通の相性内訳チップ。
+function breakdownChips(m){
+  if (!m) return "";
+  var chips = m.parts.filter(function(p){ return Math.abs(p.v) >= 0.05; }).map(function(p){
+    var eh = byId(p.id);
+    return '<span class="bd-chip ' + (p.v >= 0 ? "pos" : "neg") + '"><img src="' + icon(eh) + '" alt="" />' +
+      nameHtml(eh) + " " + signed1(p.v) + "</span>";
+  }).join("");
+  if (m.threatBonus >= 0.1 && m.threatId){
+    var bh = byId(m.threatId);
+    var threatLabel = m.threatSource === "ally" ? "味方ピックで脅威消失" : "BANで脅威消失";
+    chips += '<span class="bd-chip ban"><img src="' + icon(bh) + '" alt="" />' +
+      threatLabel + " " + signed1(m.threatBonus) + "（" + nameHtml(bh) + "）</span>";
+  }
+  if (m.threatPenalty <= -0.1 && m.threatPenaltyId){
+    var ph = byId(m.threatPenaltyId);
+    chips += '<span class="bd-chip neg"><img src="' + icon(ph) + '" alt="" />' +
+      "脅威残存 " + signed1(m.threatPenalty) + "（" + nameHtml(ph) + "）</span>";
+  }
+  if (Math.abs(m.syn) >= 0.05) chips += '<span class="bd-chip pos">シナジー ' + signed1(m.syn) + "</span>";
+  if (Math.abs(m.meta) >= 0.05) chips += '<span class="bd-chip ' + (m.meta >= 0 ? "pos" : "neg") + '">勝率補正 ' + signed1(m.meta) + "</span>";
+  return chips;
+}
+// おすすめBAN描画。式はドラフトピックツールと同じ:
+// 味方全員への脅威合計 ＋ BAN率×0.15 ＋ max(0, 勝率−50)×0.1。タップで味方BANへ入れる。
+function renderBanRecs(){
+  var box = $("banRecBox");
+  if (!MATCH){ box.innerHTML = ""; return; }
+  var scored = [];
+  HEROES.forEach(function(h){
+    if (placedZone(h.hero_id)) return;
+    var threat = 0;
+    allyIds.forEach(function(a){ threat += matchupPair(h.hero_id, a); });
+    var st = statOf(h);
+    var total = threat + (isNoData(st) ? 0 : st[2] * 0.15 + (hasWin(st) ? Math.max(0, st[0] - 50) * 0.1 : 0));
+    scored.push({ hero: h, total: total, st: st });
+  });
+  scored.sort(function(a, b){ return b.total - a.total; });
+  var top = scored.slice(0, 5);
+  box.innerHTML = "<h3>おすすめBAN <span class=\"sub\">" +
+    (allyIds.length ? "味方への脅威度＋バン率" : "バン率・勝率ベース") + "・タップで味方BANに追加</span></h3>" +
+    '<div class="ban-chips">' + top.map(function(sc){
+      return '<button type="button" class="ban-chip" data-add-ban="' + sc.hero.hero_id + '"><img src="' + icon(sc.hero) +
+        '" alt="" loading="lazy" />' + nameHtml(sc.hero) +
+        '<span class="bs num">BAN率 ' + fmtPct(sc.st, 2) + "</span></button>";
+    }).join("") + "</div>";
+}
+
 /* ---------- rendering: recommendations ---------- */
 function renderRecs(ally, enemy){
   var box = $("recBox");
+  renderBanRecs();
   if (ally.length >= 5){
     box.innerHTML = '<p class="empty-note">味方5枠が埋まっています。スロットの × で外すと候補が戻ります。</p>';
     return;
   }
-  var cands = candidates(ally, enemy);
+  // 特性スコア（candidates）と相性スコア（scoreMatch）を分けて持ち、合計で並べる。
+  // 並び順は合計順／特性順／相性順を切り替えられる（recSort）。
+  var cands = candidates(ally, enemy).map(function(c){
+    c.match = scoreMatch(c.hero);
+    c.matchScore = c.match ? c.match.total : 0;
+    c.totalScore = c.traitScore + c.matchScore;
+    return c;
+  });
   if (recLane) cands = cands.filter(function(c){ return c.hero.lane.indexOf(recLane) >= 0; });
+  var sortKey = recSort === "trait" ? "traitScore" : recSort === "match" ? "matchScore" : "totalScore";
+  cands.sort(function(a, b){ return b[sortKey] - a[sortKey] || b.totalScore - a.totalScore; });
   cands = cands.slice(0, 8);
   if (!cands.length){
     box.innerHTML = '<p class="empty-note">' + (recLane ? LANE_JP[recLane] + "レーンの候補がありません。" : "条件に合う候補がありません。") + "</p>";
@@ -619,14 +937,20 @@ function renderRecs(ally, enemy){
     if (c.established.length) chips += '<span class="bd-chip pos">' + esc(c.established.join("・")) + "が成立</span>";
     if (c.conditional.length) chips += '<span class="bd-chip ban">' + esc(c.conditional.join("・")) + "が条件付きに</span>";
     if (c.filled.length) chips += '<span class="bd-chip">補完: ' + esc(c.filled.slice(0, 2).join("、")) + "</span>";
-    if (c.mg !== null && Math.abs(c.mg) >= 0.01) chips += '<span class="bd-chip ' + (c.mg >= 0 ? "pos" : "neg") + '">相性 ' + (c.mg >= 0 ? "+" : "") + c.mg.toFixed(2) + "</span>";
+    if (c.mg !== null && Math.abs(c.mg) >= 0.01) chips += '<span class="bd-chip ' + (c.mg >= 0 ? "pos" : "neg") + '">戦術相性 ' + (c.mg >= 0 ? "+" : "") + c.mg.toFixed(2) + "</span>";
+    chips += breakdownChips(c.match);
+    var st = statOf(h);
     return '<button type="button" class="rec" data-add-ally="' + h.hero_id + '">' +
       '<span class="rank num">' + (idx + 1) + "</span>" +
       '<img src="' + icon(h) + '" alt="" loading="lazy" />' +
-      "<span><span class=\"rname\">" + nameHtml(h) + "</span>" +
-      '<span class="rmeta">' + laneJp(h.lane) + " ・ " + esc(h.role) + "</span>" +
+      "<span><span class=\"rname\">" + nameHtml(h) + tierHtml(h) + "</span>" +
+      '<span class="rmeta">' + laneJp(h.lane) + " ・ " + esc(h.role) +
+        (MATCH ? ' ・ 勝率 <span class="num">' + fmtPct(st, 0) + "</span>" : "") + "</span>" +
       (chips ? '<span class="breakdown">' + chips + "</span>" : "") + "</span>" +
-      '<span class="score"><span class="total num ' + (c.gain >= 0 ? "pos" : "neg") + '">' + (c.gain >= 0 ? "+" : "") + c.gain + '</span><span class="cap">戦術スコア改善</span></span>' +
+      '<span class="score"><span class="total num ' + (c.totalScore >= 0 ? "pos" : "neg") + '">' + signed1(c.totalScore) + '</span>' +
+      '<span class="cap">合計（特性+相性）</span>' +
+      '<span class="sub-scores num">特性 <b class="' + (c.traitScore >= 0 ? "pos" : "neg") + '">' + signed1(c.traitScore) + "</b><br />" +
+      "相性 " + (c.match ? '<b class="' + (c.matchScore >= 0 ? "pos" : "neg") + '">' + signed1(c.matchScore) + "</b>" : "—") + "</span></span>" +
       "</button>";
   }).join("") + "</div>";
 }
@@ -647,13 +971,22 @@ function renderGrid(){
     return true;
   });
   if (sortMode === "trait") list.sort(function(a,b){ return traitTotal(b) - traitTotal(a) || a.ja.localeCompare(b.ja, "ja"); });
+  else if (sortMode === "win") list.sort(function(a,b){
+    var ka = hasWin(statOf(a)) ? statOf(a)[0] : -1, kb = hasWin(statOf(b)) ? statOf(b)[0] : -1;
+    return kb - ka || a.ja.localeCompare(b.ja, "ja");
+  });
+  else if (sortMode === "ban") list.sort(function(a,b){
+    var ka = isNoData(statOf(a)) ? -1 : statOf(a)[2], kb = isNoData(statOf(b)) ? -1 : statOf(b)[2];
+    return kb - ka || a.ja.localeCompare(b.ja, "ja");
+  });
   else list.sort(function(a,b){ return a.ja.localeCompare(b.ja, "ja") || a.en.localeCompare(b.en); });
   $("heroCount").textContent = list.length + "体 / 全" + HEROES.length + "体";
   if (!list.length){ $("heroGrid").innerHTML = '<p class="no-results">条件に合うヒーローがいません。</p>'; return; }
   $("heroGrid").innerHTML = list.map(function(h){
     var pz = placedZone(h.hero_id), badge = "";
-    if (pz) badge = '<span class="placed ' + pz.zone + '">' + (pz.zone === "ally" ? "味方" : "敵") + "</span>";
-    return '<button type="button" class="hcard' + (pz ? " used" : "") + '" data-hero="' + h.hero_id + '">' + badge +
+    if (pz) badge = '<span class="placed ' + pz.zone + '">' +
+      (pz.zone === "ally" ? "味方" : pz.zone === "enemy" ? "敵" : pz.zone === "aban" ? "味方BAN" : "敵BAN") + "</span>";
+    return '<button type="button" class="hcard' + (pz ? " used" : "") + '" data-hero="' + h.hero_id + '">' + badge + tierHtml(h) +
       '<img src="' + icon(h) + '" alt="" loading="lazy" />' +
       '<span class="info-btn" data-info="' + h.hero_id + '" role="button" aria-label="' + esc(h.ja) + 'の詳細">i</span>' +
       '<span class="hname">' + esc(h.ja) + "</span>" +
@@ -669,7 +1002,7 @@ function openDetail(id){
   detailId = id;
   var pz = placedZone(id);
   var html = '<div class="sheet-head"><img src="' + icon(h) + '" alt="" />' +
-    "<div><h3>" + nameHtml(h) + "</h3>" +
+    "<div><h3>" + nameHtml(h) + tierHtml(h) + "</h3>" +
     '<div class="tag-row">' +
     h.lane.split(", ").map(function(l){ return '<span class="tag">' + (LANE_JP[l] || l) + "</span>"; }).join("") +
     h.role.split(", ").map(function(r){ return '<span class="tag">' + esc(r) + "</span>"; }).join("") +
@@ -680,6 +1013,19 @@ function openDetail(id){
     [["early","序盤 E"],["mid","中盤 M"],["late","終盤 L"]].map(function(x){
       return '<div class="stat-box"><div class="v num">' + h.timing[x[0]] + '</div><div class="k">' + x[1] + "</div></div>";
     }).join("") + "</div>";
+  if (MATCH){
+    var dst = statOf(h);
+    html += '<div class="stat-trio">' +
+      [["勝率", fmtPct(dst, 0)], ["ピック率", fmtPct(dst, 1)], ["BAN率", fmtPct(dst, 2)]].map(function(x){
+        return '<div class="stat-box"><div class="v num">' + x[1] + '</div><div class="k">' + x[0] +
+          "（" + esc(statRank) + "・過去" + statTf + "日）</div></div>";
+      }).join("") + "</div>";
+    var dm = scoreMatch(h);
+    var dchips = breakdownChips(dm);
+    html += "<h4>相性内訳（現在のボード基準）</h4>" +
+      (dchips ? '<div class="breakdown">' + dchips + "</div>" : '<p class="hint">対面・シナジー・勝率補正の内訳はまだありません。</p>') +
+      '<p class="hint">相性スコア合計 <b class="num">' + signed1(dm.total) + "</b>（対面＋シナジー×0.6＋勝率補正＋脅威消失−脅威残存）</p>";
+  }
   html += "<h4>特性値（0〜3）</h4>" + TRAIT_LABELS.map(function(x){
     var v = h.traits[x[0]], segs = "";
     for (var i = 0; i < 3; i++) segs += '<i class="' + (i < v ? "on" : "") + '"></i>';
@@ -690,9 +1036,11 @@ function openDetail(id){
     '</span><span class="tval num">' + h.split_aptitude + "</span></div>";
   function assignBtn(zone, label){
     var here = pz && pz.zone === zone;
-    return '<button type="button" class="a-' + zone + (here ? " placed-now" : "") + '" data-assign="' + zone + '">' + (here ? "配置済み（タップで外す）" : label) + "</button>";
+    var cls = zone === "ally" ? "a-ally" : zone === "enemy" ? "a-enemy" : "a-ban";
+    return '<button type="button" class="' + cls + (here ? " placed-now" : "") + '" data-assign="' + zone + '">' + (here ? "配置済み（タップで外す）" : label) + "</button>";
   }
-  html += '<div class="assign-row">' + assignBtn("ally", "味方にピック") + assignBtn("enemy", "敵にピック") + "</div>";
+  html += '<div class="assign-row">' + assignBtn("ally", "味方にピック") + assignBtn("enemy", "敵にピック") +
+    assignBtn("aban", "味方BAN") + assignBtn("eban", "敵BAN") + "</div>";
   $("sheet").innerHTML = html;
   $("overlay").classList.add("open");
   $("sheetClose").addEventListener("click", closeDetail);
@@ -704,7 +1052,7 @@ function closeDetail(){
 
 /* ---------- placement ---------- */
 function nextEmpty(fromZone){
-  var order = ["ally", "enemy"], start = order.indexOf(fromZone);
+  var order = ["ally", "enemy", "aban", "eban"], start = order.indexOf(fromZone);
   for (var k = 0; k < order.length; k++){
     var z = order[(start + k) % order.length];
     var idx = slots[z].indexOf(null);
@@ -764,6 +1112,19 @@ document.addEventListener("click", function(ev){
   if (info){ openDetail(Number(info.getAttribute("data-info"))); ev.stopPropagation(); return; }
   var asg = ev.target.closest("[data-assign]");
   if (asg){ assignFromDetail(asg.getAttribute("data-assign")); return; }
+  var banRec = ev.target.closest("[data-add-ban]");
+  if (banRec){
+    var banId = Number(banRec.getAttribute("data-add-ban"));
+    var bIdx = slots.aban.indexOf(null);
+    if (bIdx >= 0 && !placedZone(banId)){
+      slots.aban[bIdx] = banId;
+      active = nextEmpty("aban");
+      renderAll();
+    } else {
+      openDetail(banId);
+    }
+    return;
+  }
   var rec = ev.target.closest("[data-add-ally]");
   if (rec){
     var addId = Number(rec.getAttribute("data-add-ally"));
@@ -788,7 +1149,7 @@ document.addEventListener("click", function(ev){
 });
 document.addEventListener("keydown", function(ev){
   if (ev.key === "Escape") closeDetail();
-  if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches && ev.target.matches(".slot.filled")){
+  if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches && ev.target.matches(".slot.filled, .bslot.filled")){
     active = { zone: ev.target.getAttribute("data-zone"), i: parseInt(ev.target.getAttribute("data-i"), 10) };
     renderControls();
     renderBoard();
@@ -798,12 +1159,13 @@ document.addEventListener("keydown", function(ev){
 
 /* controls */
 $("resetBtn").addEventListener("click", function(){
-  slots = { ally: [null, null, null, null, null], enemy: [null, null, null, null, null] };
+  ZONES.forEach(function(z){ slots[z] = [null, null, null, null, null]; });
   active = { zone: "ally", i: 0 };
   renderAll();
 });
 $("swapBtn").addEventListener("click", function(){
-  var t = slots.ally; slots.ally = slots.enemy; slots.enemy = t;
+  var t1 = slots.ally; slots.ally = slots.enemy; slots.enemy = t1;
+  var t2 = slots.aban; slots.aban = slots.eban; slots.eban = t2;
   active = { zone: "ally", i: 0 };
   renderAll();
 });
@@ -818,6 +1180,17 @@ $("recLaneChips").addEventListener("click", function(ev){
   if (!b) return;
   recLane = b.getAttribute("data-reclane");
   $("recLaneChips").querySelectorAll("[data-reclane]").forEach(function(x){ x.setAttribute("aria-pressed", String(x === b)); });
+  syncIds();
+  renderRecs(team(allyIds), team(enemyIds));
+});
+$("recSortChips").innerHTML = [["total", "合計順"], ["trait", "特性順"], ["match", "相性順"]].map(function(x){
+  return '<button type="button" class="chip-btn" data-recsort="' + x[0] + '" aria-pressed="' + (recSort === x[0]) + '">' + x[1] + "</button>";
+}).join("");
+$("recSortChips").addEventListener("click", function(ev){
+  var b = ev.target.closest("[data-recsort]");
+  if (!b) return;
+  recSort = b.getAttribute("data-recsort");
+  $("recSortChips").querySelectorAll("[data-recsort]").forEach(function(x){ x.setAttribute("aria-pressed", String(x === b)); });
   syncIds();
   renderRecs(team(allyIds), team(enemyIds));
 });
@@ -838,7 +1211,74 @@ var searchBox = $("searchBox");
 searchBox.addEventListener("compositionstart", function(){ composing = true; });
 searchBox.addEventListener("compositionend", function(){ composing = false; query = searchBox.value; renderGrid(); });
 searchBox.addEventListener("input", function(){ if (!composing){ query = searchBox.value; renderGrid(); } });
+
+/* ---------- 相性データの読み込み（内蔵で即描画 → ライブ取得で差し替え） ---------- */
+function populateStatSelects(){
+  var rankSel = $("rankSel"), tfSel = $("tfSel");
+  if (!MATCH){ rankSel.innerHTML = ""; tfSel.innerHTML = ""; return; }
+  if (MATCH.ranks.indexOf(statRank) < 0) statRank = MATCH.ranks[0];
+  if (MATCH.tfs.indexOf(statTf) < 0) statTf = MATCH.tfs.indexOf(7) >= 0 ? 7 : MATCH.tfs[0];
+  rankSel.innerHTML = MATCH.ranks.map(function(r){ return '<option value="' + esc(r) + '">' + esc(r) + "</option>"; }).join("");
+  rankSel.value = statRank;
+  tfSel.innerHTML = MATCH.tfs.map(function(t){ return '<option value="' + t + '">過去' + t + "日</option>"; }).join("");
+  tfSel.value = String(statTf);
+}
+$("rankSel").addEventListener("change", function(){
+  statRank = $("rankSel").value;
+  renderAll();
+  if (detailId) openDetail(detailId);
+});
+$("tfSel").addEventListener("change", function(){
+  statTf = parseInt($("tfSel").value, 10);
+  renderAll();
+  if (detailId) openDetail(detailId);
+});
+function renderFooter(){
+  var base = "特性値は各ヒーローのピーク時間帯での値（データ書き出し: 2026/12/27）。";
+  if (!MATCH){
+    $("dataNote").textContent = base + "相性データを取得できなかったため、特性スコアのみ表示しています。";
+    return;
+  }
+  var fd = String(MATCH.fetchedAt || "").split("-");
+  var dateJp = fd.length === 3 ? fd[0] + "年" + parseInt(fd[1], 10) + "月" + parseInt(fd[2], 10) + "日" : "";
+  $("dataNote").textContent = base + "相性・勝率データ出典: mlbb.io API — " + dateJp + "取得のデータ（全" +
+    HEROES.length + "体・" + (MATCH.source === "live" ? "ライブ取得" : "内蔵データ") +
+    "）。有利不利・相性のスコアは weighted_score をもとにした目安で、実際のパッチや練度によって変わります。";
+}
+// まず内蔵スナップショットで描画し、GitHub のライブ取得に成功したら差し替える。
+// 公開リンクは外部取得が遮断されるため内蔵データのままになる（ドラフトピックツールと同じ）。
+try {
+  var E = window.MLBB_MATCH_EMBEDDED;
+  if (E) MATCH = convertMatch(E.statistics, E.counters);
+} catch (e) { MATCH = null; }
+populateStatSelects();
+renderFooter();
 renderAll();
+(function(){
+  var GH_BASE = "https://raw.githubusercontent.com/Frog-Control/mlbb-draft-data/main/";
+  var ctrl = ("AbortController" in window) ? new AbortController() : null;
+  var timer = setTimeout(function(){ if (ctrl) ctrl.abort(); }, 8000);
+  function fetchJson(file){
+    var opts = { cache: "no-cache" };
+    if (ctrl) opts.signal = ctrl.signal;
+    return fetch(GH_BASE + file, opts).then(function(r){
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
+  }
+  Promise.all([fetchJson("statistics.json"), fetchJson("counters.json")])
+    .then(function(res){
+      clearTimeout(timer);
+      var live = convertMatch(res[0], res[1]);
+      live.source = "live";
+      MATCH = live;
+      populateStatSelects();
+      renderFooter();
+      renderAll();
+      if (detailId) openDetail(detailId);
+    })
+    .catch(function(){ clearTimeout(timer); /* 内蔵データのまま */ });
+})();
     </script>
   </body>
 </html>
