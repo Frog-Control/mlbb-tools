@@ -20,8 +20,9 @@
     特性側: HEROES（特性値134体）・TACTICS（戦術の必須／支援要素）・MATCHUP（戦術相性表）
     と effective / evaluate / distribution / matchupValue / candidates の計算は
     メンテ画面側のデータ書き出しに基づく。特性値は各ヒーローのピーク時間帯での値。
-    特性スコア = 成立化×30 + 条件付き化×10 + 戦術スコア改善合計 + 戦術相性改善×15
-    （従来のおすすめ順位の指標そのもの）。合計スコア = 特性スコア + 相性スコア。
+    特性スコア = （成立化×30 + 条件付き化×10 + 戦術スコア改善合計 + 戦術相性改善×15）÷10
+    （従来のおすすめ順位の指標を1/10に縮小し、相性スコアと同じ土俵にそろえたもの。
+    戦術成立パネルの戦術スコア自体は従来どおり）。合計スコア = 特性スコア + 相性スコア。
     相性側: mlbb.io由来データを GitHub Frog-Control/mlbb-draft-data から
     ライブ取得し、失敗・タイムアウト時は assets/data.js の内蔵スナップショットを使う
     （公開リンクは外部取得が遮断されるため内蔵データ表示になる）。
@@ -569,9 +570,10 @@ function candidates(ally, enemy){
       n.required.forEach(function(r,j){ if (b.required[j].value<0.9 && r.value>=0.9) filled.push(n.ja+":"+r.label); });
     });
     var mg = enemyEvals ? matchupValue(next, enemyEvals)-baseMatchup : null;
-    // 特性スコアは従来のおすすめ順位の指標そのもの。相性スコアと分けて表示し、
+    // 特性スコアは従来のおすすめ順位の指標を1/10にしたもの（相性スコアに埋もれない尺度）。
+    // 表示・合計スコア・特性順のすべてでこの縮小後の値を使う。
     // 合計スコア = 特性スコア + 相性スコア で並び替えにも使う。
-    var traitScore = established.length*30 + conditional.length*10 + gain + (mg||0)*15;
+    var traitScore = (established.length*30 + conditional.length*10 + gain + (mg||0)*15) / 10;
     return {hero:h, established:established, conditional:conditional, filled:filled, gain:gain, mg:mg,
       traitScore:traitScore, rank:traitScore};
   }).sort(function(a,b){return b.rank-a.rank;});
