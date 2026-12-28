@@ -20,9 +20,14 @@
     特性側: HEROES（特性値134体）・TACTICS（戦術の必須／支援要素）・MATCHUP（戦術相性表）
     と effective / evaluate / distribution / matchupValue / candidates の計算は
     メンテ画面側のデータ書き出しに基づく。特性値は各ヒーローのピーク時間帯での値。
-    特性スコア = （成立化×30 + 条件付き化×10 + 戦術スコア改善合計 + 戦術相性改善×15）÷10
-    （従来のおすすめ順位の指標を1/10に縮小し、相性スコアと同じ土俵にそろえたもの。
-    戦術成立パネルの戦術スコア自体は従来どおり）。合計スコア = 特性スコア + 相性スコア。
+    特性スコア = （上位2戦術の成立化×30・条件付き化×10 + 戦術スコア改善の重み付き合計
+    + 戦術相性改善×15）÷20。改善の重み付き合計は、改善量の大きい上位2戦術をそのまま、
+    残り3戦術を×0.25で数える（万能型が目指していない戦術まで押し上げて常連化するのを抑える）。
+    成立／条件付きボーナスも上位2戦術に入った分だけ数える。÷20は相性スコアと
+    同じ土俵にそろえるための縮小（戦術成立パネルの戦術スコア自体は従来どおり）。
+    合計スコア = 特性スコア + 相性スコア。候補カードには改善量上位2戦術を
+    「ポーク+38」のような理由チップで出す。味方5枠が埋まると候補欄は
+    構成相性サマリー（各員の対面＋シナジー、チーム合計、最良／最悪ペア）に差し替わる。
     相性側: mlbb.io由来データを GitHub Frog-Control/mlbb-draft-data から
     ライブ取得し、失敗・タイムアウト時は assets/data.js の内蔵スナップショットを使う
     （公開リンクは外部取得が遮断されるため内蔵データ表示になる）。
@@ -282,6 +287,8 @@
       .bd-chip.pos { color: var(--good); }
       .bd-chip.neg { color: var(--bad); }
       .bd-chip.ban { background: var(--gold-bg); color: var(--gold); }
+      /* 特性の理由チップ（戦術改善）は相性の緑／赤と見分けられるよう味方色にする */
+      .bd-chip.trait { background: var(--ally-bg); color: var(--ally); }
       .rec .score { text-align: right; }
       .rec .score .total { font-size: 26px; font-weight: 700; line-height: 1; }
       .rec .score .total.pos { color: var(--good); }
@@ -311,6 +318,31 @@
       }
       .ban-chip img { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; }
       .ban-chip .bs { color: var(--bad); font-size: 12.5px; }
+
+      /* ---------- 構成相性サマリー（味方5枠確定後） ---------- */
+      .summary-total {
+        display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+        padding: 10px 12px; border-radius: 12px; margin-bottom: 8px;
+        background: var(--surface-2); border: 1px solid var(--line);
+      }
+      .summary-total .k { font-size: 13px; font-weight: 900; color: var(--muted); }
+      .summary-total .v { font-size: 30px; font-weight: 700; line-height: 1; }
+      .summary-total .v.pos { color: var(--good); }
+      .summary-total .v.neg { color: var(--bad); }
+      .summary-total .parts { font-size: 12.5px; font-weight: 700; color: var(--muted); }
+      .summary-total .parts b.pos { color: var(--good); }
+      .summary-total .parts b.neg { color: var(--bad); }
+      .pair-lines { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+      .pair-line {
+        display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+        font-size: 13px; font-weight: 700; padding: 7px 10px;
+        border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line);
+      }
+      .pair-line .pk { color: var(--muted); font-weight: 900; flex: none; }
+      .pair-line img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; }
+      .pair-line .pv { margin-left: auto; font-size: 17px; font-weight: 700; }
+      .pair-line .pv.pos { color: var(--good); }
+      .pair-line .pv.neg { color: var(--bad); }
 
       /* ---------- hero grid ---------- */
       .grid-tools { display: flex; flex-direction: column; gap: 9px; margin-bottom: 11px; }
@@ -450,7 +482,7 @@
 
         <div class="col-main">
           <section class="panel" aria-label="おすすめピック">
-            <h2>おすすめピック <span class="sub">特性スコア＋相性スコア（対面・シナジー・勝率補正・脅威消失）。タップで味方に追加</span></h2>
+            <h2><span class="title-text" id="recTitle">おすすめピック</span> <span class="sub" id="recSub">特性スコア＋相性スコア（対面・シナジー・勝率補正・脅威消失）。タップで味方に追加</span></h2>
             <div class="chips" id="recSortChips" role="group" aria-label="おすすめピックの並び順" style="margin-bottom:8px"></div>
             <div class="chips" id="recLaneChips" role="group" aria-label="おすすめピックのレーン絞込み" style="margin-bottom:10px"></div>
             <div id="recBox"></div>
@@ -485,10 +517,10 @@
       <div class="sheet" id="sheet"></div>
     </div>
 
-    <!-- GitHub Pages版はドラフトピックの icons.js（全134体実アイコン）を共有する -->
-    <script src="../draft/assets/icons.js?v=20261222-real-icons"></script>
     <!-- 相性データの内蔵スナップショット（window.MLBB_MATCH_EMBEDDED）を先に読み込む。
          ライブ取得に成功したら本体スクリプトが差し替える -->
+    <!-- GitHub Pages版はドラフトピックの icons.js（全134体実アイコン）を共有する -->
+    <script src="../draft/assets/icons.js?v=20261222-real-icons"></script>
     <script src="assets/data.js"></script>
     <script>
 "use strict";
@@ -554,7 +586,8 @@ function matchupValue(aEvals,bEvals){
 }
 function normText(s){ return s.toLowerCase().replace(/[ァ-ヶ]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0x60);}).replace(/[\s\-'・]/g,""); }
 function laneShort(l){ return LANES.slice(1).filter(function(x){return l.indexOf(x[0])>=0;}).map(function(x){return x[1];}).join("/"); }
-function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
+// テキストにも属性値（value="..."等）にも使うため、引用符までエスケープする。
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 function candidates(ally, enemy){
   if (ally.length>=5) return [];
   var picked = {};
@@ -562,19 +595,36 @@ function candidates(ally, enemy){
   var base = evaluate(ally), enemyEvals = enemy.length ? evaluate(enemy) : null;
   var baseMatchup = enemyEvals ? matchupValue(base, enemyEvals) : null;
   return HEROES.filter(function(h){ return !picked[h.hero_id]; }).map(function(h){
-    var next = evaluate(ally.concat([h])), established=[], conditional=[], filled=[], gain=0;
+    var next = evaluate(ally.concat([h])), established=[], conditional=[], filled=[], gain=0, per=[];
     next.forEach(function(n,i){
-      var b=base[i]; gain += n.score-b.score;
-      if (b.status!=="成立" && n.status==="成立") established.push(n.ja);
-      else if (b.status==="未成立" && n.status==="条件付き") conditional.push(n.ja);
+      var b=base[i], delta = n.score-b.score, bonus = 0;
+      gain += delta;
+      if (b.status!=="成立" && n.status==="成立"){ established.push(n.ja); bonus = 30; }
+      else if (b.status==="未成立" && n.status==="条件付き"){ conditional.push(n.ja); bonus = 10; }
+      per.push({ja:n.ja, delta:delta, bonus:bonus, i:i});
       n.required.forEach(function(r,j){ if (b.required[j].value<0.9 && r.value>=0.9) filled.push(n.ja+":"+r.label); });
     });
     var mg = enemyEvals ? matchupValue(next, enemyEvals)-baseMatchup : null;
-    // 特性スコアは従来のおすすめ順位の指標を1/10にしたもの（相性スコアに埋もれない尺度）。
-    // 表示・合計スコア・特性順のすべてでこの縮小後の値を使う。
-    // 合計スコア = 特性スコア + 相性スコア で並び替えにも使う。
-    var traitScore = (established.length*30 + conditional.length*10 + gain + (mg||0)*15) / 10;
-    return {hero:h, established:established, conditional:conditional, filled:filled, gain:gain, mg:mg,
+    // 特性スコアの集計は改善量の大きい上位2戦術を中心にする:
+    // 上位2戦術の改善はそのまま、残り3戦術は×0.25。成立／条件付きボーナスも
+    // 上位2戦術に入った分だけ数える（5戦術すべての改善を合計すると、何でもできる
+    // 万能型が目指していない戦術まで押し上げて常に上位を占めてしまうため）。
+    // 同点のときはボーナスの大きい戦術を優先して上位に入れる。
+    var ranked = per.slice().sort(function(a,b){
+      return b.delta-a.delta || b.bonus-a.bonus || a.i-b.i;
+    });
+    var weightedGain = 0, topBonus = 0;
+    ranked.forEach(function(p, idx){
+      weightedGain += p.delta * (idx < 2 ? 1 : 0.25);
+      if (idx < 2) topBonus += p.bonus;
+    });
+    // 尺度は1/20（相性スコアと同じ土俵）。表示・合計スコア・特性順のすべてで
+    // この縮小後の値を使う。合計スコア = 特性スコア + 相性スコア。
+    var traitScore = (topBonus + weightedGain + (mg||0)*15) / 20;
+    // 理由チップ用に改善量上位2戦術（改善があった分だけ）を保持する。
+    var topGains = ranked.slice(0, 2).filter(function(p){ return p.delta > 0; });
+    return {hero:h, established:established, conditional:conditional, filled:filled, gain:gain,
+      weightedGain:weightedGain, topGains:topGains, mg:mg,
       traitScore:traitScore, rank:traitScore};
   }).sort(function(a,b){return b.rank-a.rank;});
   // 上位の切り取りは renderRecs 側（並び順・レーン絞込みの後）で行うため、ここでは全件返す。
@@ -913,11 +963,86 @@ function renderBanRecs(){
 }
 
 /* ---------- rendering: recommendations ---------- */
+// 味方5枠確定後の構成相性サマリー。各員の相性合計 = 対面合計＋シナジー合計×0.6
+// （勝率補正・脅威消失／残存は候補評価用の要素なので入れない）。
+// チーム合計は対面ペアと味方ペアのシナジーを各1回ずつ数えたもの
+// （各員の合計ではシナジーが両側に入るため、単純総和とは一致しない）。
+// 最良／最悪ペアは対面ペア（値そのまま）と味方ペア（シナジー×0.6）を通して見る。
+function summaryHtml(ally, enemy){
+  if (!MATCH) return '<p class="empty-note">相性データを取得できなかったため、構成相性サマリーを表示できません。スロットの × で外すと候補が戻ります。</p>';
+  var members = ally.map(function(h){
+    var vs = 0;
+    enemy.forEach(function(e){ vs += matchupPair(h.hero_id, e.hero_id); });
+    var syn = 0;
+    ally.forEach(function(a){ if (a.hero_id !== h.hero_id) syn += synergyPair(h.hero_id, a.hero_id); });
+    syn *= 0.6;
+    return { hero: h, vs: vs, syn: syn, total: vs + syn };
+  });
+  var teamVs = members.reduce(function(s, m){ return s + m.vs; }, 0);
+  var teamSyn = 0, pairs = [];
+  ally.forEach(function(h, i){
+    enemy.forEach(function(e){
+      var v = matchupPair(h.hero_id, e.hero_id);
+      if (Math.abs(v) >= 0.05) pairs.push({ a: h, b: e, v: v, kind: "対面" });
+    });
+    ally.slice(i + 1).forEach(function(a){
+      var v = synergyPair(h.hero_id, a.hero_id) * 0.6;
+      teamSyn += v;
+      if (Math.abs(v) >= 0.05) pairs.push({ a: h, b: a, v: v, kind: "シナジー" });
+    });
+  });
+  var teamTotal = teamVs + teamSyn;
+  function cls(v){ return v >= 0 ? "pos" : "neg"; }
+  var html = '<div class="summary-total"><span class="k">チーム合計</span>' +
+    '<span class="v num ' + cls(teamTotal) + '">' + signed1(teamTotal) + "</span>" +
+    '<span class="parts">対面 <b class="num ' + cls(teamVs) + '">' + signed1(teamVs) + "</b>" +
+    " ・ シナジー <b class=\"num " + cls(teamSyn) + '\">' + signed1(teamSyn) + "</b></span></div>";
+  html += '<div class="rec-list">' + members.slice()
+    .sort(function(a, b){ return b.total - a.total; })
+    .map(function(m){
+      var h = m.hero;
+      return '<button type="button" class="rec" data-info="' + h.hero_id + '" aria-label="' + esc(h.ja) + 'の詳細">' +
+        '<span class="rank num"></span>' +
+        '<img src="' + icon(h) + '" alt="" loading="lazy" />' +
+        "<span><span class=\"rname\">" + nameHtml(h) + tierHtml(h) + "</span>" +
+        '<span class="breakdown">' +
+        '<span class="bd-chip ' + cls(m.vs) + '">対面 ' + signed1(m.vs) + "</span>" +
+        '<span class="bd-chip ' + cls(m.syn) + '">シナジー ' + signed1(m.syn) + "</span>" +
+        "</span></span>" +
+        '<span class="score"><span class="total num ' + cls(m.total) + '">' + signed1(m.total) + "</span>" +
+        '<span class="cap">相性合計</span></span></button>';
+    }).join("") + "</div>";
+  if (pairs.length){
+    var best = pairs.reduce(function(x, p){ return p.v > x.v ? p : x; });
+    var worst = pairs.reduce(function(x, p){ return p.v < x.v ? p : x; });
+    function pairLine(label, p){
+      return '<div class="pair-line"><span class="pk">' + label + "（" + p.kind + "）</span>" +
+        '<img src="' + icon(p.a) + '" alt="" loading="lazy" />' + nameHtml(p.a) +
+        "<span>×</span>" +
+        '<img src="' + icon(p.b) + '" alt="" loading="lazy" />' + nameHtml(p.b) +
+        '<span class="pv num ' + cls(p.v) + '">' + signed1(p.v) + "</span></div>";
+    }
+    html += '<div class="pair-lines">' + pairLine("最良ペア", best) + pairLine("最悪ペア", worst) + "</div>";
+  }
+  html += '<p class="hint">各員の相性合計＝対面合計＋シナジー合計×0.6（勝率補正・脅威消失は含まない）。' +
+    "チーム合計は対面ペアと味方ペアのシナジーを各1回ずつ数えたもの（各員の合計ではシナジーが両側に入る）。" +
+    (enemy.length < 5 ? "敵は現在" + enemy.length + "/5体時点の対面で計算。" : "") +
+    "スロットの × で外すと候補が戻ります。</p>";
+  return html;
+}
 function renderRecs(ally, enemy){
   var box = $("recBox");
   renderBanRecs();
-  if (ally.length >= 5){
-    box.innerHTML = '<p class="empty-note">味方5枠が埋まっています。スロットの × で外すと候補が戻ります。</p>';
+  var full = ally.length >= 5;
+  // 確定後は候補用の並び順・レーン絞込みチップを隠し、見出しもサマリーに差し替える。
+  $("recSortChips").style.display = full ? "none" : "";
+  $("recLaneChips").style.display = full ? "none" : "";
+  $("recTitle").textContent = full ? "構成相性サマリー" : "おすすめピック";
+  $("recSub").textContent = full
+    ? "味方5枠確定。各員の対面＋シナジーとチーム合計（タップで詳細）"
+    : "特性スコア＋相性スコア（対面・シナジー・勝率補正・脅威消失）。タップで味方に追加";
+  if (full){
+    box.innerHTML = summaryHtml(ally, enemy);
     return;
   }
   // 特性スコア（candidates）と相性スコア（scoreMatch）を分けて持ち、合計で並べる。
@@ -938,6 +1063,10 @@ function renderRecs(ally, enemy){
   }
   box.innerHTML = '<div class="rec-list">' + cands.map(function(c, idx){
     var h = c.hero, chips = "";
+    // 特性の理由チップ: 改善量上位2戦術（例「ポーク+38」）。特性スコアの集計中心と一致させる。
+    (c.topGains || []).forEach(function(p){
+      chips += '<span class="bd-chip trait">' + esc(p.ja) + "+" + p.delta + "</span>";
+    });
     if (c.established.length) chips += '<span class="bd-chip pos">' + esc(c.established.join("・")) + "が成立</span>";
     if (c.conditional.length) chips += '<span class="bd-chip ban">' + esc(c.conditional.join("・")) + "が条件付きに</span>";
     if (c.filled.length) chips += '<span class="bd-chip">補完: ' + esc(c.filled.slice(0, 2).join("、")) + "</span>";
