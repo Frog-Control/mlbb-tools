@@ -43,6 +43,13 @@
     不足レーンを優先する／不足レーンのみ表示するトグルは置かない仕様。
     レーン絞込みチップは候補の表示を絞るだけで、スコアにレーン補正は入らない。
     おすすめカードには勝率補正チップを出さない（計算には含め、ヒーロー詳細でのみ内訳表示）。
+    「新ヒーロー相性」設定（通常／半分／無視、初期値=半分、特性ピックと同一仕様）:
+    最新ヒーロー（NEW_HERO_IDS、現在ドリー id134）が絡む対面カウンター・シナジー・
+    脅威消失／脅威残存項・おすすめBANの相性成分と、対面まとめ／シナジーまとめ／
+    ドラフト評価の相性集計に係数1／0.5／0を掛ける。新ヒーローは試合数が少なく
+    相性スコアが極端になりやすいための割り引きで、勝率補正には掛けない。
+    ヒーロー詳細の有利不利・相性リストはAPIの生スコア表示のまま。
+    新しいヒーローが出たら NEW_HERO_IDS を差し替え、相性データが安定したら空にする。
 
   ■ 内部データの形（変換後）
     D ＝ { fetchedAt, ranks（ランク帯の配列）, tfs（集計期間・日の配列）,
@@ -335,6 +342,8 @@
         background: var(--chip); border: 1px solid transparent; color: var(--muted);
       }
       .chip-btn[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+      .new-hero-row { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-bottom: 8px; }
+      .new-hero-row .hint { margin: 0; }
       .grid-tools .row2 { display: flex; gap: 8px; flex-wrap: wrap; }
       .grid-tools select { flex: 1; min-width: 130px; }
       .hero-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
@@ -346,16 +355,18 @@
       .hcard .hname { display: block; font-size: 11.5px; font-weight: 700; line-height: 1.3; padding: 5px 7px 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .hcard .hwr { display: block; font-size: 11px; color: var(--muted); padding: 0 7px 6px; font-weight: 600; white-space: nowrap; }
       .hcard .hwr b { color: var(--ink); }
-      /* ティアバッジの基本形は通常配置（おすすめカードの名前横・詳細シートで使う）。
-         絶対配置はヒーローカード左上に重ねる場合だけに限定する。全用途に
-         absolute を効かせると、position 指定のないおすすめカード内のバッジが
-         ページ左上へ飛んで重なって表示されてしまう。 */
+      /* base tier badge is inline (recommendation cards, detail sheet);
+         only on hero cards is it overlaid on the icon's top-left corner.
+         Applying the absolute positioning to every .tier sent the
+         recommendation badges to the page's top-left corner. */
       .tier {
         display: inline-block; vertical-align: middle;
         font-size: 11px; font-weight: 900; padding: 1px 7px; border-radius: 6px; color: #fff;
-        font-family: "Barlow Condensed", sans-serif; letter-spacing: .04em;
+        font-family: "Barlow Condensed", sans-serif; letter-spacing: .04em; line-height: 1.4;
       }
-      .hcard .tier { position: absolute; top: 5px; left: 5px; z-index: 2; }
+      .hcard .tier {
+        position: absolute; top: 5px; left: 5px; z-index: 2;
+      }
       .tier-SS { background: #d92d20; } .tier-S { background: #e86a17; } .tier-A { background: #8e4ec6; }
       .tier-B { background: #2f7fd0; } .tier-C { background: #5b8a3c; } .tier-D { background: #6d7a94; }
       .hcard.used { opacity: 0.45; }
@@ -558,6 +569,11 @@
         <div class="col-main">
           <section class="panel" aria-label="おすすめピック">
             <h2>おすすめピック <span class="sub">敵の編成への有利不利＋味方との相性＋消えた脅威のボーナス−残っている大きな脅威のペナルティで算出</span></h2>
+            <div class="new-hero-row" id="newHeroRow">
+              <span class="ctl-label" id="newHeroLabel">新ヒーロー相性</span>
+              <div class="chips" id="newHeroChips" role="group" aria-label="新ヒーロー相性の扱い"></div>
+              <span class="hint">勝率補正は対象外</span>
+            </div>
             <div class="chips rec-lane-chips" id="recLaneChips" role="group" aria-label="おすすめピックのレーン絞込み" style="margin-bottom:10px"></div>
             <div id="recBox"></div>
             <div class="ban-rec" id="banRecBox"></div>
@@ -629,16 +645,24 @@
         var ZONES = ['ally', 'enemy', 'aban', 'eban'];
         var ZONE_SIZE = { ally: 5, enemy: 5, aban: 5, eban: 5 };
         var SLOT_LANES = ['Exp Lane', 'Jungle', 'Mid Lane', 'Gold Lane', 'Roam'];
+        // 「新ヒーロー相性」設定の対象（最新ヒーローのid一覧）。特性ピックと同一仕様。
+        // 新ヒーローは試合数が少なく相性スコアが極端になりやすいため、対象が絡む
+        // 対面・シナジー・脅威項・おすすめBANの相性成分だけを割り引く／無視できるようにする
+        // （初期値=半分、係数は state.newHeroFactor）。勝率補正には掛けない。
+        // 新しいヒーローが出たらこの一覧を差し替え、相性データが安定したら空にする
+        // （空なら設定行自体を隠す）。
+        var NEW_HERO_IDS = [134]; // ドリー
 
         // 画面状態のすべて。初期条件はランク ALL・過去7日、選択中スロットは味方の1枠目。
         // slots は英名か null の配列（各5枠）。laneFilter／roleFilter／query／sort はヒーロー一覧用、
-        // recLane はおすすめピックのレーン絞込み用、detail は開いている詳細の英名（無ければ null）。
+        // recLane はおすすめピックのレーン絞込み用、newHeroFactor は新ヒーロー相性の係数
+        // （1=通常／0.5=半分／0=無視）、detail は開いている詳細の英名（無ければ null）。
         var state = {
           rank: 'ALL', tf: 7,
           slots: { ally: [null, null, null, null, null], enemy: [null, null, null, null, null], aban: [null, null, null, null, null], eban: [null, null, null, null, null] },
           active: { zone: 'ally', i: 0 },
           laneFilter: 'All', roleFilter: 'All', query: '', sort: 'name',
-          recLane: 'All',
+          recLane: 'All', newHeroFactor: 0.5,
           detail: null
         };
 
@@ -696,25 +720,42 @@
         }
         function signed(n) { return (n > 0 ? '+' : '') + fmt(n, 1); }
 
+        // 新ヒーロー相性の判定と係数。ペアのどちらかが対象なら係数を1回だけ掛ける
+        // （両方対象でも二重に掛けない）。
+        function isNewHero(name) { var h = byName[name]; return !!h && NEW_HERO_IDS.indexOf(h.id) >= 0; }
+        function pairFactor(aName, bName) { return (isNewHero(aName) || isNewHero(bName)) ? state.newHeroFactor : 1; }
+        function newHeroNames() {
+          return NEW_HERO_IDS.map(function (id) { return byId[id] ? jpName(byId[id].n) : null; }).filter(Boolean).join('・');
+        }
+        function newHeroModeLabel() { return state.newHeroFactor === 1 ? '通常' : state.newHeroFactor === 0 ? '無視' : '半分'; }
+        // 相性集計の注記用。設定が通常以外で対象がいるときだけ文を返す。
+        function newHeroNote() {
+          return (state.newHeroFactor !== 1 && newHeroNames())
+            ? '新ヒーロー相性「' + newHeroModeLabel() + '」適用中（' + newHeroNames() + 'が絡む分のみ）。'
+            : '';
+        }
         // 相性リスト（[英名, スコア] の配列）から相手のスコアを引く。未登録は0＝データなしとして扱う。
         function findIn(list, name) {
           for (var i = 0; i < list.length; i++) if (list[i][0] === name) return list[i][1];
           return 0;
         }
         // h が e に対してどれだけ有利か（正=有利）。両方向のリストを見て強い方を採用。
+        // どちらかが新ヒーロー対象なら新ヒーロー相性の係数を掛ける（おすすめピック・
+        // おすすめBAN・対面まとめ・ドラフト評価はすべてこの関数を通る）。
         function matchup(hName, eName) {
           var H = byName[hName], E = byName[eName];
           if (!H || !E) return 0;
           var pos = Math.max(findIn(H.c, eName), findIn(E.w, hName));
           var neg = Math.max(findIn(H.w, eName), findIn(E.c, hName));
-          return pos - neg;
+          return (pos - neg) * pairFactor(hName, eName);
         }
         // 味方同士のシナジーの生スコア。片方向のリストにしか無い登録でも拾えるよう両方向の大きい方を取る。
         // おすすめスコアへの反映係数（0.6）は scoreCandidate 側で掛ける。ここでは掛けない。
+        // 新ヒーロー相性の係数はここで掛ける（シナジーまとめもこの関数を通る）。
         function synergy(hName, aName) {
           var H = byName[hName], A = byName[aName];
           if (!H || !A) return 0;
-          return Math.max(findIn(H.y, aName), findIn(A.y, hName));
+          return Math.max(findIn(H.y, aName), findIn(A.y, hName)) * pairFactor(hName, aName);
         }
         // そのヒーローがどの区分の何枠目に置かれているか（未配置なら null）。
         // 重複配置の防止と、おすすめ候補・一覧バッジの判定に使う。
@@ -764,7 +805,8 @@
             var removedMax = 0, remainingThreat = 0;
             var remainingPickableThreat = 0, remainingPickableName = null;
             h.w.forEach(function (pair) {
-              var name = pair[0], v = pair[1];
+              // 脅威の重さにも新ヒーロー係数を掛けてから最大値・閾値（7.0）と比較する。
+              var name = pair[0], v = pair[1] * pairFactor(h.n, name);
               var isBanned = bans.indexOf(name) >= 0;
               var isAllyPick = allies.indexOf(name) >= 0;
               var isEnemyPick = enemies.indexOf(name) >= 0;
@@ -916,8 +958,9 @@
             var threat = 0;
             allies.forEach(function (a) { threat += matchup(h.n, a); });
             var s = stat(h);
-            // BANスコア式: 味方全員への脅威合計（matchup の合計）＋ BAN率×0.15
-            // ＋ max(0, 勝率−50)×0.1。統計データなしは統計項0、ピック率0の行はBAN率項だけ使う。
+            // BANスコア式: 味方全員への脅威合計（matchup の合計。新ヒーロー相性の係数は
+            // matchup 側で適用済み）＋ BAN率×0.15 ＋ max(0, 勝率−50)×0.1。
+            // 統計データなしは統計項0、ピック率0の行はBAN率項だけ使う。
             // 係数は現行仕様。変えると序盤（味方未ピック時）の並びが大きく変わる点に注意。
             var total = threat + (isNoData(s) ? 0 : s[2] * 0.15 + (hasWin(s) ? Math.max(0, s[0] - 50) * 0.1 : 0));
             scored.push({ hero: h, total: total, threat: threat, ban: s });
@@ -948,7 +991,7 @@
           if (allies.length && enemies.length) {
             html += '<div class="adv-labels"><span>味方 有利' + (net !== 0 ? ' <b class="num">' + signed(net) + '</b>' : '') + '</span><span>敵 有利</span></div>' +
               '<div class="adv-bar"><div class="a" style="width:' + share + '%"></div><div class="e" style="width:' + (100 - share) + '%"></div></div>' +
-              '<p class="hint" style="margin-top:2px">全対面ペアの weighted_score 合計。プラスなら味方の編成が対面で有利。</p>';
+              '<p class="hint" style="margin-top:2px">全対面ペアの weighted_score 合計。プラスなら味方の編成が対面で有利。' + esc(newHeroNote()) + '</p>';
           }
           html += '<div class="eval-grid">' + evalTeamHtml('ally', '味方') + evalTeamHtml('enemy', '敵') + '</div>';
           box.innerHTML = html;
@@ -1054,7 +1097,7 @@
             (evenCnt ? '<span class="mu-count">互角 <b class="num">' + evenCnt + '</b> 対面</span>' : '') +
             (net !== 0 ? '<span class="mu-count">合計 <b class="num">' + signed(net) + '</b></span>' : '') +
             '</div>';
-          html += '<p class="hint" style="margin:0 0 10px">スコアはAPIの weighted_score。プラス＝左の味方がその敵に有利。行をタップで敵ヒーローの詳細。</p>';
+          html += '<p class="hint" style="margin:0 0 10px">スコアはAPIの weighted_score。プラス＝左の味方がその敵に有利。' + esc(newHeroNote()) + '行をタップで敵ヒーローの詳細。</p>';
           html += '<div class="mu-list">' + sortedRows.map(function (r) {
             if (!r.vsList.length) return '';
             var h = byName[r.name];
@@ -1159,7 +1202,7 @@
           } else {
             html += '<p class="hint" style="margin:0 0 4px">今の味方同士には、APIに登録された目立ったシナジーはありません。</p>';
           }
-          html += '<p class="hint" style="margin:0 0 10px">スコアはAPIの synergies の weighted_score。名前やアイコンをタップでそのヒーローの詳細。</p>';
+          html += '<p class="hint" style="margin:0 0 10px">スコアはAPIの synergies の weighted_score。' + esc(newHeroNote()) + '名前やアイコンをタップでそのヒーローの詳細。</p>';
           if (dispPairs.length) {
           html += '<div class="syn-pair-list">' + dispPairs.map(function (p, idx) {
             var ha = byName[p.a], hb = byName[p.b];
@@ -1310,6 +1353,7 @@
             '<div class="ds-rank">全候補中 <b class="num">' + rank + '位</b> / ' + scored.length + '体</div></div>' +
             '<div class="ds-total num ' + cls + '">' + signed(entry.total) + '</div></div>' +
             (chips ? '<div class="breakdown">' + chips + '</div>' : '<p class="ds-none">内訳に表示する要素はありません。</p>') +
+            (newHeroNote() ? '<p class="hint">' + esc(newHeroNote()) + '勝率補正は対象外。</p>' : '') +
             '</div>';
         }
         function statBox(v, k) { return '<div class="stat-box"><div class="v num">' + v + '</div><div class="k">' + k + '</div></div>'; }
@@ -1451,6 +1495,26 @@
           state.active = { zone: 'ally', i: 0 };
           renderAll();
         });
+        // 新ヒーロー相性チップ。対象がいなければ行ごと隠す。切り替えはおすすめピック・
+        // おすすめBAN・対面まとめ・シナジーまとめ・ドラフト評価すべてに効くため
+        // renderAll で描き直し、詳細が開いていればその内訳も描き直す。
+        if (newHeroNames()) {
+          $('newHeroLabel').textContent = '新ヒーロー相性（' + newHeroNames() + '）';
+        } else {
+          $('newHeroRow').style.display = 'none';
+        }
+        var newHeroChips = $('newHeroChips');
+        newHeroChips.innerHTML = [[1, '通常'], [0.5, '半分'], [0, '無視']].map(function (x) {
+          return '<button type="button" class="chip-btn" data-newhero="' + x[0] + '" aria-pressed="' + (state.newHeroFactor === x[0]) + '">' + x[1] + '</button>';
+        }).join('');
+        newHeroChips.addEventListener('click', function (ev) {
+          var b = ev.target.closest('[data-newhero]');
+          if (!b) return;
+          state.newHeroFactor = parseFloat(b.getAttribute('data-newhero'));
+          newHeroChips.querySelectorAll('[data-newhero]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+          renderAll();
+          if (state.detail) openDetail(state.detail);
+        });
         // おすすめピックのレーン絞込みチップ。選ぶと候補表示だけが絞られ、スコアは変わらない。
         var recLaneChips = $('recLaneChips');
         recLaneChips.innerHTML = ['All'].concat(LANES).map(function (l) {
@@ -1496,7 +1560,7 @@
 
       /* ---------- data source: GitHub (Frog-Control/mlbb-draft-data) first, embedded snapshot as fallback ---------- */
       // データ取得と変換の担当。GitHub 上の3ファイルを並行取得して convert で内部形にし、
-      // 失敗・タイムアウト時は assets/data.js の内蔵スナップショットを同じ convert に通す。
+      // 失敗・タイムアウト時は assets/data.js の内蔵スナップショットを同じ convert に通す。 の内蔵スナップショットを同じ convert に通す。
       // どちらでも最終的に startApp(D) を1回だけ呼ぶ。
       (function () {
         'use strict';
