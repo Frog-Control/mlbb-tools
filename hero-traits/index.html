@@ -35,6 +35,12 @@
     weakAgainst は「そのヒーローに弱い側（獲物＝有利な相手）」。内部では
     thr=苦手 / fav=有利 として保持する（convertMatch で対応付け）。
     相性スコアの式・係数はドラフトピックツールと同一。変えるときは両方そろえること。
+    例外は「新ヒーロー相性」設定（通常／半分／無視、初期値=半分）: 最新ヒーロー
+    （NEW_HERO_IDS、現在ドリー id134）が絡む対面カウンター・シナジー・脅威項
+    （脅威消失ボーナス／脅威残存ペナルティ）と構成相性サマリーに係数1／0.5／0を
+    掛ける。新ヒーローは試合数が少なく相性スコアが極端になりやすいための割り引きで、
+    特性スコアと勝率補正には掛けない。新しいヒーローが出たら NEW_HERO_IDS を
+    差し替え、相性データが安定したら空にする。
 
   ■ アイコン
     Muse版は assets/icons/ 配下の「ヒーローid.webp」を使う。ドラフトピック
@@ -351,6 +357,8 @@
         border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font-size: 15px;
       }
       .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+      .new-hero-row { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-bottom: 8px; }
+      .new-hero-row .hint { margin: 0; }
       .chip-btn {
         min-height: 36px; padding: 5px 13px; border-radius: 999px; font-size: 13px; font-weight: 700;
         background: var(--chip); border: 1px solid transparent; color: var(--muted);
@@ -483,6 +491,11 @@
         <div class="col-main">
           <section class="panel" aria-label="おすすめピック">
             <h2><span class="title-text" id="recTitle">おすすめピック</span> <span class="sub" id="recSub">特性スコア＋相性スコア（対面・シナジー・勝率補正・脅威消失）。タップで味方に追加</span></h2>
+            <div class="new-hero-row" id="newHeroRow">
+              <span class="ctl-label" id="newHeroLabel">新ヒーロー相性</span>
+              <div class="chips" id="newHeroChips" role="group" aria-label="新ヒーロー相性の扱い"></div>
+              <span class="hint">特性・勝率補正は対象外</span>
+            </div>
             <div class="chips" id="recSortChips" role="group" aria-label="おすすめピックの並び順" style="margin-bottom:8px"></div>
             <div class="chips" id="recLaneChips" role="group" aria-label="おすすめピックのレーン絞込み" style="margin-bottom:10px"></div>
             <div id="recBox"></div>
@@ -641,6 +654,20 @@ var active = { zone: "ally", i: 0 };
 var roleFilter = "", sortMode = "name", recLane = "", recSort = "total", detailId = null;
 // 相性データの統計条件（勝率補正・おすすめBAN・一覧の勝率表示に使う）。初期値はドラフトピックツールと同じ ALL・過去7日。
 var statRank = "ALL", statTf = 7;
+// 「新ヒーロー相性」設定の対象（最新ヒーローのid一覧）と係数。
+// 新ヒーローは試合数が少なく相性スコアが極端になりやすいため、対象が絡む
+// 対面・シナジー・脅威項だけを割り引く／無視できるようにする（初期値=半分）。
+// 特性スコアと勝率補正には掛けない。新しいヒーローが出たらこの一覧を差し替え、
+// 相性データが安定したら空にする（空なら設定行自体を隠す）。
+var NEW_HERO_IDS = [134]; // ドリー
+var newHeroFactor = 0.5;
+function isNewHero(id){ return NEW_HERO_IDS.indexOf(id) >= 0; }
+// ペアのどちらかが対象なら係数を1回だけ掛ける（両方対象でも二重に掛けない）。
+function pairFactor(aId, bId){ return (isNewHero(aId) || isNewHero(bId)) ? newHeroFactor : 1; }
+function newHeroNames(){
+  return NEW_HERO_IDS.map(function(id){ var h = byId(id); return h ? h.ja : null; }).filter(Boolean).join("・");
+}
+function newHeroModeLabel(){ return newHeroFactor === 1 ? "通常" : newHeroFactor === 0 ? "無視" : "半分"; }
 var LANE_JP = { "Exp Lane": "EXP", "Jungle": "ジャングル", "Mid Lane": "ミッド", "Gold Lane": "ゴールド", "Roam": "ローム" };
 var SLOT_LANES = ["Exp Lane", "Jungle", "Mid Lane", "Gold Lane", "Roam"];
 var TRAIT_LABELS = [["single_target","単体火力"],["aoe","範囲火力"],["poke","ポーク"],["objective","オブジェクト"],["wave_clear","ウェーブ処理"],["initiate","イニシエート"],["catch","キャッチ"],["peel","ピール"],["cc","CC"],["frontline","前衛"],["sustain","継戦"]];
@@ -755,7 +782,7 @@ function renderTactics(ally, enemy, allyEvals, enemyEvals){
 //   thr = 苦手な相手（mlbb.io counters＝そのヒーローを脅かす側）
 //   syn = シナジー相手。いずれも [hero_id, weighted_score] のペア配列。
 //   st[ランク帯][期間の添字] = [勝率, ピック率, BAN率]
-// 初期表示は assets/data.js の内蔵スナップショットで即描画し、GitHub からの
+// 初期表示は assets/data.js の内蔵スナップショットを使う。
 // ライブ取得に成功したら差し替えて再描画する（公開リンクは外部取得遮断のため
 // 内蔵データのまま）。どちらも取れなければ MATCH=null で特性側だけ表示する。
 var MATCH = null;
@@ -842,14 +869,14 @@ function matchupPair(hId, eId){
   if (!H || !E) return 0;
   var pos = Math.max(findPair(H.fav, eId), findPair(E.thr, hId));
   var neg = Math.max(findPair(H.thr, eId), findPair(E.fav, hId));
-  return pos - neg;
+  return (pos - neg) * pairFactor(hId, eId);
 }
 // 味方同士のシナジーの生スコア。反映係数（0.6）は scoreMatch 側で掛ける。
 function synergyPair(hId, aId){
   if (!MATCH) return 0;
   var H = MATCH.byId[hId], A = MATCH.byId[aId];
   if (!H || !A) return 0;
-  return Math.max(findPair(H.syn, aId), findPair(A.syn, hId));
+  return Math.max(findPair(H.syn, aId), findPair(A.syn, hId)) * pairFactor(hId, aId);
 }
 // 候補1体の相性スコアと内訳。式・係数はドラフトピックツールの scoreCandidate と同一:
 //   合計 = 対面合計 ＋ シナジー合計×0.6 ＋ 勝率補正 ＋ 脅威消失ボーナス ＋ 脅威残存ペナルティ
@@ -882,7 +909,8 @@ function scoreMatch(h){
     var removedMax = 0, remainingThreat = 0;
     var remainingPickableThreat = 0, remainingPickableId = null;
     thr.forEach(function(pair){
-      var tid = pair[0], v = pair[1];
+      // 脅威の重さにも新ヒーロー係数を掛けてから最大値・閾値（7.0）と比較する。
+      var tid = pair[0], v = pair[1] * pairFactor(id, tid);
       var isBanned = bans.indexOf(tid) >= 0;
       var isAllyPick = allies.indexOf(tid) >= 0;
       var isEnemyPick = enemies.indexOf(tid) >= 0;
@@ -1157,7 +1185,10 @@ function openDetail(id){
     var dchips = breakdownChips(dm);
     html += "<h4>相性内訳（現在のボード基準）</h4>" +
       (dchips ? '<div class="breakdown">' + dchips + "</div>" : '<p class="hint">対面・シナジー・勝率補正の内訳はまだありません。</p>') +
-      '<p class="hint">相性スコア合計 <b class="num">' + signed1(dm.total) + "</b>（対面＋シナジー×0.6＋勝率補正＋脅威消失−脅威残存）</p>";
+      '<p class="hint">相性スコア合計 <b class="num">' + signed1(dm.total) + "</b>（対面＋シナジー×0.6＋勝率補正＋脅威消失−脅威残存）" +
+      (newHeroFactor !== 1 && newHeroNames()
+        ? "。新ヒーロー相性「" + newHeroModeLabel() + "」適用中（" + esc(newHeroNames()) + "が絡む対面・シナジー・脅威項のみ）"
+        : "") + "</p>";
   }
   html += "<h4>特性値（0〜3）</h4>" + TRAIT_LABELS.map(function(x){
     var v = h.traits[x[0]], segs = "";
@@ -1307,6 +1338,23 @@ function laneChipsHtml(attr, current){
     return '<button type="button" class="chip-btn" data-' + attr + '="' + l[0] + '" aria-pressed="' + (current === l[0]) + '">' + (l[0] ? LANE_JP[l[0]] : "全レーン") + "</button>";
   }).join("");
 }
+// 新ヒーロー相性チップ。対象がいなければ行ごと隠す。切り替えはおすすめ・
+// おすすめBAN・構成サマリーすべてに効くため renderAll で描き直す。
+if (newHeroNames()){
+  $("newHeroLabel").textContent = "新ヒーロー相性（" + newHeroNames() + "）";
+} else {
+  $("newHeroRow").style.display = "none";
+}
+$("newHeroChips").innerHTML = [[1, "通常"], [0.5, "半分"], [0, "無視"]].map(function(x){
+  return '<button type="button" class="chip-btn" data-newhero="' + x[0] + '" aria-pressed="' + (newHeroFactor === x[0]) + '">' + x[1] + "</button>";
+}).join("");
+$("newHeroChips").addEventListener("click", function(ev){
+  var b = ev.target.closest("[data-newhero]");
+  if (!b) return;
+  newHeroFactor = parseFloat(b.getAttribute("data-newhero"));
+  $("newHeroChips").querySelectorAll("[data-newhero]").forEach(function(x){ x.setAttribute("aria-pressed", String(x === b)); });
+  renderAll();
+});
 $("recLaneChips").innerHTML = laneChipsHtml("reclane", recLane);
 $("recLaneChips").addEventListener("click", function(ev){
   var b = ev.target.closest("[data-reclane]");
