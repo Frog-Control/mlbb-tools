@@ -7,7 +7,7 @@
     1) 特性側: 戦術5つ（エンゲージ／ピックアップ／プロテクト／スプリット／ポーク）の
        成立判定・不足要素、戦術相性
     2) 相性側: ドラフトピックツールと同じ相性スコア
-       （対面カウンター＋シナジー×0.6＋勝率補正＋脅威消失ボーナス−脅威残存ペナルティ）
+       （対面カウンター＋シナジー項（ペア上限7・合計上限6）＋勝率補正＋脅威消失ボーナス−脅威残存ペナルティ）
        とおすすめBAN
     を計算し、おすすめピックを合計順／特性順／相性順で切り替えて表示する。
     既存のドラフトピックツール（mobare-dorahutopitukuturu）は別に残してある。
@@ -871,7 +871,7 @@ function matchupPair(hId, eId){
   var neg = Math.max(findPair(H.thr, eId), findPair(E.fav, hId));
   return (pos - neg) * pairFactor(hId, eId);
 }
-// 味方同士のシナジーの生スコア。反映係数（0.6）は scoreMatch 側で掛ける。
+// 味方同士のシナジーの生スコア。反映係数（0.6）と上限（ペア7・合計6）は scoreMatch 側で掛ける。
 function synergyPair(hId, aId){
   if (!MATCH) return 0;
   var H = MATCH.byId[hId], A = MATCH.byId[aId];
@@ -879,7 +879,8 @@ function synergyPair(hId, aId){
   return Math.max(findPair(H.syn, aId), findPair(A.syn, hId)) * pairFactor(hId, aId);
 }
 // 候補1体の相性スコアと内訳。式・係数はドラフトピックツールの scoreCandidate と同一:
-//   合計 = 対面合計 ＋ シナジー合計×0.6 ＋ 勝率補正 ＋ 脅威消失ボーナス ＋ 脅威残存ペナルティ
+//   合計 = 対面合計 ＋ シナジー項（min(6, 0.6×Σ min(ペア値, 7))）＋ 勝率補正
+//          ＋ 脅威消失ボーナス ＋ 脅威残存ペナルティ
 // 配置済みヒーロー（詳細シート）でも使えるよう、自分自身は味方・敵から除く。
 function scoreMatch(h){
   if (!MATCH) return null;
@@ -892,8 +893,15 @@ function scoreMatch(h){
     vs += m;
     parts.push({ id: e, v: m });
   });
-  var syn = 0;
-  allies.forEach(function(a){ syn += synergyPair(id, a); });
+  // シナジー項 = min(6, 0.6 × Σ min(ペア値, 7))。ペア値は新ヒーロー係数適用後。
+  var synRaw = 0, synCapped = false;
+  allies.forEach(function(a){
+    var pv = synergyPair(id, a);
+    if (pv > 7) synCapped = true;
+    synRaw += Math.min(pv, 7);
+  });
+  var syn = Math.min(6, synRaw * 0.6);
+  if (synRaw * 0.6 > 6) synCapped = true;
   var st = statOf(h);
   var meta = hasWin(st) ? (st[0] - 50) * 0.2 : 0;
   // 脅威消失ボーナス／脅威残存ペナルティ（考え方・係数はドラフトピックツールと同じ）。
@@ -938,8 +946,8 @@ function scoreMatch(h){
       threatPenaltyId = remainingPickableId;
     }
   }
-  return { total: vs + syn * 0.6 + meta + threatBonus + threatPenalty, vs: vs, parts: parts,
-           syn: syn * 0.6, meta: meta, threatBonus: threatBonus, threatId: threatId,
+  return { total: vs + syn + meta + threatBonus + threatPenalty, vs: vs, parts: parts,
+           syn: syn, synCapped: synCapped, meta: meta, threatBonus: threatBonus, threatId: threatId,
            threatSource: threatSource, threatPenalty: threatPenalty, threatPenaltyId: threatPenaltyId };
 }
 // おすすめカードとヒーロー詳細で共通の相性内訳チップ。
@@ -961,7 +969,7 @@ function breakdownChips(m){
     chips += '<span class="bd-chip neg"><img src="' + icon(ph) + '" alt="" />' +
       "脅威残存 " + signed1(m.threatPenalty) + "（" + nameHtml(ph) + "）</span>";
   }
-  if (Math.abs(m.syn) >= 0.05) chips += '<span class="bd-chip pos">シナジー ' + signed1(m.syn) + "</span>";
+  if (Math.abs(m.syn) >= 0.05) chips += '<span class="bd-chip pos">シナジー ' + signed1(m.syn) + (m.synCapped ? "（上限）" : "") + "</span>";
   if (Math.abs(m.meta) >= 0.05) chips += '<span class="bd-chip ' + (m.meta >= 0 ? "pos" : "neg") + '">勝率補正 ' + signed1(m.meta) + "</span>";
   return chips;
 }
@@ -991,19 +999,19 @@ function renderBanRecs(){
 }
 
 /* ---------- rendering: recommendations ---------- */
-// 味方5枠確定後の構成相性サマリー。各員の相性合計 = 対面合計＋シナジー合計×0.6
-// （勝率補正・脅威消失／残存は候補評価用の要素なので入れない）。
-// チーム合計は対面ペアと味方ペアのシナジーを各1回ずつ数えたもの
+// 味方5枠確定後の構成相性サマリー。各員の相性合計 = 対面合計＋シナジー項
+// （ペア上限7・合計上限6。勝率補正・脅威消失／残存は候補評価用の要素なので入れない）。
+// チーム合計は対面ペアと味方ペアのシナジー（ペア上限7適用後×0.6）を各1回ずつ数えたもの
 // （各員の合計ではシナジーが両側に入るため、単純総和とは一致しない）。
-// 最良／最悪ペアは対面ペア（値そのまま）と味方ペア（シナジー×0.6）を通して見る。
+// 最良／最悪ペアは対面ペア（値そのまま）と味方ペア（上限適用後シナジー×0.6）を通して見る。
 function summaryHtml(ally, enemy){
   if (!MATCH) return '<p class="empty-note">相性データを取得できなかったため、構成相性サマリーを表示できません。スロットの × で外すと候補が戻ります。</p>';
   var members = ally.map(function(h){
     var vs = 0;
     enemy.forEach(function(e){ vs += matchupPair(h.hero_id, e.hero_id); });
-    var syn = 0;
-    ally.forEach(function(a){ if (a.hero_id !== h.hero_id) syn += synergyPair(h.hero_id, a.hero_id); });
-    syn *= 0.6;
+    var synRaw = 0;
+    ally.forEach(function(a){ if (a.hero_id !== h.hero_id) synRaw += Math.min(synergyPair(h.hero_id, a.hero_id), 7); });
+    var syn = Math.min(6, synRaw * 0.6);
     return { hero: h, vs: vs, syn: syn, total: vs + syn };
   });
   var teamVs = members.reduce(function(s, m){ return s + m.vs; }, 0);
@@ -1014,7 +1022,7 @@ function summaryHtml(ally, enemy){
       if (Math.abs(v) >= 0.05) pairs.push({ a: h, b: e, v: v, kind: "対面" });
     });
     ally.slice(i + 1).forEach(function(a){
-      var v = synergyPair(h.hero_id, a.hero_id) * 0.6;
+      var v = Math.min(synergyPair(h.hero_id, a.hero_id), 7) * 0.6;
       teamSyn += v;
       if (Math.abs(v) >= 0.05) pairs.push({ a: h, b: a, v: v, kind: "シナジー" });
     });
@@ -1052,7 +1060,7 @@ function summaryHtml(ally, enemy){
     }
     html += '<div class="pair-lines">' + pairLine("最良ペア", best) + pairLine("最悪ペア", worst) + "</div>";
   }
-  html += '<p class="hint">各員の相性合計＝対面合計＋シナジー合計×0.6（勝率補正・脅威消失は含まない）。' +
+  html += '<p class="hint">各員の相性合計＝対面合計＋シナジー項（ペア上限7・合計上限6。勝率補正・脅威消失は含まない）。' +
     "チーム合計は対面ペアと味方ペアのシナジーを各1回ずつ数えたもの（各員の合計ではシナジーが両側に入る）。" +
     (enemy.length < 5 ? "敵は現在" + enemy.length + "/5体時点の対面で計算。" : "") +
     "スロットの × で外すと候補が戻ります。</p>";
@@ -1185,7 +1193,7 @@ function openDetail(id){
     var dchips = breakdownChips(dm);
     html += "<h4>相性内訳（現在のボード基準）</h4>" +
       (dchips ? '<div class="breakdown">' + dchips + "</div>" : '<p class="hint">対面・シナジー・勝率補正の内訳はまだありません。</p>') +
-      '<p class="hint">相性スコア合計 <b class="num">' + signed1(dm.total) + "</b>（対面＋シナジー×0.6＋勝率補正＋脅威消失−脅威残存）" +
+      '<p class="hint">相性スコア合計 <b class="num">' + signed1(dm.total) + "</b>（対面＋シナジー（ペア上限7・合計上限6）＋勝率補正＋脅威消失−脅威残存）" +
       (newHeroFactor !== 1 && newHeroNames()
         ? "。新ヒーロー相性「" + newHeroModeLabel() + "」適用中（" + esc(newHeroNames()) + "が絡む対面・シナジー・脅威項のみ）"
         : "") + "</p>";

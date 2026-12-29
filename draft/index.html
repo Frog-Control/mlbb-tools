@@ -36,7 +36,8 @@
     元データの counters は「そのヒーローをカウンターする相手＝脅威」側、
     weakAgainst は「そのヒーローに弱い相手＝獲物」側を指す。変換直後は生の対応のまま持ち、
     startApp 冒頭で入れ替えて、以降は c＝有利な相手／w＝苦手な相手として読む。
-    おすすめピックの合計は、敵全員との対面スコア合計＋味方とのシナジー合計×0.6
+    おすすめピックの合計は、敵全員との対面スコア合計＋シナジー項
+    （min(6, 0.6×Σ min(新ヒーロー係数適用後のペア値, 7))。ペア上限7・合計上限6）
     ＋勝率補正＋脅威消失ボーナス＋脅威残存ペナルティ（負の値）で決まる。
     脅威消失ボーナスと脅威残存ペナルティは敵の残りピック枠の割合で逓減し、
     敵ピックが5体完了した後はどちらも0になる。
@@ -750,7 +751,7 @@
           return (pos - neg) * pairFactor(hName, eName);
         }
         // 味方同士のシナジーの生スコア。片方向のリストにしか無い登録でも拾えるよう両方向の大きい方を取る。
-        // おすすめスコアへの反映係数（0.6）は scoreCandidate 側で掛ける。ここでは掛けない。
+        // おすすめスコアへの反映係数（0.6）と上限（ペア7・合計6）は scoreCandidate 側で掛ける。
         // 新ヒーロー相性の係数はここで掛ける（シナジーまとめもこの関数を通る）。
         function synergy(hName, aName) {
           var H = byName[hName], A = byName[aName];
@@ -781,8 +782,16 @@
             vs += m;
             parts.push({ name: e, v: m });
           });
-          var syn = 0;
-          allies.forEach(function (a) { syn += synergy(h.n, a); });
+          // シナジー項 = min(6, 0.6 × Σ min(ペア値, 7))。ペア値は新ヒーロー係数適用後。
+          // 突出ペア（例: バクシア×ディガー20.2→7で計算）と積み重ねの暴走を抑える上限。
+          var synRaw = 0, synCapped = false;
+          allies.forEach(function (a) {
+            var pv = synergy(h.n, a);
+            if (pv > 7) synCapped = true;
+            synRaw += Math.min(pv, 7);
+          });
+          var syn = Math.min(6, synRaw * 0.6);
+          if (synRaw * 0.6 > 6) synCapped = true;
           // 勝率補正: 勝率50%を基準に上下分を弱く効かせる。勝率データが無い候補は0（不利にも有利にもしない）。
           var meta = hasWinData(h) ? (winRate(h) - 50) * 0.2 : 0;
           // 脅威消失ボーナスと脅威残存ペナルティ（おすすめピックのみ）。
@@ -837,9 +846,10 @@
               threatPenaltyName = remainingPickableName;
             }
           }
-          // 合計式: 対面合計 ＋ シナジー合計×0.6 ＋ 勝率補正 ＋ 脅威消失ボーナス ＋ 脅威残存ペナルティ。
-          // threatPenalty は負の値として入っている。返す syn は係数適用後の値（内訳表示と一致させるため）。
-          return { hero: h, total: vs + syn * 0.6 + meta + threatBonus + threatPenalty, vs: vs, parts: parts, syn: syn * 0.6, meta: meta, threatBonus: threatBonus, threatName: threatName, threatSource: threatSource, threatPenalty: threatPenalty, threatPenaltyName: threatPenaltyName };
+          // 合計式: 対面合計 ＋ シナジー項（ペア上限7・合計上限6）＋ 勝率補正
+          // ＋ 脅威消失ボーナス ＋ 脅威残存ペナルティ。threatPenalty は負の値として入っている。
+          // 返す syn は上限適用後の値（内訳表示と一致させるため）。synCapped は上限が効いた印。
+          return { hero: h, total: vs + syn + meta + threatBonus + threatPenalty, vs: vs, parts: parts, syn: syn, synCapped: synCapped, meta: meta, threatBonus: threatBonus, threatName: threatName, threatSource: threatSource, threatPenalty: threatPenalty, threatPenaltyName: threatPenaltyName };
         }
 
         /* ---------- rendering: board ---------- */
@@ -930,7 +940,7 @@
             chips += '<span class="bd-chip neg">' + (ph ? '<img src="' + icon(ph) + '" alt="" />' : '') +
               '脅威残存 ' + signed(s.threatPenalty) + '（' + nameHtml(s.threatPenaltyName) + '）</span>';
           }
-          if (Math.abs(s.syn) >= 0.05) chips += '<span class="bd-chip pos">相性 ' + signed(s.syn) + '</span>';
+          if (Math.abs(s.syn) >= 0.05) chips += '<span class="bd-chip pos">相性 ' + signed(s.syn) + (s.synCapped ? '（上限）' : '') + '</span>';
           if (showMeta && Math.abs(s.meta) >= 0.05) chips += '<span class="bd-chip ' + (s.meta >= 0 ? 'pos' : 'neg') + '">勝率補正 ' + signed(s.meta) + '</span>';
           return chips;
         }
@@ -1202,7 +1212,7 @@
           } else {
             html += '<p class="hint" style="margin:0 0 4px">今の味方同士には、APIに登録された目立ったシナジーはありません。</p>';
           }
-          html += '<p class="hint" style="margin:0 0 10px">スコアはAPIの synergies の weighted_score。' + esc(newHeroNote()) + '名前やアイコンをタップでそのヒーローの詳細。</p>';
+          html += '<p class="hint" style="margin:0 0 10px">スコアはAPIの synergies の weighted_score（生値）。おすすめスコアではペア上限7・合計上限6を掛けて計算します。' + esc(newHeroNote()) + '名前やアイコンをタップでそのヒーローの詳細。</p>';
           if (dispPairs.length) {
           html += '<div class="syn-pair-list">' + dispPairs.map(function (p, idx) {
             var ha = byName[p.a], hb = byName[p.b];
