@@ -489,29 +489,34 @@ var QuizCore = (function () {
 
   // ドラフト状況の候補採点式（表示の内訳表もこの値を使う）：
   //   対敵 vs   = Σ敵 ( threat(候補,敵) - threat(敵,候補) )   … 敵に刺さる分から刺される分を引く
-  //   シナジー  = 0.6 × Σ味方 synergy(候補,味方)
+  //   シナジー  = min(6, 0.6 × Σ味方 min(synergy(候補,味方), 7))（ペア上限7・合計上限6）
   //   勝率補正  = (勝率 - 50) × 0.2（栄光帯・過去7日。勝率 null なら補正0）
   //   合計 total = vs + syn + meta。最大の候補が正解
   function draftScore(D, cand, enemies, allies) {
     // vsDetail / synDetail は解説の詳細内訳用に、採点に使った値そのものを敵別・味方別に保持する。
-    // vsDetail の合計は vs、synDetail の寄与（生値×0.6）合計は syn と一致する
+    // vsDetail の合計は vs。synDetail の寄与はペア上限7適用後の値×0.6で、
+    // 合計上限6が効いた場合は寄与合計が syn を上回る（synCapped で表示側に伝える）
     var vs = 0;
     var vsDetail = enemies.map(function (e) {
       var v = D.threat(cand, e) - D.threat(e, cand);
       vs += v;
       return { name: e, value: v };
     });
-    var syn = 0;
+    var synSum = 0;
     var synDetail = allies.map(function (a) {
       var raw = D.synergyRaw(cand, a);
-      // ペアデータなし（raw=null）と極端値（EXTREME 超）は寄与0。synergy() の採点と同じ扱い
-      var contrib = (raw == null || raw > EXTREME) ? 0 : raw * 0.6;
-      syn += contrib;
+      // ペアデータなし（raw=null）と極端値（EXTREME 超）は寄与0。synergy() の採点と同じ扱い。
+      // それ以外はペア上限7を掛けてから×0.6（突出ペアの暴走を抑える）
+      var contrib = (raw == null || raw > EXTREME) ? 0 : Math.min(raw, 7) * 0.6;
+      synSum += contrib;
       return { name: a, raw: raw, contrib: contrib };
     });
+    // シナジー項の合計上限6。効いた場合は解説で頭打ちを明示する
+    var syn = Math.min(6, synSum);
+    var synCapped = synSum > 6;
     var win = D.heroes[cand].win;
     var meta = win == null ? 0 : (win - 50) * 0.2;
-    return { name: cand, vs: vs, syn: syn, meta: meta, total: vs + syn + meta, win: win,
+    return { name: cand, vs: vs, syn: syn, synCapped: synCapped, meta: meta, total: vs + syn + meta, win: win,
       vsDetail: vsDetail, synDetail: synDetail };
   }
 
@@ -808,7 +813,7 @@ var QuizCore = (function () {
     return html + '</ol>';
   }
 
-  // ドラフト候補1体の詳細内訳：敵3体ごとの対敵、味方2体ごとのシナジー生値と×0.6寄与、
+  // ドラフト候補1体の詳細内訳：敵3体ごとの対敵、味方2体ごとのシナジー生値と上限適用後の寄与、
   // 勝率補正の式、合計。値は draftScore が採点に使った分解そのもの
   function draftDetailHtml(s) {
     var html = '<div class="bd-sec"><h4>対敵（敵ごと）</h4>' +
@@ -818,15 +823,16 @@ var QuizCore = (function () {
         '<span class="bd-val num">' + signed(d.value) + '</span></li>';
     });
     html += '</ul><div class="bd-sub"><span>対敵小計</span><span class="num">' + signed(s.vs) + '</span></div></div>';
-    html += '<div class="bd-sec"><h4>シナジー（味方ごと、生値×0.6）</h4><ul>';
+    html += '<div class="bd-sec"><h4>シナジー（味方ごと、ペア上限7×0.6）</h4><ul>';
     s.synDetail.forEach(function (d) {
       var val = d.raw == null ? '—（データなし）／寄与 0'
         : d.raw > 20 ? '生値 ' + fmt(d.raw) + '（極端値のため寄与 0）'
+        : d.raw > 7 ? '生値 ' + fmt(d.raw) + '→上限7で計算 ／ 寄与 ' + signed(d.contrib)
         : '生値 ' + fmt(d.raw) + ' ／ 寄与 ' + signed(d.contrib);
       html += '<li><span class="bd-name">' + nameHtml(d.name) + '</span>' +
         '<span class="bd-val num">' + val + '</span></li>';
     });
-    html += '</ul><div class="bd-sub"><span>シナジー項</span><span class="num">' + signed(s.syn) + '</span></div></div>';
+    html += '</ul><div class="bd-sub"><span>シナジー項' + (s.synCapped ? '（合計上限6で頭打ち）' : '') + '</span><span class="num">' + signed(s.syn) + '</span></div></div>';
     html += '<div class="bd-sec"><h4>勝率補正（栄光帯・過去7日）</h4>' +
       (s.win == null
         ? '<p class="bd-note">勝率 —（ピック率0／データなし）のため補正 0</p>'
@@ -838,7 +844,7 @@ var QuizCore = (function () {
   }
 
   // 種別別の解説本文。有利・不利は両方向の脅威スコアと差、ドラフトは選択肢4体の内訳表
-  // （対敵／シナジー×0.6／勝率補正／合計。正解行と自分の誤答行を色分けし、勝率 null は「—」）
+  // （対敵／シナジー（ペア上限7・合計上限6）／勝率補正／合計。正解行と自分の誤答行を色分けし、勝率 null は「—」）
   function explainHtml(q, picked) {
     if (q.type === 'counter' || q.type === 'synergy') return top3Html(q);
     if (q.type === 'versus') {
@@ -849,7 +855,7 @@ var QuizCore = (function () {
     }
     var rows = q.choices.map(function (n) { return q.breakdown[n]; })
       .sort(function (x, y) { return y.total - x.total; });
-    var html = '<p>候補スコアの内訳（対敵＋シナジー×0.6＋勝率補正）。行をタップすると詳細内訳が開きます。</p>' +
+    var html = '<p>候補スコアの内訳（対敵＋シナジー（ペア上限7・合計上限6）＋勝率補正）。行をタップすると詳細内訳が開きます。</p>' +
       '<table class="breakdown"><thead><tr><th>ヒーロー</th><th>対敵</th><th>シナジー</th><th>勝率補正</th><th>合計</th></tr></thead><tbody>';
     rows.forEach(function (s) {
       var open = s.name === q.answer || s.name === picked;
