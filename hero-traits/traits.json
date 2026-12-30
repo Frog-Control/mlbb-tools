@@ -1,0 +1,3129 @@
+{
+ "format": "mlbb-hero-traits-v1",
+ "updated_at": "2026-12-30",
+ "heroes": [
+  {
+   "hero_id": 1,
+   "traits": {
+    "single_target": 3,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 3,
+    "wave_clear": 2,
+    "initiate": 0,
+    "catch": 0,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 1,
+    "late": 3
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 2,
+   "traits": {
+    "single_target": 1,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 3,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 2,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 3,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 3,
+    "peel": 1,
+    "cc": 2,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 1
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 4,
+   "traits": {
+    "single_target": 1,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 3,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 5,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 2,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 1,
+    "catch": 2,
+    "peel": 1,
+    "cc": 3,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 6,
+   "traits": {
+    "single_target": 1,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 3,
+    "catch": 2,
+    "peel": 2,
+    "cc": 3,
+    "frontline": 3,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 7,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 1,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 1,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 8,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 3,
+    "wave_clear": 1,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 9,
+   "traits": {
+    "single_target": 1,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 3,
+    "catch": 2,
+    "peel": 2,
+    "cc": 3,
+    "frontline": 3,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 10,
+   "traits": {
+    "single_target": 1,
+    "aoe": 0,
+    "poke": 0,
+    "objective": 0,
+    "wave_clear": 0,
+    "initiate": 2,
+    "catch": 3,
+    "peel": 1,
+    "cc": 3,
+    "frontline": 2,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 11,
+   "traits": {
+    "single_target": 2,
+    "aoe": 3,
+    "poke": 3,
+    "objective": 2,
+    "wave_clear": 3,
+    "initiate": 1,
+    "catch": 0,
+    "peel": 2,
+    "cc": 2,
+    "frontline": 1,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 12,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 0,
+    "catch": 0,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 13,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 2,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 0,
+    "catch": 0,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 14,
+   "traits": {
+    "single_target": 0,
+    "aoe": 1,
+    "poke": 1,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 3,
+    "cc": 2,
+    "frontline": 0,
+    "sustain": 2
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": [
+    "蘇生",
+    "味方移動支援"
+   ]
+  },
+  {
+   "hero_id": 15,
+   "traits": {
+    "single_target": 3,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 2,
+    "peel": 1,
+    "cc": 2,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 1
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 16,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 2,
+    "peel": 1,
+    "cc": 1,
+    "frontline": 1,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 1,
+    "late": 2
+   },
+   "split_aptitude": 3,
+   "special_tags": []
+  },
+  {
+   "hero_id": 17,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 1
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 18,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 2,
+    "objective": 3,
+    "wave_clear": 2,
+    "initiate": 0,
+    "catch": 1,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 1,
+    "late": 3
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 19,
+   "traits": {
+    "single_target": 1,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 2,
+    "cc": 3,
+    "frontline": 3,
+    "sustain": 2
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 20,
+   "traits": {
+    "single_target": 1,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 3,
+    "cc": 3,
+    "frontline": 2,
+    "sustain": 2
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 21,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 2,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 3,
+   "special_tags": []
+  },
+  {
+   "hero_id": 22,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 3,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 2,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 23,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 3,
+    "objective": 1,
+    "wave_clear": 3,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 24,
+   "traits": {
+    "single_target": 3,
+    "aoe": 0,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 3,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 3,
+   "special_tags": []
+  },
+  {
+   "hero_id": 25,
+   "traits": {
+    "single_target": 3,
+    "aoe": 2,
+    "poke": 1,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 1,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 26,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 3,
+    "catch": 3,
+    "peel": 2,
+    "cc": 3,
+    "frontline": 2,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 27,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 3,
+    "wave_clear": 3,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 1,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 3,
+   "special_tags": []
+  },
+  {
+   "hero_id": 28,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 1,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 0,
+    "cc": 2,
+    "frontline": 2,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 29,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 3,
+    "catch": 2,
+    "peel": 2,
+    "cc": 3,
+    "frontline": 3,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 30,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 1,
+    "objective": 3,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 2,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 3
+   },
+   "split_aptitude": 1,
+   "special_tags": [
+    "視界確保"
+   ]
+  },
+  {
+   "hero_id": 31,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 3,
+    "wave_clear": 3,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 1,
+    "cc": 2,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 3,
+   "special_tags": []
+  },
+  {
+   "hero_id": 32,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 3,
+    "catch": 2,
+    "peel": 1,
+    "cc": 3,
+    "frontline": 3,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": [
+    "グローバル合流",
+    "味方移動支援"
+   ]
+  },
+  {
+   "hero_id": 33,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 3,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 2,
+    "peel": 0,
+    "cc": 2,
+    "frontline": 0,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 34,
+   "traits": {
+    "single_target": 0,
+    "aoe": 1,
+    "poke": 1,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 0,
+    "catch": 1,
+    "peel": 2,
+    "cc": 0,
+    "frontline": 1,
+    "sustain": 3
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 35,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 2,
+    "cc": 2,
+    "frontline": 3,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 1
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 36,
+   "traits": {
+    "single_target": 2,
+    "aoe": 3,
+    "poke": 2,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 1,
+    "cc": 3,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 37,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 2,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 38,
+   "traits": {
+    "single_target": 2,
+    "aoe": 3,
+    "poke": 2,
+    "objective": 2,
+    "wave_clear": 3,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 2,
+    "cc": 3,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 39,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 1,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 1,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 40,
+   "traits": {
+    "single_target": 3,
+    "aoe": 0,
+    "poke": 0,
+    "objective": 3,
+    "wave_clear": 2,
+    "initiate": 0,
+    "catch": 0,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 41,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 1,
+    "objective": 0,
+    "wave_clear": 2,
+    "initiate": 3,
+    "catch": 1,
+    "peel": 2,
+    "cc": 3,
+    "frontline": 3,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 42,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 2,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 1
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 43,
+   "traits": {
+    "single_target": 3,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 3,
+    "wave_clear": 3,
+    "initiate": 0,
+    "catch": 0,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 44,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 3,
+    "catch": 1,
+    "peel": 2,
+    "cc": 3,
+    "frontline": 3,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": [
+    "地形生成"
+   ]
+  },
+  {
+   "hero_id": 45,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 3,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 0,
+    "cc": 2,
+    "frontline": 2,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 3,
+   "special_tags": []
+  },
+  {
+   "hero_id": 46,
+   "traits": {
+    "single_target": 1,
+    "aoe": 3,
+    "poke": 1,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 0,
+    "catch": 1,
+    "peel": 1,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 47,
+   "traits": {
+    "single_target": 3,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 1,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 48,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 2,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 0,
+    "catch": 2,
+    "peel": 3,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": [
+    "味方CC解除"
+   ]
+  },
+  {
+   "hero_id": 49,
+   "traits": {
+    "single_target": 1,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 2,
+    "cc": 2,
+    "frontline": 3,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 50,
+   "traits": {
+    "single_target": 3,
+    "aoe": 0,
+    "poke": 1,
+    "objective": 2,
+    "wave_clear": 3,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 1,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 51,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 3,
+    "catch": 3,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 3,
+   "special_tags": [
+    "視界制限"
+   ]
+  },
+  {
+   "hero_id": 52,
+   "traits": {
+    "single_target": 2,
+    "aoe": 3,
+    "poke": 3,
+    "objective": 1,
+    "wave_clear": 3,
+    "initiate": 0,
+    "catch": 0,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 53,
+   "traits": {
+    "single_target": 3,
+    "aoe": 0,
+    "poke": 2,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 0,
+    "catch": 1,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 1,
+    "late": 3
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 54,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 3,
+    "peel": 2,
+    "cc": 2,
+    "frontline": 2,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 1
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 55,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 1,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 3,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 2
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": [
+    "グローバル合流"
+   ]
+  },
+  {
+   "hero_id": 56,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 1,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 3,
+    "late": 1
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 57,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 2,
+    "objective": 2,
+    "wave_clear": 1,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 3,
+    "cc": 2,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 58,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 1,
+    "cc": 2,
+    "frontline": 2,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 1
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 59,
+   "traits": {
+    "single_target": 1,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 0,
+    "peel": 1,
+    "cc": 0,
+    "frontline": 3,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 60,
+   "traits": {
+    "single_target": 1,
+    "aoe": 3,
+    "poke": 1,
+    "objective": 2,
+    "wave_clear": 3,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 0,
+    "cc": 2,
+    "frontline": 0,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 61,
+   "traits": {
+    "single_target": 3,
+    "aoe": 2,
+    "poke": 3,
+    "objective": 2,
+    "wave_clear": 3,
+    "initiate": 0,
+    "catch": 0,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 62,
+   "traits": {
+    "single_target": 1,
+    "aoe": 1,
+    "poke": 1,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 3,
+    "catch": 3,
+    "peel": 1,
+    "cc": 3,
+    "frontline": 2,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 63,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 3,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 3,
+    "peel": 0,
+    "cc": 2,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": [
+    "視界確保"
+   ]
+  },
+  {
+   "hero_id": 64,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 2,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 3,
+   "special_tags": [
+    "視界確保",
+    "グローバル合流"
+   ]
+  },
+  {
+   "hero_id": 65,
+   "traits": {
+    "single_target": 3,
+    "aoe": 3,
+    "poke": 1,
+    "objective": 3,
+    "wave_clear": 3,
+    "initiate": 1,
+    "catch": 0,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 1,
+    "late": 3
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 66,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 3,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 1,
+    "cc": 2,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 1,
+    "late": 3
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 67,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 2,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 68,
+   "traits": {
+    "single_target": 3,
+    "aoe": 2,
+    "poke": 1,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 0,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 69,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 3,
+    "objective": 2,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 1,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 70,
+   "traits": {
+    "single_target": 1,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 0,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 3,
+    "cc": 2,
+    "frontline": 3,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 71,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 2,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 0,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 72,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 0,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 3,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 73,
+   "traits": {
+    "single_target": 3,
+    "aoe": 2,
+    "poke": 1,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 0,
+    "catch": 0,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 74,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 2,
+    "cc": 3,
+    "frontline": 1,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": [
+    "ダッシュ妨害"
+   ]
+  },
+  {
+   "hero_id": 75,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 0,
+    "cc": 2,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 76,
+   "traits": {
+    "single_target": 1,
+    "aoe": 2,
+    "poke": 1,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 2,
+    "cc": 2,
+    "frontline": 0,
+    "sustain": 2
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 77,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 2,
+    "cc": 3,
+    "frontline": 2,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 78,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 1,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 3,
+    "catch": 2,
+    "peel": 2,
+    "cc": 3,
+    "frontline": 2,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": [
+    "ダッシュ妨害"
+   ]
+  },
+  {
+   "hero_id": 79,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 2,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 0,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 3
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 80,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 3,
+    "catch": 2,
+    "peel": 1,
+    "cc": 3,
+    "frontline": 2,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 81,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 3,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 3,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 82,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 1,
+    "cc": 2,
+    "frontline": 3,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 83,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 1,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 0,
+    "peel": 1,
+    "cc": 1,
+    "frontline": 2,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 84,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 2,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 3,
+   "special_tags": []
+  },
+  {
+   "hero_id": 85,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 2,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 2,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 1
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 86,
+   "traits": {
+    "single_target": 2,
+    "aoe": 3,
+    "poke": 1,
+    "objective": 1,
+    "wave_clear": 3,
+    "initiate": 1,
+    "catch": 0,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 87,
+   "traits": {
+    "single_target": 1,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 3,
+    "catch": 2,
+    "peel": 1,
+    "cc": 1,
+    "frontline": 3,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 88,
+   "traits": {
+    "single_target": 1,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 3,
+    "catch": 1,
+    "peel": 1,
+    "cc": 2,
+    "frontline": 2,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 3,
+   "special_tags": []
+  },
+  {
+   "hero_id": 89,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 1,
+    "objective": 2,
+    "wave_clear": 1,
+    "initiate": 0,
+    "catch": 0,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 90,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 1,
+    "cc": 2,
+    "frontline": 1,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 91,
+   "traits": {
+    "single_target": 2,
+    "aoe": 3,
+    "poke": 3,
+    "objective": 2,
+    "wave_clear": 3,
+    "initiate": 0,
+    "catch": 1,
+    "peel": 1,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 92,
+   "traits": {
+    "single_target": 1,
+    "aoe": 3,
+    "poke": 0,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 2,
+    "cc": 2,
+    "frontline": 2,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 93,
+   "traits": {
+    "single_target": 1,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 3,
+    "catch": 2,
+    "peel": 1,
+    "cc": 3,
+    "frontline": 3,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 94,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 1,
+    "objective": 3,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 1,
+    "cc": 2,
+    "frontline": 1,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 95,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 0,
+    "peel": 0,
+    "cc": 2,
+    "frontline": 3,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 96,
+   "traits": {
+    "single_target": 1,
+    "aoe": 3,
+    "poke": 1,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 1,
+    "cc": 2,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": [
+    "グローバル合流",
+    "味方移動支援"
+   ]
+  },
+  {
+   "hero_id": 97,
+   "traits": {
+    "single_target": 2,
+    "aoe": 3,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 1,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 3,
+   "special_tags": []
+  },
+  {
+   "hero_id": 98,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 1,
+    "cc": 2,
+    "frontline": 3,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 1
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 99,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 2,
+    "cc": 2,
+    "frontline": 3,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 100,
+   "traits": {
+    "single_target": 3,
+    "aoe": 2,
+    "poke": 1,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 0,
+    "catch": 0,
+    "peel": 1,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 101,
+   "traits": {
+    "single_target": 2,
+    "aoe": 3,
+    "poke": 3,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 0,
+    "catch": 1,
+    "peel": 1,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 102,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 1,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 3,
+    "cc": 1,
+    "frontline": 1,
+    "sustain": 2
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 1
+   },
+   "split_aptitude": 0,
+   "special_tags": [
+    "味方移動支援"
+   ]
+  },
+  {
+   "hero_id": 103,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 3,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 1,
+    "cc": 2,
+    "frontline": 2,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 3,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 104,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 1,
+    "cc": 1,
+    "frontline": 3,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 105,
+   "traits": {
+    "single_target": 3,
+    "aoe": 3,
+    "poke": 2,
+    "objective": 3,
+    "wave_clear": 3,
+    "initiate": 0,
+    "catch": 0,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 106,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 1,
+    "cc": 2,
+    "frontline": 3,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 107,
+   "traits": {
+    "single_target": 3,
+    "aoe": 2,
+    "poke": 1,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 0,
+    "peel": 1,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 1,
+    "late": 3
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 108,
+   "traits": {
+    "single_target": 3,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 1,
+    "cc": 1,
+    "frontline": 2,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 109,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 1,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 2,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 110,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 1,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 1,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 3
+   },
+   "split_aptitude": 0,
+   "special_tags": [
+    "ウルトコピー"
+   ]
+  },
+  {
+   "hero_id": 111,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 2,
+    "cc": 2,
+    "frontline": 3,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 112,
+   "traits": {
+    "single_target": 0,
+    "aoe": 0,
+    "poke": 1,
+    "objective": 0,
+    "wave_clear": 0,
+    "initiate": 0,
+    "catch": 1,
+    "peel": 3,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 3
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 113,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 3,
+    "peel": 1,
+    "cc": 2,
+    "frontline": 1,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": [
+    "隔離"
+   ]
+  },
+  {
+   "hero_id": 114,
+   "traits": {
+    "single_target": 3,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 3,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 0,
+    "peel": 1,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 115,
+   "traits": {
+    "single_target": 2,
+    "aoe": 3,
+    "poke": 3,
+    "objective": 2,
+    "wave_clear": 3,
+    "initiate": 0,
+    "catch": 1,
+    "peel": 1,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 116,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 1,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 117,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 2,
+    "cc": 2,
+    "frontline": 3,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 118,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 119,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 3,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 0,
+    "catch": 0,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 1,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 1,
+   "special_tags": [
+    "視界確保"
+   ]
+  },
+  {
+   "hero_id": 120,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 2,
+    "cc": 2,
+    "frontline": 2,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 3,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 121,
+   "traits": {
+    "single_target": 3,
+    "aoe": 3,
+    "poke": 2,
+    "objective": 3,
+    "wave_clear": 3,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 1,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 3
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 122,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 123,
+   "traits": {
+    "single_target": 2,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 1,
+    "catch": 1,
+    "peel": 0,
+    "cc": 0,
+    "frontline": 2,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 124,
+   "traits": {
+    "single_target": 1,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 3,
+    "catch": 1,
+    "peel": 2,
+    "cc": 2,
+    "frontline": 2,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": [
+    "グローバル合流",
+    "味方移動支援"
+   ]
+  },
+  {
+   "hero_id": 125,
+   "traits": {
+    "single_target": 1,
+    "aoe": 1,
+    "poke": 1,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 2,
+    "cc": 3,
+    "frontline": 1,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 126,
+   "traits": {
+    "single_target": 3,
+    "aoe": 1,
+    "poke": 2,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 1,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 127,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 1,
+    "cc": 3,
+    "frontline": 3,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 128,
+   "traits": {
+    "single_target": 2,
+    "aoe": 0,
+    "poke": 0,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 3,
+    "catch": 3,
+    "peel": 2,
+    "cc": 2,
+    "frontline": 2,
+    "sustain": 2
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 129,
+   "traits": {
+    "single_target": 1,
+    "aoe": 3,
+    "poke": 2,
+    "objective": 1,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 1,
+    "peel": 1,
+    "cc": 3,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": [
+    "視界確保"
+   ]
+  },
+  {
+   "hero_id": 130,
+   "traits": {
+    "single_target": 3,
+    "aoe": 0,
+    "poke": 1,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 3
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 131,
+   "traits": {
+    "single_target": 2,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 1,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 2,
+    "cc": 3,
+    "frontline": 2,
+    "sustain": 1
+   },
+   "timing": {
+    "early": 2,
+    "mid": 3,
+    "late": 2
+   },
+   "split_aptitude": 1,
+   "special_tags": []
+  },
+  {
+   "hero_id": 132,
+   "traits": {
+    "single_target": 1,
+    "aoe": 1,
+    "poke": 0,
+    "objective": 0,
+    "wave_clear": 1,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 3,
+    "cc": 2,
+    "frontline": 1,
+    "sustain": 2
+   },
+   "timing": {
+    "early": 2,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  },
+  {
+   "hero_id": 133,
+   "traits": {
+    "single_target": 3,
+    "aoe": 2,
+    "poke": 0,
+    "objective": 2,
+    "wave_clear": 2,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 0,
+    "cc": 1,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 1
+   },
+   "split_aptitude": 2,
+   "special_tags": []
+  },
+  {
+   "hero_id": 134,
+   "traits": {
+    "single_target": 2,
+    "aoe": 3,
+    "poke": 2,
+    "objective": 1,
+    "wave_clear": 3,
+    "initiate": 2,
+    "catch": 2,
+    "peel": 1,
+    "cc": 2,
+    "frontline": 0,
+    "sustain": 0
+   },
+   "timing": {
+    "early": 3,
+    "mid": 2,
+    "late": 2
+   },
+   "split_aptitude": 0,
+   "special_tags": []
+  }
+ ]
+}

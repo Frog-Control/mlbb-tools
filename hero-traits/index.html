@@ -20,6 +20,11 @@
     特性側: HEROES（特性値134体）・TACTICS（戦術の必須／支援要素）・MATCHUP（戦術相性表）
     と effective / evaluate / distribution / matchupValue / candidates の計算は
     メンテ画面側のデータ書き出しに基づく。特性値は各ヒーローのピーク時間帯での値。
+    特性値は起動時に同ディレクトリの traits.json をライブ取得し、検証
+    （134件・id一致・値0〜3）を通れば内蔵HEROESの特性フィールドを上書きする。
+    取得できない環境（Muse公開リンク等）は内蔵値のまま表示する。
+    数値の更新は traits.json の差し替えだけで済み、index.html は触らない
+    （Muse側の内蔵値は流し込み時にそろえる）。
     特性スコア = （上位2戦術の成立化×30・条件付き化×10 + 戦術スコア改善の重み付き合計
     + 戦術相性改善×15）÷20。改善の重み付き合計は、改善量の大きい上位2戦術をそのまま、
     残り3戦術を×0.25で数える（万能型が目指していない戦術まで押し上げて常連化するのを抑える）。
@@ -1423,7 +1428,8 @@ $("tfSel").addEventListener("change", function(){
   if (detailId) openDetail(detailId);
 });
 function renderFooter(){
-  var base = "特性値は各ヒーローのピーク時間帯での値（データ書き出し: 2026/12/27）。";
+  var base = "特性値は各ヒーローのピーク時間帯での値（" +
+    (traitSource === "live" ? "traits.jsonをライブ取得" : "内蔵データ") + "）。";
   if (!MATCH){
     $("dataNote").textContent = base + "相性データを取得できなかったため、特性スコアのみ表示しています。";
     return;
@@ -1468,6 +1474,61 @@ renderAll();
     })
     .catch(function(){ clearTimeout(timer); /* 内蔵データのまま */ });
 })();
+
+/* ---------- 特性値のライブ取得（traits.json） ---------- */
+// 特性値は同ディレクトリの traits.json を起動時に取得し、検証を通れば
+// 内蔵 HEROES の特性フィールド（traits / timing / split_aptitude /
+// special_tags）を上書きする。GitHub Pages版はこれで JSON 差し替えだけで
+// 数値を更新できる。取得失敗・検証NG時は内蔵値のまま（Muse公開リンクは
+// 外部取得が遮断されるため内蔵表示になる）。名前・ロール・レーンは内蔵側が正。
+var traitSource = "embedded";
+var TRAIT_AXES = ["single_target","aoe","poke","objective","wave_clear","initiate","catch","peel","cc","frontline","sustain"];
+function isTraitValue(v){ return typeof v === "number" && isFinite(v) && Math.floor(v) === v && v >= 0 && v <= 3; }
+function applyTraits(data){
+  var list = data && data.heroes;
+  if (!list || list.length !== HEROES.length) throw new Error("traits count");
+  var byIdMap = {};
+  HEROES.forEach(function(h){ byIdMap[h.hero_id] = h; });
+  var seen = {};
+  // 全件検証してから一括適用する（途中まで上書きした状態を作らない）。
+  list.forEach(function(t){
+    if (!t || !byIdMap[t.hero_id] || seen[t.hero_id]) throw new Error("traits id");
+    seen[t.hero_id] = true;
+    if (!t.traits || !t.timing) throw new Error("traits shape");
+    TRAIT_AXES.forEach(function(a){ if (!isTraitValue(t.traits[a])) throw new Error("traits value"); });
+    ["early","mid","late"].forEach(function(k){ if (!isTraitValue(t.timing[k])) throw new Error("timing value"); });
+    if (!isTraitValue(t.split_aptitude)) throw new Error("split value");
+    if (!Array.isArray(t.special_tags) || t.special_tags.some(function(s){ return typeof s !== "string"; }))
+      throw new Error("tags shape");
+  });
+  list.forEach(function(t){
+    var h = byIdMap[t.hero_id];
+    TRAIT_AXES.forEach(function(a){ h.traits[a] = t.traits[a]; });
+    h.timing = { early: t.timing.early, mid: t.timing.mid, late: t.timing.late };
+    h.split_aptitude = t.split_aptitude;
+    h.special_tags = t.special_tags.slice();
+  });
+}
+(function(){
+  if (!("fetch" in window)) return;
+  var ctrl = ("AbortController" in window) ? new AbortController() : null;
+  var timer = setTimeout(function(){ if (ctrl) ctrl.abort(); }, 8000);
+  var opts = { cache: "no-cache" };
+  if (ctrl) opts.signal = ctrl.signal;
+  // キャッシュ回避クエリ付きで毎回最新を取りに行く。
+  fetch("traits.json?v=" + Date.now(), opts).then(function(r){
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }).then(function(data){
+    clearTimeout(timer);
+    applyTraits(data);
+    traitSource = "live";
+    renderFooter();
+    renderAll();
+    if (detailId) openDetail(detailId);
+  }).catch(function(){ clearTimeout(timer); /* 内蔵特性値のまま */ });
+})();
+
     </script>
   </body>
 </html>
