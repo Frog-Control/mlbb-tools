@@ -64,9 +64,12 @@ h1{font-size:20px;margin:2px 0 4px}
 .searchrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .searchrow input{flex:1 1 220px;min-width:0;min-height:40px;padding:9px 12px;border-radius:10px;
   border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:15px}
+/* プレースホルダーは既定だと薄すぎるため補助文字色で明示（opacityはブラウザ既定の半透明を打ち消す） */
+.searchrow input::placeholder{color:var(--sub);opacity:1}
 .count{color:var(--sub);font-size:13px;white-space:nowrap}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center}
-.chips .lbl{font-size:12px;color:var(--sub);margin-right:2px;min-width:44px}
+/* ラベルは左に固定し、ボタン群はラベル幅分だけ字下げして折り返し2行目の左端を1行目と揃える */
+.chips{position:relative;display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center;padding-left:52px}
+.chips .lbl{position:absolute;left:0;top:10px;font-size:12px;color:var(--sub);width:46px}
 .chip{min-height:36px;padding:6px 13px;border-radius:999px;border:1px solid var(--line);
   background:var(--chip);color:var(--ink);font-size:13px;cursor:pointer}
 .chip[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
@@ -383,7 +386,7 @@ function render(){
   var pos = keepFocus ? active.selectionStart : null;
 
   var html = '<div class="controls"><div class="searchrow">'
-    + '<input id="q" type="search" placeholder="ヒーロー検索（和名・英名・カタカナ・ひらがな）" value="'+esc(state.q)+'" aria-label="ヒーロー検索">'
+    + '<input id="q" type="search" placeholder="ヒーロー検索（和名・英名・かな）" value="'+esc(state.q)+'" aria-label="ヒーロー検索">'
     + '<span class="count">'+list.length+' / '+heroes.length+'体</span></div>'
     + '<div class="chips"><span class="lbl">ロール</span>'
     + roles.map(function(r){return '<button class="chip" data-role="'+r+'" aria-pressed="'+(state.role===r)+'">'+ROLE_JA[r]+'</button>';}).join("")
