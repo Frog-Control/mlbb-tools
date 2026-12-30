@@ -1888,7 +1888,7 @@ function collectExtras(atk,def,ctx,factorFor){
     if(isBasic&&dmgOn("concussive")){
       var cbPower=100+0.08*atk.total.hp; // スクショ確認済み2026-12-30: 100+8%最大HP（攻撃側最大HP）
       add("強震撃","magic",cbPower,
-        威力 = 100 + 最大HP "+fmt(atk.total.hp,0)+" × 8% = "+fmt(cbPower,1),
+        "威力 = 100 + 最大HP "+fmt(atk.total.hp,0)+" × 8% = "+fmt(cbPower,1),
         {note:"通常攻撃後の発動（CD15秒）。ゲーム内スクショ確認済み2026-12-30。ミニオンへは50%のみ（本ツールはヒーロー対象前提のため未適用）"});
     }else wrongMode("強震撃（通常攻撃モードのみ）",dmgOn("concussive"));
   }
