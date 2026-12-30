@@ -1144,7 +1144,7 @@
   {
    "hero_id": 50,
    "traits": {
-    "single_target": 3,
+    "single_target": 2,
     "aoe": 0,
     "poke": 1,
     "objective": 2,
@@ -1401,7 +1401,7 @@
   {
    "hero_id": 61,
    "traits": {
-    "single_target": 3,
+    "single_target": 2,
     "aoe": 2,
     "poke": 3,
     "objective": 2,
