@@ -138,7 +138,7 @@
     .hero-cell .sub{white-space:normal;overflow:visible}
     .hero-cell .sub .submeta{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .hero-cell .sub .mstats{display:block;margin-top:1px;color:var(--muted);white-space:normal;line-height:1.5}
-    .hero-cell .sub .mstats .trendv{display:inline-block;white-space:nowrap}
+    .hero-cell .sub .mstats .trendv{display:block;white-space:nowrap;margin-top:1px}
     .table[data-sort^="pick"] .mstats .pickv,.table[data-sort^="ban"] .mstats .banv,.table[data-sort^="grad"] .mstats .gradv,.table[data-sort^="trend"] .mstats .trendv{color:var(--gold)}
     .sortwrap{margin-left:auto}
   }
@@ -513,7 +513,7 @@ function render(){
     var banCls = x.ban>=50 ? " ban-hi" : "";
     return '<div class="trow'+(i<3?" top3":"")+'">'+
       '<span class="rank num'+(i<3?" g":"")+'">'+(i+1)+'</span>'+
-      '<span class="hero-cell">'+ avatar(h) +'<span style="min-width:0;overflow:hidden"><span class="nm">'+nameHtml(h)+'</span><br /><span class="sub"><span class="submeta">'+esc(roles)+' / '+esc(lanes)+'</span>'+
+      '<span class="hero-cell">'+ avatar(h) +'<span style="flex:1;min-width:0;overflow:hidden"><span class="nm">'+nameHtml(h)+'</span><br /><span class="sub"><span class="submeta">'+esc(roles)+' / '+esc(lanes)+'</span>'+
         '<span class="mstats"><span class="pickv">出現 '+fmt(x.pick)+'</span> ・ <span class="banv">BAN '+fmt(x.ban)+'</span> ・ <span class="gradv">勾配 '+fmtDelta(x.grad)+'</span> ・ <span class="trendv '+deltaClass(x.trend)+'">推移 '+sparkline(x.trendSeries,44,13)+' '+fmtDelta(x.trend)+'</span></span></span></span></span>'+
       '<span class="stat win num'+winCls+'">'+(x.win===null?"—":fmt(x.win))+'</span>'+
       '<span class="stat pick num">'+fmt(x.pick)+'</span>'+
