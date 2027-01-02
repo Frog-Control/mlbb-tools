@@ -121,7 +121,7 @@
       }
       .level-box .lv-label { font-weight: 900; font-size: 13px; white-space: nowrap; }
       .level-box .lv-now { font-size: 24px; font-weight: 700; color: var(--accent-ink); min-width: 62px; }
-      .level-box input[type="range"] { flex: 1 1 140px; accent-color: var(--accent); height: 36px; min-height: 36px; }
+      .level-box input[type="range"] { flex: 1 1 140px; accent-color: var(--accent); height: 44px; min-height: 44px; cursor: pointer; touch-action: pan-y; }
       .lv-quick { display: flex; gap: 6px; }
       .lv-quick button, .chip, .sort-select, .sort-dir-btn {
         border: 1px solid var(--line); background: var(--surface); color: var(--ink);
@@ -237,8 +237,8 @@
          検索・並び替え・条件トグル / レベル・件数 / ロール の3段に詰め、
          固定ヘッダーが結果領域を圧迫しないようにする。
          「条件」で2・3段目を畳むと検索行だけになる。
-         900px以下では表（.table-card）を隠してカード（.cards）を出す。render() は常に
-         両方を構築し、表示切替はCSSだけが行う（JS側に幅判定はない）。
+         900px以下では表（.table-card）を隠してカード（.cards）を出す。render() は
+         表示される側だけを構築する（JS側も同じ900px判定を使い、境界をまたいだら描き直す）。
          検索欄まわりを詰めるのは、結果（カード）領域をできるだけ広く取る前提のため。 */
       @media (max-width: 900px) {
         .table-card { display: none; }
@@ -261,7 +261,7 @@
         .count-label b { font-size: 13px; }
         .level-box .lv-label { display: none; }
         .level-box .lv-now { grid-area: lvnow; font-size: 18px; min-width: 0; white-space: nowrap; }
-        .level-box input[type="range"] { grid-area: range; width: 100%; min-width: 0; height: 34px; min-height: 34px; margin: 0; }
+        .level-box input[type="range"] { grid-area: range; width: 100%; min-width: 0; height: 40px; min-height: 40px; margin: 0; }
         .lv-quick { grid-area: lvquick; gap: 4px; }
         .lv-quick button { padding: 4px 7px; font-size: 11.5px; min-height: 34px; white-space: nowrap; }
         .chips { grid-area: chips; flex-wrap: nowrap; gap: 4px; min-width: 0; }
@@ -651,9 +651,12 @@
           '<span class="meta">No.' + h.no + " · " + esc(roleJa(h)) + (h.lane ? " · " + esc(laneJa(h)) : "") + "</span></span></div>";
       }
 
-      /* 全再描画。レベル表示・件数・表・カードを state から作り直し、
+      /* 全再描画。レベル表示・件数・一覧を state から作り直し、
          Lv.1/Lv.15クイックボタンの選択状態もここで合わせる。
-         表とカードは両方構築し、どちらを見せるかはCSSの幅判定（900px）に任せる。
+         表（広い幅）とカード（900px以下）は表示される側だけを構築する。
+         両方作ると実アイコン134体分を2組（約860KB分のdata URI）毎回生成・
+         デコードすることになり、レベルスライダーのドラッグが引っかかるため。
+         幅が900pxをまたいだら matchMedia の change で描き直す。
          並び替え中の列は強調し、値0のセルは薄く表示する。行/カードのクリックで詳細を開く。 */
       function render() {
         lvNow.textContent = "Lv." + state.lv;
@@ -679,8 +682,11 @@
           prevKey = key; prevRank = rank;
         });
 
+        var narrow = window.matchMedia("(max-width: 900px)").matches;
+
         /* table（広い幅で表示される表） */
         var tb = $("tbody");
+        if (!narrow) {
         var html = "";
         list.forEach(function (h, i) {
           html += '<tr data-no="' + h.no + '"' + (showRank && ranks[i] <= 3 ? ' class="top-rank"' : "") + ">" +
@@ -695,11 +701,13 @@
         });
         tb.innerHTML = html;
         $("emptyTable").hidden = list.length > 0;
-        tb.querySelectorAll("tr").forEach(function (tr) {
-          tr.addEventListener("click", function () { openDetail(Number(tr.getAttribute("data-no"))); });
-        });
+        } else {
+          tb.innerHTML = "";
+          $("emptyTable").hidden = true;
+        }
 
         /* cards（狭い幅で表示されるカード。表と同じ内容・同じ順位） */
+        if (narrow) {
         var ch = "";
         list.forEach(function (h, i) {
           ch += '<button type="button" class="hcard" data-no="' + h.no + '"><span class="hcard-top">' +
@@ -718,9 +726,35 @@
         var cards = $("cards");
         cards.innerHTML = ch;
         $("emptyCards").hidden = list.length > 0;
-        cards.querySelectorAll(".hcard").forEach(function (c) {
-          c.addEventListener("click", function () { openDetail(Number(c.getAttribute("data-no"))); });
-        });
+        } else {
+          $("cards").innerHTML = "";
+          $("emptyCards").hidden = true;
+        }
+      }
+
+      /* 行/カードのクリックはコンテナへの委譲で1回だけ配線する
+         （再描画のたびに134件へリスナーを付け直さない）。 */
+      $("tbody").addEventListener("click", function (e) {
+        var tr = e.target.closest("tr[data-no]");
+        if (tr) openDetail(Number(tr.getAttribute("data-no")));
+      });
+      $("cards").addEventListener("click", function (e) {
+        var c = e.target.closest(".hcard[data-no]");
+        if (c) openDetail(Number(c.getAttribute("data-no")));
+      });
+
+      /* 900px境界をまたいだら、表示側（表/カード）を描き直す。 */
+      var narrowMq = window.matchMedia("(max-width: 900px)");
+      if (narrowMq.addEventListener) narrowMq.addEventListener("change", render);
+      else if (narrowMq.addListener) narrowMq.addListener(render);
+
+      /* スライダードラッグ中の再描画は requestAnimationFrame で
+         1フレーム1回に間引く（Lv表示は入力のたびに即時更新する）。 */
+      var renderQueued = false;
+      function scheduleRender() {
+        if (renderQueued) return;
+        renderQueued = true;
+        requestAnimationFrame(function () { renderQueued = false; render(); });
       }
 
       /* detail sheet（詳細シート）: 行/カードのタップで開く内訳表示。成長値0は「—」で出す。 */
@@ -766,9 +800,19 @@
       document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeDetail(); });
 
       /* controls wiring（操作欄の配線）
-         レベルスライダー・Lv.1/Lv.15クイックボタン・検索入力は、変更のたびに即 render する。
+         レベルスライダーはドラッグ中、Lv表示だけ即時更新し、一覧の再描画は
+         scheduleRender で間引く。指を離したとき（change）は即確定描画する。
+         Lv.1/Lv.15クイックボタン・検索入力は、変更のたびに即 render する。
          検索の×ボタンは入力があるときだけ出す。 */
-      lvRange.addEventListener("input", function () { state.lv = Number(lvRange.value); render(); });
+      lvRange.addEventListener("input", function () {
+        state.lv = Number(lvRange.value);
+        lvNow.textContent = "Lv." + state.lv;
+        document.querySelectorAll(".lv-quick button").forEach(function (b) {
+          b.classList.toggle("on", Number(b.getAttribute("data-lv")) === state.lv);
+        });
+        scheduleRender();
+      });
+      lvRange.addEventListener("change", function () { state.lv = Number(lvRange.value); render(); });
       document.querySelectorAll(".lv-quick button").forEach(function (b) {
         b.addEventListener("click", function () {
           state.lv = Number(b.getAttribute("data-lv"));
